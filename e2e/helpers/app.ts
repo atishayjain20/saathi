@@ -175,6 +175,10 @@ export async function matchTrips(first: Session, firstTripId: string, second: Se
   return { id: requestId! }
 }
 
+/** Posts a chat message as this person, through the API. */
+export const sendMessage = (session: Session, requestId: string, body: string) =>
+  call('POST', `/requests/${requestId}/messages`, { token: session.accessToken, body: { body } })
+
 // ---------- browser ----------
 
 /** A new phone-sized browser window. With a session it is already logged in (the refresh token is in local storage). */

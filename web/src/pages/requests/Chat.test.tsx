@@ -47,7 +47,7 @@ describe('Chat', () => {
     await openChat()
     expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
     expect(screen.getByText(/Jaipur → Manali/)).toBeInTheDocument()
-    expect(screen.getByText(/20 Jan 2027 to 24 Jan 2027/)).toBeInTheDocument()
+    expect(screen.getByText(/20–24 Jan 2027/)).toBeInTheDocument()
     const list = await screen.findByRole('list', { name: 'Messages' })
     const bodies = within(list).getAllByRole('listitem').map((li) => li.textContent)
     expect(bodies[0]).toContain('Hello Asha')
@@ -63,6 +63,31 @@ describe('Chat', () => {
     const [mine, theirs] = within(await screen.findByRole('list', { name: 'Messages' })).getAllByRole('listitem')
     expect(mine).toHaveTextContent('You')
     expect(theirs).toHaveTextContent('Meera Nair')
+  })
+
+  it('names the sender for screen readers inside each bubble', async () => {
+    serveChat(detail(), [[chatMessage('m1', 'Mine', completeUser.id), chatMessage('m2', 'Theirs')]])
+    await openChat()
+    const [mine, theirs] = within(await screen.findByRole('list', { name: 'Messages' })).getAllByRole('listitem')
+    expect(within(mine).getByText('You:')).toBeInTheDocument()
+    expect(within(theirs).getByText('Meera Nair:')).toBeInTheDocument()
+  })
+
+  it('puts a day separator inside the first message of each day, never as its own list item', async () => {
+    const at = (id: string, iso: string) => ({ ...chatMessage(id, `Body ${id}`), createdAt: iso })
+    serveChat(detail(), [[at('m1', '2027-01-05T12:00:00.000Z'), at('m2', '2027-01-05T13:00:00.000Z'), at('m3', '2027-01-06T12:00:00.000Z')]])
+    await openChat()
+    const items = within(await screen.findByRole('list', { name: 'Messages' })).getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(items[0]).toHaveTextContent('5 Jan 2027')
+    expect(items[1]).not.toHaveTextContent('Jan 2027')
+    expect(items[2]).toHaveTextContent('6 Jan 2027')
+  })
+
+  it('describes the message box with the Enter and Shift+Enter hint', async () => {
+    serveChat()
+    await openChat()
+    expect(await screen.findByLabelText('Message')).toHaveAccessibleDescription('Enter sends. Shift+Enter starts a new line.')
   })
 
   it('offers "Load earlier" after a full page and prepends the older messages using before=<oldest id>', async () => {
@@ -356,7 +381,7 @@ describe('Chat', () => {
     renderApp('/chat/r1')
     expect(await screen.findByRole('alert')).toHaveTextContent('This chat is no longer available.')
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('main')).getByRole('link', { name: /requests/i })).toHaveAttribute('href', '/requests')
+    expect(within(screen.getByRole('main')).getByRole('link', { name: /matches/i })).toHaveAttribute('href', '/requests')
   })
 
   describe('open chat when the request disappears for this person (the other one blocked them)', () => {

@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
-import { adminUser, API, completeUser, newUser, renderApp, signedInAs } from './test/utils'
+import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedInAs } from './test/utils'
 
 describe('route guards', () => {
   it('sends a visitor who is not logged in to /login', async () => {
@@ -110,6 +110,19 @@ describe('admin area and navigation', () => {
       expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href)
     }
     expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('keeps the Matches tab marked as current inside a chat', async () => {
+    signedInAs(completeUser)
+    server.use(
+      http.get(`${API}/requests/r1`, () => HttpResponse.json({ ...requestItem('r1'), phoneSharedByMe: false, phoneSharedByOther: false, otherPhone: null })),
+      http.get(`${API}/requests/r1/messages`, () => HttpResponse.json([])),
+    )
+    renderApp('/chat/r1')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    await screen.findByRole('heading', { name: /meera nair/i })
+    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'true')
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 

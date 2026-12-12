@@ -1,4 +1,4 @@
-import { Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
 import { useAuth } from './auth'
 import { RealtimeProvider, useRealtime } from './realtime'
 import Landing from './pages/Landing'
@@ -40,28 +40,32 @@ const TAB_ICONS = {
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
 }
 
-function Tab({ to, label, icon }: { to: string; label: string; icon: keyof typeof TAB_ICONS }) {
+/** `current` marks a tab as current for a page that belongs to it but is not at its path (a chat belongs to Matches). */
+function Tab({ to, label, icon, current }: { to: string; label: string; icon: keyof typeof TAB_ICONS; current?: boolean }) {
+  const onOwnPage = useMatch({ path: to, end: false }) !== null
   return (
     <li className="contents">
-      <NavLink
+      <Link
         to={to}
-        className={({ isActive }) =>
-          `flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold sm:min-h-11 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3 sm:text-sm ${isActive ? 'text-brand-800 sm:bg-brand-100' : 'text-stone-700 hover:text-brand-800'}`
-        }
+        aria-current={onOwnPage ? 'page' : current ? 'true' : undefined}
+        className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold sm:min-h-11 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3 sm:text-sm ${onOwnPage || current ? 'text-brand-800 sm:bg-brand-100' : 'text-stone-700 hover:text-brand-800'}`}
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>
         {label}
-      </NavLink>
+      </Link>
     </li>
   )
 }
 
 function Layout() {
   const { user, signOut } = useAuth()
+  // A chat fills the screen between the header and the tab bar, and only its message list scrolls.
+  // `relative` so that sr-only text (absolutely positioned) is clipped with the rest instead of stretching the page.
+  const onChat = useMatch('/chat/:requestId') !== null
   const navLink = 'inline-flex min-h-11 items-center px-1 text-sm font-medium text-brand-800 underline-offset-4 sm:px-2 hover:underline'
   return (
-    <>
-      <header className="border-b border-stone-200 bg-white">
+    <div className={onChat ? 'relative flex h-screen flex-col overflow-hidden supports-[height:100dvh]:h-dvh' : undefined}>
+      <header className="shrink-0 border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-x-2 px-4 sm:max-w-4xl">
           <Link to="/" className="inline-flex min-h-11 items-center bg-linear-to-r from-brand-700 to-accent bg-clip-text text-xl font-extrabold sm:text-2xl tracking-tight text-transparent">
             Saathi
@@ -72,7 +76,7 @@ function Layout() {
               <ul className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-stone-200 bg-white sm:static sm:flex sm:border-0">
                 <Tab to="/home" label="Home" icon="home" />
                 {user.profileComplete && <Tab to="/search" label="Find" icon="find" />}
-                {user.profileComplete && <Tab to="/requests" label="Matches" icon="matches" />}
+                {user.profileComplete && <Tab to="/requests" label="Matches" icon="matches" current={onChat} />}
                 <Tab to="/profile" label="Profile" icon="profile" />
               </ul>
               <Link to="/verify" className={navLink}>ID check</Link>
@@ -84,17 +88,17 @@ function Layout() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-xl overflow-x-clip px-4 py-4 sm:py-6">
+      <main className={`mx-auto max-w-xl overflow-x-clip px-4 ${onChat ? 'flex min-h-0 w-full flex-1 flex-col pb-16 pt-2 sm:py-4' : 'py-4 sm:py-6'}`}>
         <Outlet />
       </main>
       {/* On a phone the fixed tab bar sits over the bottom 57px of the page, so a signed-in footer needs room above it. */}
-      <footer className={`border-t border-stone-200 ${user ? 'pb-16 sm:pb-0' : ''}`}>
+      <footer className={`shrink-0 border-t border-stone-200 ${user ? 'pb-16 sm:pb-0' : ''} ${onChat ? 'max-sm:hidden' : ''}`}>
         <nav aria-label="Legal" className="mx-auto flex max-w-xl gap-4 px-4">
           <Link to="/privacy" className="inline-flex min-h-11 items-center text-stone-700 underline">Privacy Policy</Link>
           <Link to="/terms" className="inline-flex min-h-11 items-center text-stone-700 underline">Terms</Link>
         </nav>
       </footer>
-    </>
+    </div>
   )
 }
 

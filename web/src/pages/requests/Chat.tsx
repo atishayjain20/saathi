@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
-import { ConfirmDialog, ErrorList, LoadFailed, Menu, otherUserName, UserSummary } from '../../components'
-import { formatDateRange, formatDateTime } from '../../dates'
+import { Avatar, ConfirmDialog, ErrorList, LoadFailed, Menu, otherUserName } from '../../components'
+import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
@@ -26,9 +26,9 @@ function SafetyTip({ requestId }: { requestId: string }) {
   const [visible, setVisible] = useState(() => localStorage.getItem(key) !== 'yes')
   if (!visible) return null
   return (
-    <div role="note" className="card mb-4 border-amber-400 bg-amber-50">
-      <p>{SAFETY_TIP}</p>
-      <button type="button" className="btn-secondary mt-2" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))}>Got it</button>
+    <div role="note" className="-mx-4 flex shrink-0 items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-1 text-sm">
+      <p className="grow">{SAFETY_TIP}</p>
+      <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-brand-800" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))}>Got it</button>
     </div>
   )
 }
@@ -62,24 +62,24 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
   }
 
   return (
-    <section aria-label="Phone numbers" className="card mt-4 space-y-3">
-      <div>
-        <label className="flex min-h-11 items-center gap-3 font-medium">
-          <input type="checkbox" className="size-6 shrink-0 accent-brand-700" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
+    <section aria-label="Phone numbers" className="-mx-4 shrink-0 border-b border-stone-200 bg-brand-50 px-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <label className="flex min-h-11 items-center gap-2 font-medium">
+          <input type="checkbox" className="size-5 shrink-0 accent-brand-700" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
           Share my phone number
         </label>
-        <p id="share-hint" className="hint">Only {name} can see it. You can turn this off at any time.</p>
+        <p id="share-hint" className="sr-only">Only {name} can see it. You can turn this off at any time.</p>
+        {request.otherPhone ? (
+          <p className="flex flex-wrap items-center gap-x-2">
+            <span>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-brand-800 underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></span>
+            <button type="button" className="min-h-11 font-semibold text-brand-800 underline" onClick={copy}>Copy number</button>
+          </p>
+        ) : (
+          <p className="pb-2 text-stone-700 sm:pb-0">{name} has not shared their number.</p>
+        )}
       </div>
+      {copyNote && <p role="status" className="pb-1 text-stone-700">{copyNote}</p>}
       <ErrorList messages={errors} />
-      {request.otherPhone ? (
-        <div>
-          <p>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-brand-800 underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></p>
-          <button type="button" className="btn-secondary mt-2" onClick={copy}>Copy number</button>
-          {copyNote && <p role="status" className="hint">{copyNote}</p>}
-        </div>
-      ) : (
-        <p>{name} has not shared their number.</p>
-      )}
     </section>
   )
 }
@@ -195,8 +195,8 @@ function Messages({ request }: { request: RequestDetail }) {
   }
 
   return (
-    <section aria-label="Conversation">
-      <div ref={scroller} onScroll={onScroll} className="max-h-[50dvh] min-h-40 overflow-y-auto rounded-xl border border-stone-200 bg-white p-3">
+    <section aria-label="Conversation" className="flex min-h-0 flex-1 flex-col">
+      <div ref={scroller} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
         {loadError.length > 0 && <LoadFailed messages={loadError} onRetry={() => (messages ? loadEarlier() : setAttempt((n) => n + 1))} />}
         {!messages && loadError.length === 0 && <p role="status">Loading…</p>}
         {hasEarlier && (
@@ -204,20 +204,27 @@ function Messages({ request }: { request: RequestDetail }) {
             {loadingEarlier ? 'Loading…' : 'Load earlier'}
           </button>
         )}
-        {messages && messages.length === 0 && <p>No messages yet. Say hello!</p>}
+        {messages && messages.length === 0 && <p className="py-6 text-center text-stone-700">No messages yet. Say hello!</p>}
         {messages && messages.length > 0 && (
-          <ul aria-label="Messages" className="space-y-2">
-            {messages.map((m) => {
+          <ul aria-label="Messages">
+            {messages.map((m, i) => {
               const mine = m.senderId === user!.id
+              const previous = messages[i - 1]
+              const newDay = !previous || formatDay(previous.createdAt) !== formatDay(m.createdAt)
+              const deleted = m.deleted || m.body === null
+              const bubble = deleted
+                ? 'border border-dashed border-stone-300 bg-stone-100 text-stone-600'
+                : mine
+                  ? 'bg-linear-to-br from-brand-700 to-accent text-white'
+                  : 'border border-stone-200 bg-white text-ink'
               return (
-                <li key={m.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ml-auto bg-brand-100' : 'bg-stone-100'}`}>
-                  <p className="text-sm font-medium">{mine ? 'You' : otherName}</p>
-                  {m.deleted || m.body === null ? (
-                    <p className="italic text-stone-600">Message deleted</p>
-                  ) : (
-                    <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                  )}
-                  <p className="text-xs text-stone-600">{formatDateTime(m.createdAt)}</p>
+                <li key={m.id} className={i === 0 ? '' : newDay || previous.senderId !== m.senderId ? 'mt-3' : 'mt-1'}>
+                  {newDay && <p className="mx-auto mb-2 w-fit rounded-full bg-stone-200 px-3 py-0.5 text-xs font-medium text-stone-700">{formatDay(m.createdAt)}</p>}
+                  <div className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'ml-auto rounded-br-md' : 'rounded-bl-md'} ${bubble}`}>
+                    <span className="sr-only">{mine ? 'You' : otherName}: </span>
+                    {deleted ? <p className="italic">Message deleted</p> : <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+                    <time dateTime={m.createdAt} className={`mt-1 block text-right text-xs ${mine && !deleted ? 'text-white' : 'text-stone-600'}`}>{formatTime(m.createdAt)}</time>
+                  </div>
                 </li>
               )
             })}
@@ -227,22 +234,28 @@ function Messages({ request }: { request: RequestDetail }) {
       {/* Only new messages from the other person are announced; the list itself is not live, so loading older ones stays quiet. */}
       <div aria-live="polite" className="sr-only">{announcement && <p key={announcement.id}>{announcement.text}</p>}</div>
 
-      <form onSubmit={send} className="mt-3 space-y-2">
-        <label htmlFor="chat-message" className="label">Message</label>
-        <textarea
-          id="chat-message"
-          ref={box}
-          className="field"
-          rows={2}
-          maxLength={MESSAGE_MAX}
-          value={draft}
-          disabled={sending}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <p className="hint">Enter sends. Shift+Enter starts a new line.</p>
+      <form onSubmit={send} className="-mx-4 shrink-0 border-t border-stone-200 bg-white px-4 py-2">
         <ErrorList messages={sendErrors} />
-        <button type="submit" className="btn w-full" disabled={sending || !draft.trim()}>Send</button>
+        <div className="flex items-end gap-2">
+          <label htmlFor="chat-message" className="sr-only">Message</label>
+          <textarea
+            id="chat-message"
+            ref={box}
+            className="field max-h-32 resize-none rounded-3xl px-4 field-sizing-content"
+            rows={1}
+            placeholder="Message"
+            aria-describedby="chat-hint"
+            maxLength={MESSAGE_MAX}
+            value={draft}
+            disabled={sending}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <p id="chat-hint" className="sr-only">Enter sends. Shift+Enter starts a new line.</p>
+          <button type="submit" aria-label="Send" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-brand-700 to-accent text-white active:scale-95 disabled:cursor-not-allowed disabled:bg-none disabled:bg-stone-200 disabled:text-stone-600" disabled={sending || !draft.trim()}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z" /></svg>
+          </button>
+        </div>
       </form>
     </section>
   )
@@ -261,26 +274,30 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
   ]
 
   return (
-    <div>
-      <Link to="/requests" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline-offset-4 hover:underline">← Requests</Link>
-      <div className="mb-4 flex items-start justify-between gap-2">
-        <UserSummary user={otherUser} heading="h1" />
-        <Menu items={items} />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="-mx-4 shrink-0 border-b border-stone-200 bg-white px-4 pb-1 pt-0.5">
+        <div className="flex items-center gap-1.5">
+          <Link to="/requests" aria-label="Back to Matches" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-brand-800 hover:bg-brand-50">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
+          </Link>
+          <Avatar url={otherUser.photoUrl} name={name} className="size-10" />
+          <div className="flex min-w-0 grow flex-wrap items-center gap-x-1.5">
+            <h1 className="text-base font-bold leading-tight">{name}</h1>
+            {otherUser.verified && <p className="rounded-full bg-brand-100 px-1.5 text-xs font-semibold text-brand-900">Verified</p>}
+          </div>
+          <Menu items={items} />
+        </div>
+        <p className="px-1 text-sm text-stone-600">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
       </div>
-      <p className="mb-4 font-medium">
-        {trip.sourceCity.name} → {trip.destCity.name}
-        <span className="block font-normal">{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</span>
-      </p>
-      {disconnected && <p role="status" className="mb-4 font-medium text-stone-700">Reconnecting…</p>}
+      {disconnected && <p role="status" className="-mx-4 shrink-0 bg-stone-200 px-4 py-1 text-center text-sm font-medium text-stone-700">Reconnecting…</p>}
       <SafetyTip requestId={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
-          {/* Messages first: on a phone the conversation must be on screen without scrolling past the phone card. */}
-          <Messages request={request} />
           <PhoneSharing request={request} onChange={onChange} />
+          <Messages request={request} />
         </>
       ) : (
-        <p className="card">This chat is closed.</p>
+        <p className="card mt-3">This chat is closed.</p>
       )}
 
       {dialog === 'cancel' && (
@@ -334,7 +351,7 @@ export default function Chat() {
     return (
       <div>
         <p role="alert" className="card">This chat is no longer available.</p>
-        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand-800 underline">← Requests</Link>
+        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand-800 underline">Back to Matches</Link>
       </div>
     )
   }

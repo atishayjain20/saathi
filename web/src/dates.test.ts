@@ -1,9 +1,16 @@
-import { addDays, daysBetween, formatDate, todayIST } from './dates'
+import { addDays, daysBetween, formatDate, formatDateRangeShort, todayIST } from './dates'
 
 describe('dates', () => {
   it('formats a date-only value as "20 Jan 2027", ignoring any time part', () => {
     expect(formatDate('2027-01-20')).toBe('20 Jan 2027')
     expect(formatDate('2027-09-05T00:00:00.000Z')).toBe('5 Sep 2027')
+  })
+
+  it('shortens a date range, showing both ends when the month or year differs', () => {
+    expect(formatDateRangeShort('2027-01-20', '2027-01-24')).toBe('20–24 Jan 2027')
+    expect(formatDateRangeShort('2027-01-20', '2027-01-20')).toBe('20 Jan 2027')
+    expect(formatDateRangeShort('2027-01-28', '2027-02-02')).toBe('28 Jan 2027 – 2 Feb 2027')
+    expect(formatDateRangeShort('2026-12-28', '2027-01-02')).toBe('28 Dec 2026 – 2 Jan 2027')
   })
 
   it('uses the India calendar day for "today", whatever the browser time zone', () => {

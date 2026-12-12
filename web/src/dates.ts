@@ -32,6 +32,21 @@ export function daysBetween(from: string, to: string) {
 
 export const formatDateRange = (from: string, to: string) => `${formatDate(from)} to ${formatDate(to)}`
 
+/** A tight range for small spaces: "20–24 Jan 2027"; both ends in full when the month or year differs. */
+export function formatDateRangeShort(from: string, to: string) {
+  const [fromYear, fromMonth, fromDay] = parts(from)
+  const [toYear, toMonth, toDay] = parts(to)
+  if (from.slice(0, 10) === to.slice(0, 10)) return formatDate(from)
+  if (fromYear === toYear && fromMonth === toMonth) return `${fromDay}–${toDay} ${MONTHS[fromMonth - 1]} ${fromYear}`
+  return `${formatDate(from)} – ${formatDate(to)}`
+}
+
 /** For timestamps such as "submitted at": local date and time. */
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** The clock time of a message in the reader's time zone: "09:30". */
+export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+
+/** The day of a message in the reader's time zone: "5 Jan 2027". Equal text means the same day. */
+export const formatDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
