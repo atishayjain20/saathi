@@ -21,6 +21,7 @@ const userRow = (overrides = {}) => ({
   idImageEtag: '"i"',
   idSubmittedAt: new Date('2026-12-10T08:00:00Z'),
   updatedAt: new Date('2026-12-11T09:30:00.123Z'),
+  phoneHash: 'hash-1',
   bannedAt: null,
   banReason: null,
   ...overrides,
@@ -34,7 +35,12 @@ function setup(user: object | null = userRow()) {
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    bannedPhone: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    bannedPhone: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
     auditLog: {
       create: jest.fn().mockResolvedValue({}),
@@ -55,7 +61,8 @@ function setup(user: object | null = userRow()) {
     createAdminViewUrl: jest.fn().mockResolvedValue('https://id-image'),
     assertIdImageUnchanged: jest.fn().mockResolvedValue(undefined),
   };
-  return { prisma, storage, service: new AdminService(prisma as never, storage as never) };
+  const realtime = { disconnectUser: jest.fn() };
+  return { prisma, storage, realtime, service: new AdminService(prisma as never, storage as never, realtime as never) };
 }
 
 const audit = (prisma: ReturnType<typeof setup>['prisma']) => prisma.auditLog.create.mock.calls.map((c) => c[0].data);
@@ -129,7 +136,7 @@ describe('AdminService.approve and reject', () => {
     expect(audit(prisma)[0]).toMatchObject({ action: 'ID_APPROVED', targetUserId: USER_ID, adminId: ADMIN_ID });
   });
 
-  it('requires this admin to have viewed the ID since it was submitted', async () => {
+  it('requires this admin to have viewed the ID since the profile last changed', async () => {
     const { service, prisma } = setup();
     prisma.auditLog.findFirst.mockResolvedValue(null);
 
@@ -139,7 +146,7 @@ describe('AdminService.approve and reject', () => {
       adminId: ADMIN_ID,
       targetUserId: USER_ID,
       action: 'ID_IMAGE_VIEWED',
-      createdAt: { gte: new Date('2026-12-10T08:00:00Z') },
+      createdAt: { gte: new Date('2026-12-11T09:30:00.123Z') }, // the user's updatedAt, not idSubmittedAt
     });
     expect(prisma.user.updateMany).not.toHaveBeenCalled();
   });
@@ -199,6 +206,7 @@ describe('AdminService.approve and reject', () => {
 describe('AdminService.ban and unban', () => {
   it('bans: marks the user, blocks the phone, revokes every refresh token, and audits', async () => {
     const { service, prisma } = setup();
+    prisma.user.findMany.mockResolvedValue([]);
 
     await service.ban(ADMIN_ID, USER_ID, 'Harassment');
 
@@ -207,15 +215,63 @@ describe('AdminService.ban and unban', () => {
       where: { id: USER_ID },
       data: { bannedAt: expect.any(Date), banReason: 'Harassment' },
     });
-    expect(prisma.bannedPhone.upsert.mock.calls[0][0]).toMatchObject({
-      where: { phone: '+919876543210' },
-      create: { phone: '+919876543210', reason: 'Harassment' },
-    });
+    expect(prisma.bannedPhone.findFirst.mock.calls[0][0].where).toEqual({ OR: [{ phone: '+919876543210' }, { phoneHash: 'hash-1' }] });
+    expect(prisma.bannedPhone.create.mock.calls[0][0].data).toEqual({ phone: '+919876543210', phoneHash: 'hash-1', reason: 'Harassment' });
     expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
       where: { userId: USER_ID, revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
     expect(audit(prisma)[0]).toMatchObject({ action: 'USER_BANNED', targetUserId: USER_ID, details: { reason: 'Harassment' } });
+  });
+
+  it('bans a deleted account by its stored hash (it has no phone left), and updates an entry that already exists', async () => {
+    const { service, prisma } = setup(userRow({ phone: null, phoneHash: 'hash-1' }));
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+    expect(prisma.bannedPhone.findFirst.mock.calls[0][0].where).toEqual({ OR: [{ phoneHash: 'hash-1' }] });
+    expect(prisma.bannedPhone.create.mock.calls[0][0].data).toEqual({ phoneHash: 'hash-1', reason: 'Harassment' });
+
+    prisma.bannedPhone.findFirst.mockResolvedValue({ id: 'bp-1' });
+    await service.ban(ADMIN_ID, USER_ID, 'Again');
+    expect(prisma.bannedPhone.update.mock.calls[0][0]).toEqual({ where: { id: 'bp-1' }, data: { phoneHash: 'hash-1', reason: 'Again' } });
+  });
+
+  it('also bans every other live account with the same phone hash: marks them, revokes their tokens, audits each, disconnects them', async () => {
+    const { service, prisma, realtime } = setup();
+    prisma.user.findMany.mockResolvedValue([{ id: 'sibling-1' }, { id: 'sibling-2' }]);
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(prisma.user.findMany.mock.calls[0][0]).toMatchObject({
+      where: { phoneHash: 'hash-1', id: { not: USER_ID }, deletedAt: null, bannedAt: null, role: { not: 'ADMIN' } },
+    });
+    expect(prisma.user.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: { in: ['sibling-1', 'sibling-2'] } },
+      data: { bannedAt: expect.any(Date), banReason: 'Harassment' },
+    });
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: { in: ['sibling-1', 'sibling-2'] }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(audit(prisma).map((a: { targetUserId: string }) => a.targetUserId)).toEqual([USER_ID, 'sibling-1', 'sibling-2']);
+    expect(audit(prisma)[1]).toMatchObject({ action: 'USER_BANNED', details: { reason: 'Harassment', sameNumberAs: USER_ID } });
+    expect(realtime.disconnectUser.mock.calls.map((c) => c[0])).toEqual([USER_ID, 'sibling-1', 'sibling-2']);
+  });
+
+  it('looks for no other accounts when the user has no phone hash yet', async () => {
+    const { service, prisma } = setup(userRow({ phoneHash: null }));
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('disconnects the banned user\'s sockets after the ban is stored', async () => {
+    const { service, realtime } = setup();
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
   });
 
   it('refuses to ban an admin', async () => {
@@ -234,7 +290,7 @@ describe('AdminService.ban and unban', () => {
     await service.unban(ADMIN_ID, USER_ID);
 
     expect(prisma.user.update.mock.calls[0][0]).toMatchObject({ where: { id: USER_ID }, data: { bannedAt: null, banReason: null } });
-    expect(prisma.bannedPhone.deleteMany).toHaveBeenCalledWith({ where: { phone: '+919876543210' } });
+    expect(prisma.bannedPhone.deleteMany).toHaveBeenCalledWith({ where: { OR: [{ phone: '+919876543210' }, { phoneHash: 'hash-1' }] } });
     expect(audit(prisma)[0]).toMatchObject({ action: 'USER_UNBANNED', targetUserId: USER_ID });
   });
 
@@ -308,17 +364,19 @@ describe('AdminService.listReports and resolveReport', () => {
       where: { id: 'report-1', status: 'OPEN' },
       data: { status: 'DISMISSED', resolutionNote: 'no evidence', resolvedAt: expect.any(Date) },
     });
-    expect(prisma.bannedPhone.upsert).not.toHaveBeenCalled();
+    expect(prisma.bannedPhone.create).not.toHaveBeenCalled();
     expect(audit(prisma)[0]).toMatchObject({ action: 'REPORT_RESOLVED', targetUserId: USER_ID, details: { reportId: 'report-1', action: 'DISMISS' } });
   });
 
   it('BAN bans the reported user and marks the report ACTIONED', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, realtime } = setup();
+    prisma.user.findMany.mockResolvedValue([]);
     prisma.report.findUnique.mockResolvedValue(report());
 
     await service.resolveReport(ADMIN_ID, 'report-1', { action: 'BAN' });
 
-    expect(prisma.bannedPhone.upsert).toHaveBeenCalled();
+    expect(prisma.bannedPhone.create).toHaveBeenCalled();
+    expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
     expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
     expect(prisma.report.updateMany.mock.calls[0][0].data.status).toBe('ACTIONED');
     expect(audit(prisma).map((a: { action: string }) => a.action)).toEqual(['USER_BANNED', 'REPORT_RESOLVED']);
@@ -331,7 +389,7 @@ describe('AdminService.listReports and resolveReport', () => {
 
     await expect(service.resolveReport(ADMIN_ID, 'report-1', { action: 'BAN' })).rejects.toBeInstanceOf(ConflictException);
 
-    expect(prisma.bannedPhone.upsert).not.toHaveBeenCalled();
+    expect(prisma.bannedPhone.create).not.toHaveBeenCalled();
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 

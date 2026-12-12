@@ -29,7 +29,7 @@ export class AuthController {
   @Post('otp/verify')
   @HttpCode(200)
   verifyOtp(@Body() dto: VerifyOtpDto) {
-    return this.auth.verifyOtp(dto.phone, dto.code);
+    return this.auth.verifyOtp(dto.phone, dto.code, dto.acceptTerms);
   }
 
   @Post('refresh')

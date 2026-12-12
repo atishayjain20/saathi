@@ -15,6 +15,10 @@ class EnvVars {
   @MinLength(32)
   JWT_SECRET: string;
 
+  // Keys the phone hash that keeps a banned number banned after the account is deleted. Never change it once live.
+  @MinLength(32)
+  PHONE_HASH_SECRET: string;
+
   @IsUrl({ require_tld: false })
   WEB_ORIGIN: string;
 

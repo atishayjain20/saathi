@@ -1,4 +1,4 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -47,7 +47,7 @@ export const newPhone = () => `+91${9000000000 + ++phoneCounter}`;
 
 export async function login(ctx: TestContext, phone = newPhone()) {
   await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
-  const res = await ctx.http().post('/auth/otp/verify').send({ phone, code: ctx.sms.codes.get(phone) }).expect(200);
+  const res = await ctx.http().post('/auth/otp/verify').send({ phone, code: ctx.sms.codes.get(phone), acceptTerms: true }).expect(200);
   return { phone, ...res.body } as {
     phone: string;
     accessToken: string;
@@ -76,6 +76,12 @@ const s3 = new S3Client({
 // Writes an object with full storage access, the way a leaked or abused link could not.
 export const putObjectDirect = (key: string, body: Buffer, contentType: string) =>
   s3.send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key, Body: body, ContentType: contentType }));
+
+export const objectExists = (key: string) =>
+  s3.send(new HeadObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key })).then(
+    () => true,
+    (error) => (error.$metadata?.httpStatusCode === 404 ? false : Promise.reject(error)),
+  );
 
 // Asks for an upload URL, uploads the bytes, returns the key.
 export async function uploadImage(
@@ -148,4 +154,11 @@ export async function submitIdForReview(ctx: TestContext, session: { accessToken
     .send({ idType: 'AADHAAR_MASKED', idLast4, idImageKey })
     .expect(200);
   return idImageKey;
+}
+
+// A user whose ID the founders already approved (set directly, the admin flow has its own tests).
+export async function loginVerified(ctx: TestContext, options: { gender?: 'MALE' | 'FEMALE' | 'OTHER'; name?: string } = {}) {
+  const user = await loginWithCompleteProfile(ctx, options);
+  await ctx.prisma.user.update({ where: { id: user.user.id }, data: { verificationStatus: 'APPROVED' } });
+  return user;
 }

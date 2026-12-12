@@ -19,6 +19,7 @@ import { TokenService } from './token.service';
       useFactory: (config: ConfigService) => ({ secret: config.getOrThrow<string>('JWT_SECRET') }),
     }),
   ],
+  exports: [JwtModule],
   controllers: [AuthController],
   providers: [
     AuthService,

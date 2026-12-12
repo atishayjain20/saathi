@@ -1,4 +1,5 @@
-import { IsString, Matches, MinLength } from 'class-validator';
+import { IsBoolean, IsString, Matches, MinLength } from 'class-validator';
+import { Optional } from '../common/validation';
 
 const PHONE = /^\+91[6-9]\d{9}$/;
 
@@ -10,6 +11,11 @@ export class RequestOtpDto {
 export class VerifyOtpDto extends RequestOtpDto {
   @Matches(/^\d{6}$/, { message: 'code must be 6 digits' })
   code: string;
+
+  // Required (true) for a new user; ignored for an existing one.
+  @Optional()
+  @IsBoolean()
+  acceptTerms?: boolean;
 }
 
 export class RefreshTokenDto {

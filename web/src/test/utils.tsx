@@ -48,6 +48,7 @@ export function signedInAs(user: User) {
       HttpResponse.json({ accessToken: 'access-1', refreshToken: 'refresh-1' }),
     ),
     http.get(`${API}/me`, () => HttpResponse.json(user)),
+    http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })), // every page's header asks for it
   )
 }
 
@@ -113,3 +114,24 @@ export function mockCities() {
 export function dateInDays(days: number) {
   return new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }
+
+/** A request as GET /requests returns it. */
+export const requestItem = (id: string, over: Record<string, unknown> = {}, otherUser: Record<string, unknown> = {}) => ({
+  id,
+  status: 'PENDING',
+  message: 'Can I join your trip?',
+  createdAt: '2027-01-05T10:00:00.000Z',
+  trip: {
+    id: 't1',
+    sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+    destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+    dateFrom: '2027-01-20',
+    dateTo: '2027-01-24',
+    mode: 'BUS',
+  },
+  otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: `${API}/photos/o1.jpg`, verified: true, ...otherUser },
+  unreadCount: 0,
+  ...over,
+})
+
+export const chatMessage = (id: string, body: string, senderId = 'o1') => ({ id, senderId, body, createdAt: '2027-01-06T09:30:00.000Z' })

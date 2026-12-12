@@ -1,0 +1,132 @@
+import type { ReactNode } from 'react'
+
+// Square brackets mark facts the founders must fill in; the whole text needs a lawyer's review before launch.
+
+function LegalPage({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
+  return (
+    <article>
+      <p role="note" className="mb-4 rounded-lg border border-amber-400 bg-amber-50 p-3 font-medium">Draft — needs legal review before launch</p>
+      <h1 className="text-2xl font-bold">{title}</h1>
+      <p className="hint">Last updated: {updated}</p>
+      <div className="mt-4 space-y-6">{children}</div>
+    </article>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+const bullets = (items: string[]) => (
+  <ul className="list-disc space-y-1 pl-5">
+    {items.map((item) => <li key={item}>{item}</li>)}
+  </ul>
+)
+
+export function Privacy() {
+  return (
+    <LegalPage title="Privacy Policy" updated="[Date]">
+      <Section title="Who we are">
+        <p>Saathi is run by [Company legal name], [Registered address]. In this policy "we" means [Company legal name]. Saathi helps solo travellers in India find each other and travel together.</p>
+      </Section>
+      <Section title="What we collect">
+        {bullets([
+          'Your mobile phone number, to log you in with a one-time code (OTP).',
+          'Your profile: name, photo, date of birth, gender, home city, languages and a short bio.',
+          'Your ID: the type of ID, the masked ID number (for example XXXX-XXXX-1234) and a picture of the ID. We never store a full ID number. Upload only a masked Aadhaar, not a full one.',
+          'Your trips, the requests you send and receive, and the messages you write in chats.',
+          'Your blocks, your reports about others, and reports about you.',
+          'Notifications we show you in the app.',
+        ])}
+      </Section>
+      <Section title="Why we collect it">
+        {bullets([
+          'To run Saathi: log you in, show your profile and trips to people who may travel with you, and let you chat after both of you agree.',
+          'To keep people safe: we check every ID by hand and review reports. Your age is shown to others, not your date of birth.',
+          'To follow the law and to answer complaints.',
+        ])}
+        <p>We use your data only for these reasons.</p>
+      </Section>
+      <Section title="Who sees what">
+        {bullets([
+          'Other travellers who match your search can see your photo, name, age, gender, home city, languages, bio and trips. People you have blocked, and people who have blocked you, cannot.',
+          'The person you send a request to sees your request message. Chat messages are seen only by the two people in the chat.',
+          'Your phone number is shown to another person only when you choose to share it, and only to that person in that chat. You can stop sharing at any time. Numbers you have already seen cannot be taken back, so share with care.',
+          'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
+          'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
+        ])}
+        <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names]), and when the law requires it.</p>
+      </Section>
+      <Section title="How long we keep it">
+        <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>
+        <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your chat messages, request notes and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your requests are cancelled.</p>
+        <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
+      </Section>
+      <Section title="Your rights under the Digital Personal Data Protection Act, 2023">
+        {bullets([
+          'Access: ask us what personal data we hold about you.',
+          'Correction: fix wrong or incomplete data. You can edit most of it yourself on the Profile page.',
+          'Deletion: delete your account and data yourself in Settings, or ask us.',
+          'Withdraw consent: you can stop using Saathi and delete your account at any time.',
+          'Nominate another person to use your rights if you die or cannot act for yourself.',
+          'Grievance: complain to us first. If we do not solve it, you can complain to the Data Protection Board of India.',
+        ])}
+      </Section>
+      <Section title="Grievance officer">
+        <p>[Grievance officer name and email]</p>
+        <p>We will reply within [Response time, to be confirmed with counsel].</p>
+      </Section>
+      <Section title="Age">
+        <p>Saathi is only for people aged 18 or older. If we learn that someone is younger, we will delete the account.</p>
+      </Section>
+      <Section title="Changes">
+        <p>If we change this policy in a way that matters, we will tell you in the app before it applies.</p>
+      </Section>
+    </LegalPage>
+  )
+}
+
+export function Terms() {
+  return (
+    <LegalPage title="Terms of Use" updated="[Date]">
+      <Section title="Who can use Saathi">
+        <p>You must be 18 or older. By signing up you confirm this and agree to these Terms and the Privacy Policy. Saathi is run by [Company legal name], [Registered address], and is free to use.</p>
+      </Section>
+      <Section title="Your account">
+        {bullets([
+          'Give true information, and use your own phone number, photo and ID. One person, one account.',
+          'You can post trips and search without verification. To send or accept requests, your ID must be verified. We check IDs by hand and aim to finish within 24 hours.',
+          'Keep your phone secure. You are responsible for what happens in your account.',
+        ])}
+      </Section>
+      <Section title="How to behave">
+        {bullets([
+          'Be respectful. No harassment, threats, hate, or sexual messages.',
+          'Do not ask other people for money, OTPs, passwords or ID numbers.',
+          'Do not use Saathi to sell things, advertise, or run a transport or ride-sharing business.',
+          'Do not post false trips or pretend to be someone else.',
+        ])}
+      </Section>
+      <Section title="Staying safe">
+        <p>We verify IDs and review reports, but we cannot know everyone's intentions. Meeting someone is your choice and your responsibility. Meet in public places, tell family your plans, and never share money or OTPs. You can block anyone, and you can report anyone from a search result or a chat. We review reports within 24 hours.</p>
+      </Section>
+      <Section title="What we can do">
+        <p>We can remove content, suspend or ban accounts that break these Terms or put others at risk. A banned phone number cannot sign up again. You can delete your account at any time in Settings.</p>
+      </Section>
+      <Section title="What we do not promise">
+        <p>Saathi is provided as it is. We do not arrange travel, and we are not a party to any plan you make with another traveller. [Limitation of liability wording, to be written by counsel]</p>
+      </Section>
+      <Section title="Changes and contact">
+        <p>If we change these Terms in a way that matters, we will tell you in the app before it applies. Questions: [Support email].</p>
+      </Section>
+      <Section title="Law">
+        <p>Indian law applies to these Terms. Disputes go to the courts of [Governing law and city for disputes].</p>
+      </Section>
+    </LegalPage>
+  )
+}

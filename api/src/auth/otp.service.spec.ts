@@ -7,12 +7,13 @@ const hash = (code: string) => createHmac('sha256', SECRET).update(code).digest(
 
 function setup() {
   const prisma = {
-    bannedPhone: { findUnique: jest.fn().mockResolvedValue(null) },
+    bannedPhone: { findFirst: jest.fn().mockResolvedValue(null) },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
     otpCode: {
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -43,7 +44,7 @@ describe('OtpService.request', () => {
 
   it('rejects a banned phone with 403 and sends nothing', async () => {
     const { prisma, sms, service } = setup();
-    prisma.bannedPhone.findUnique.mockResolvedValue({ phone: '+919876543210' });
+    prisma.bannedPhone.findFirst.mockResolvedValue({ phone: '+919876543210' });
 
     const error = await service.request('+919876543210').catch((e) => e);
 
@@ -51,6 +52,26 @@ describe('OtpService.request', () => {
     expect(error.getResponse()).toEqual({ statusCode: 403, message: 'Your account has been suspended', error: 'Forbidden', code: 'ACCOUNT_SUSPENDED' });
     expect(sms.sendOtp).not.toHaveBeenCalled();
     expect(prisma.otpCode.create).not.toHaveBeenCalled();
+  });
+
+  it('looks for a banned phone by the number or by its keyed hash, so a deleted account stays banned', async () => {
+    const { prisma, service } = setup();
+
+    await service.request('+919876543210');
+
+    const phoneHash = createHmac('sha256', SECRET).update('+919876543210').digest('hex');
+    expect(prisma.bannedPhone.findFirst.mock.calls[0][0].where).toEqual({ OR: [{ phone: '+919876543210' }, { phoneHash }] });
+  });
+
+  it('removes codes older than 48 hours while it is at it', async () => {
+    const { prisma, service } = setup();
+    const before = Date.now();
+
+    await service.request('+919876543210');
+
+    const cutoff = prisma.otpCode.deleteMany.mock.calls[0][0].where.createdAt.lt.getTime();
+    expect(cutoff).toBeGreaterThanOrEqual(before - 48 * 60 * 60 * 1000 - 50);
+    expect(cutoff).toBeLessThanOrEqual(Date.now() - 48 * 60 * 60 * 1000 + 50);
   });
 
   const sentAgo = (...minutes: number[]) => minutes.map((m) => ({ createdAt: new Date(Date.now() - m * 60 * 1000) }));
@@ -128,6 +149,22 @@ describe('OtpService.verify', () => {
 
     const consume = prisma.otpCode.updateMany.mock.calls.find((c) => c[0].data.consumedAt);
     expect(consume?.[0].where).toEqual({ id: 'otp-1', consumedAt: null });
+  });
+
+  it('runs the beforeConsume check after the code is proven right and before it is used up', async () => {
+    const { prisma, service } = setup();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+    const consumed = () => prisma.otpCode.updateMany.mock.calls.some((c) => c[0].data.consumedAt);
+
+    await expect(
+      service.verify('+919876543210', '123456', async () => {
+        expect(consumed()).toBe(false);
+        throw new Error('stop here');
+      }),
+    ).rejects.toThrow('stop here');
+    expect(consumed()).toBe(false); // the code is still usable
+
+    await expect(service.verify('+919876543210', '000000', async () => { throw new Error('never runs'); })).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('rejects a wrong code with 401', async () => {

@@ -216,7 +216,14 @@ describe('TripsService.search', () => {
       ownerId: { not: USER_ID },
       dateFrom: { lte: new Date('2026-12-22T00:00:00Z') },
       lookingFor: { in: expect.arrayContaining(['ANY', 'WOMEN']) },
-      owner: { bannedAt: null, gender: { in: ['FEMALE'] } },
+      // Banned, deleted and blocked (either direction) owners never show; the gender rule is unchanged.
+      owner: {
+        bannedAt: null,
+        deletedAt: null,
+        blocksMade: { none: { blockedId: USER_ID } },
+        blocksReceived: { none: { blockerId: USER_ID } },
+        gender: { in: ['FEMALE'] },
+      },
     });
     expect(args.where.lookingFor.in).toHaveLength(2);
     // dateTo must reach both the searched start and today (IST), whichever is later.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { api, ApiError, type Tokens, type User } from '../api'
 import { useAuth } from '../auth'
 import { isValidIndianMobile } from '../validation'
@@ -19,6 +19,8 @@ function requestOtpMessage(error: unknown) {
 function verifyOtpMessage(error: unknown) {
   if (isSuspended(error)) return ''
   if (error instanceof ApiError && error.status === 401) return 'That code is wrong or has expired. Check it or request a new one.'
+  // The server's own wording for a missing consent ("Accept the terms to continue").
+  if (error instanceof ApiError && error.status === 400 && error.messages.length > 0) return error.messages.join(' ')
   if (error instanceof ApiError && error.status === 429) return 'Too many attempts. Please wait a few minutes and try again.'
   if (error instanceof ApiError && error.status === 403) return "This number can't be used on Saathi."
   return 'We could not check the code. Check your connection and try again.'
@@ -29,6 +31,10 @@ export default function Login() {
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [digits, setDigits] = useState('')
   const [code, setCode] = useState('')
+  // A new user's first verify is answered 400 TERMS_REQUIRED (the code is not used up). Only then the checkbox appears.
+  const [needsConsent, setNeedsConsent] = useState(false)
+  const [agreed, setAgreed] = useState(false)
+  const [consentMissing, setConsentMissing] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [resendAt, setResendAt] = useState(0)
@@ -56,6 +62,8 @@ export default function Login() {
     try {
       await api('/auth/otp/request', { method: 'POST', body: { phone } })
       setCode('')
+      setNeedsConsent(false)
+      setAgreed(false)
       setNow(Date.now())
       setResendAt(Date.now() + RESEND_AFTER_SECONDS * 1000)
       setStep('code')
@@ -72,13 +80,23 @@ export default function Login() {
       setError('Enter the 6-digit code from your SMS.')
       return
     }
+    if (needsConsent && !agreed) {
+      setConsentMissing(true)
+      setError('Please confirm you are 18 or older and agree to the Terms and Privacy Policy.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
-      const result = await api<Tokens & { user: User }>('/auth/otp/verify', { method: 'POST', body: { phone, code } })
+      const result = await api<Tokens & { user: User }>('/auth/otp/verify', { method: 'POST', body: { phone, code, ...(agreed && { acceptTerms: true }) } })
       signIn(result, result.user)
     } catch (e) {
-      setError(verifyOtpMessage(e))
+      if (e instanceof ApiError && e.code === 'TERMS_REQUIRED') {
+        setNeedsConsent(true)
+        setError('Tick the box below to confirm you are 18 or older and agree to the Terms and Privacy Policy, then tap Verify again.')
+      } else {
+        setError(verifyOtpMessage(e))
+      }
       setBusy(false)
     }
   }
@@ -130,6 +148,22 @@ export default function Login() {
               aria-invalid={error ? true : undefined}
             />
           </div>
+          {needsConsent && (
+            <label className="flex min-h-11 items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1 size-6 shrink-0 accent-teal-700"
+                checked={agreed}
+                onChange={(e) => (setAgreed(e.target.checked), setConsentMissing(false))}
+                aria-invalid={consentMissing ? true : undefined}
+              />
+              <span>
+                I am 18 or older and agree to the{' '}
+                <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-teal-800 underline">Terms</Link> and{' '}
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-teal-800 underline">Privacy Policy</Link>
+              </span>
+            </label>
+          )}
           {error && <p role="alert" className="error">{error}</p>}
           <button type="submit" className="btn w-full" disabled={busy}>Verify and log in</button>
           {secondsLeft > 0 ? (
@@ -141,6 +175,11 @@ export default function Login() {
           )}
         </form>
       )}
+      <p className="hint mt-4">
+        By continuing you agree to the{' '}
+        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-teal-800 underline">Terms</Link> and{' '}
+        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-teal-800 underline">Privacy Policy</Link>.
+      </p>
     </div>
   )
 }

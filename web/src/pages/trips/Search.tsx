@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, errorMessages, type City, type Gender, type LookingFor, type TripMode } from '../../api'
-import { Avatar, Card, LoadFailed, nameOrFallback } from '../../components'
+import { Avatar, Card, LoadFailed, Menu, nameOrFallback } from '../../components'
 import { addDays, formatDateRange, todayIST } from '../../dates'
 import { GENDER_LABEL, LOOKING_FOR, MODE_LABEL } from '../../labels'
+import ReportDialog from '../../ReportDialog'
 import { validateSearch } from '../../validation'
+import SendRequestDialog from '../requests/SendRequestDialog'
 import { emptyRoute, focusFirstInvalid, RouteFields, type Route } from './RouteFields'
 
 interface Result {
@@ -62,6 +64,46 @@ const searchPath = (route: Route, page: number) =>
     lookingFor: route.lookingFor,
     page: String(page),
   })}`
+
+function ResultCard({ trip }: { trip: Result }) {
+  const [dialog, setDialog] = useState<'request' | 'report' | null>(null)
+  const [sent, setSent] = useState(false)
+  const sentNote = useRef<HTMLParagraphElement>(null)
+  const name = nameOrFallback(trip.owner.name)
+
+  // The Send request button disappears once sent, so focus moves to the confirmation instead of being lost.
+  useEffect(() => {
+    if (sent) sentNote.current?.focus()
+  }, [sent])
+
+  return (
+    <Card title={name}>
+      <div className="flex gap-3">
+        <Avatar url={trip.owner.photoUrl} name={trip.owner.name} />
+        <div className="grow">
+          <h2 className="text-lg font-semibold">{name}</h2>
+          {trip.owner.verified && <p className="inline-block rounded-full bg-teal-100 px-2 text-sm font-medium text-teal-900">Verified</p>}
+          <p>{trip.owner.age}, {GENDER_LABEL[trip.owner.gender]}</p>
+          {trip.owner.homeCity && <p>{trip.owner.homeCity.name}, {trip.owner.homeCity.state}</p>}
+        </div>
+        <Menu items={[{ label: 'Report', onSelect: () => setDialog('report') }]} />
+      </div>
+      {trip.owner.languages.length > 0 && <p className="mt-2">Speaks {trip.owner.languages.join(', ')}</p>}
+      <p className="mt-2 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
+      <p>{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</p>
+      {trip.note && <p className="mt-1">{trip.note}</p>}
+      {sent ? (
+        <p ref={sentNote} tabIndex={-1} className="mt-3 font-medium text-teal-800">Request sent</p>
+      ) : (
+        <button type="button" className="btn mt-3 w-full" onClick={() => setDialog('request')}>Send request</button>
+      )}
+      {dialog === 'request' && (
+        <SendRequestDialog tripId={trip.id} ownerName={trip.owner.name} onClose={() => setDialog(null)} onSent={() => { setSent(true); setDialog(null) }} />
+      )}
+      {dialog === 'report' && <ReportDialog userId={trip.owner.id} name={trip.owner.name} onClose={() => setDialog(null)} />}
+    </Card>
+  )
+}
 
 export default function Search() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -145,25 +187,7 @@ export default function Search() {
             <ul className="space-y-4">
               {current.items.map((trip) => (
                 <li key={trip.id}>
-                  <Card title={nameOrFallback(trip.owner.name)}>
-                    <div className="flex gap-3">
-                      <Avatar url={trip.owner.photoUrl} name={trip.owner.name} />
-                      <div>
-                        <h2 className="text-lg font-semibold">{nameOrFallback(trip.owner.name)}</h2>
-                        {trip.owner.verified && <p className="inline-block rounded-full bg-teal-100 px-2 text-sm font-medium text-teal-900">Verified</p>}
-                        <p>{trip.owner.age}, {GENDER_LABEL[trip.owner.gender]}</p>
-                        {trip.owner.homeCity && <p>{trip.owner.homeCity.name}, {trip.owner.homeCity.state}</p>}
-                      </div>
-                    </div>
-                    {trip.owner.languages.length > 0 && <p className="mt-2">Speaks {trip.owner.languages.join(', ')}</p>}
-                    <p className="mt-2 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
-                    <p>{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</p>
-                    {trip.note && <p className="mt-1">{trip.note}</p>}
-                    <button type="button" disabled className="btn mt-3 w-full flex-col">
-                      Send request
-                      <span className="text-sm font-normal">Coming soon</span>
-                    </button>
-                  </Card>
+                  <ResultCard trip={trip} />
                 </li>
               ))}
             </ul>

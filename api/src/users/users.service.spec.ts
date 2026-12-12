@@ -1,7 +1,10 @@
+import { createHmac } from 'node:crypto';
 import { UpdateMeDto } from './dto';
 import { UsersService } from './users.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
+const PHONE_SECRET = 'phone-secret-phone-secret-phone-secret';
+const phoneHashOf = (phone: string) => createHmac('sha256', PHONE_SECRET).update(phone).digest('hex');
 const PHOTO = `photos/${USER_ID}/22222222-2222-4222-8222-222222222222.jpg`;
 const OLD_PHOTO = `photos/${USER_ID}/33333333-3333-4333-8333-333333333333.jpg`;
 
@@ -32,17 +35,24 @@ function setup(userOverrides = {}) {
     user: {
       findUnique: jest.fn().mockResolvedValue(user),
       update: jest.fn().mockResolvedValue(user),
+      create: jest.fn().mockResolvedValue(user),
     },
     city: { findUnique: jest.fn().mockResolvedValue({ id: 1 }) },
+    $transaction: jest.fn(),
   };
   const storage = {
     assertImageUploaded: jest.fn().mockResolvedValue('"new-etag"'),
     createViewUrl: jest.fn().mockResolvedValue(null),
+    deleteUserFiles: jest.fn().mockResolvedValue(undefined),
   };
-  const config = { get: (name: string) => (name === 'ADMIN_PHONES' ? '+919999999999, +919888888888' : undefined) };
-  const service = new UsersService(prisma as never, storage as never, config as never);
+  const config = {
+    get: (name: string) => (name === 'ADMIN_PHONES' ? '+919999999999, +919888888888' : undefined),
+    getOrThrow: () => PHONE_SECRET,
+  };
+  const realtime = { disconnectUser: jest.fn(), emitCancelled: jest.fn() };
+  const service = new UsersService(prisma as never, storage as never, config as never, realtime as never);
   const sentData = () => prisma.user.update.mock.calls[0][0].data;
-  return { service, prisma, storage, sentData };
+  return { service, prisma, storage, realtime, sentData };
 }
 
 describe('UsersService.updateMe re-check rule', () => {
@@ -104,6 +114,26 @@ describe('UsersService.loadActiveUser (runs on every authenticated request)', ()
     await expect(service.loadActiveUser(USER_ID)).rejects.toMatchObject({ status: 401 });
   });
 
+  it('answers 401 for a deleted user', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ phone: null, deletedAt: new Date() }));
+    await expect(service.loadActiveUser(USER_ID)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('lets a banned user through only when the route allows it (deleting their own account)', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ bannedAt: new Date() }));
+
+    await expect(service.loadActiveUser(USER_ID, true)).resolves.toEqual({ id: USER_ID, role: 'USER' });
+    await expect(service.loadActiveUser(USER_ID)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('still answers 401 for a deleted user on a route that allows banned users', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ deletedAt: new Date() }));
+    await expect(service.loadActiveUser(USER_ID, true)).rejects.toMatchObject({ status: 401 });
+  });
+
   it('answers 403 for a banned user', async () => {
     const { service, prisma } = setup();
     prisma.user.findUnique.mockResolvedValue(row({ bannedAt: new Date() }));
@@ -161,5 +191,155 @@ describe('UsersService file ETags', () => {
     const { service, storage } = setup();
     await service.getMe(USER_ID);
     expect(storage.createViewUrl).toHaveBeenCalledWith(OLD_PHOTO, '"old"');
+  });
+});
+
+describe('UsersService.findOrCreateByPhone (consent and phone hash)', () => {
+  const PHONE = '+919876543210';
+
+  it('creates a new user with termsAcceptedAt and the keyed phone hash when the terms were accepted', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(service.findOrCreateByPhone(PHONE, true)).resolves.toMatchObject({ isNewUser: true });
+
+    expect(prisma.user.create.mock.calls[0][0].data).toEqual({ phone: PHONE, phoneHash: phoneHashOf(PHONE), termsAcceptedAt: expect.any(Date) });
+  });
+
+  it.each([[undefined], [false]])('answers 400 with code TERMS_REQUIRED for a new user who did not accept the terms (%s)', async (accepted) => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    const error = await service.findOrCreateByPhone(PHONE, accepted).catch((e) => e);
+
+    expect(error.getStatus()).toBe(400);
+    expect(error.getResponse()).toEqual({ statusCode: 400, message: 'Accept the terms to continue', error: 'Bad Request', code: 'TERMS_REQUIRED' });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('lets an existing user in without the terms flag, and fills in a missing phone hash on the way', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: USER_ID, phone: PHONE, phoneHash: null });
+
+    await expect(service.findOrCreateByPhone(PHONE)).resolves.toMatchObject({ isNewUser: false });
+
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(prisma.user.update.mock.calls[0][0]).toEqual({ where: { id: USER_ID }, data: { phoneHash: phoneHashOf(PHONE) } });
+  });
+
+  it('writes nothing for an existing user whose hash is already stored', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue({ id: USER_ID, phone: PHONE, phoneHash: phoneHashOf(PHONE) });
+
+    await service.findOrCreateByPhone(PHONE);
+
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('tells whether a phone already has an account', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValueOnce({ id: USER_ID }).mockResolvedValueOnce(null);
+
+    await expect(service.isRegistered(PHONE)).resolves.toBe(true);
+    await expect(service.isRegistered(PHONE)).resolves.toBe(false);
+  });
+});
+
+describe('UsersService.deleteAccount', () => {
+  const PHONE = '+919876543210';
+
+  function setupDeletion(userOverrides = {}) {
+    const { service, prisma, storage, realtime } = setup({ phone: PHONE, phoneHash: null, ...userOverrides });
+    const cancelled = [{ id: 'r1', fromUserId: USER_ID, toUserId: 'other' }];
+    const tx = {
+      user: { update: jest.fn().mockResolvedValue({}) },
+      refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      trip: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      request: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
+      message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
+      notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction.mockImplementation((work: (t: typeof tx) => unknown) => work(tx));
+    return { service, prisma, storage, realtime, tx, cancelled };
+  }
+
+  it('wipes every personal field, frees the phone but keeps its keyed hash, and ends sessions, trips and requests', async () => {
+    const { service, tx } = setupDeletion();
+
+    await service.deleteAccount(USER_ID);
+
+    expect(tx.user.update.mock.calls[0][0]).toEqual({
+      where: { id: USER_ID },
+      data: {
+        deletedAt: expect.any(Date),
+        phone: null,
+        phoneHash: phoneHashOf(PHONE), // so a ban placed after the deletion still reaches this number
+        name: null,
+        bio: null,
+        dob: null,
+        gender: null,
+        homeCityId: null,
+        languages: [],
+        photoKey: null,
+        photoEtag: null,
+        idImageKey: null,
+        idImageEtag: null,
+        idNumberMasked: null,
+        idType: null,
+        idSubmittedAt: null,
+        rejectionReason: null,
+        verificationStatus: 'NONE',
+      },
+    });
+    expect(tx.refreshToken.updateMany.mock.calls[0][0]).toMatchObject({ where: { userId: USER_ID, revokedAt: null } });
+    expect(tx.trip.updateMany.mock.calls[0][0]).toEqual({ where: { ownerId: USER_ID, status: 'OPEN' }, data: { status: 'CLOSED' } });
+    expect(tx.request.updateManyAndReturn.mock.calls[0][0]).toEqual({
+      where: { status: { in: ['PENDING', 'ACCEPTED'] }, OR: [{ fromUserId: USER_ID }, { toUserId: USER_ID }] },
+      data: { status: 'CANCELLED' },
+      select: { id: true, fromUserId: true, toUserId: true },
+    });
+  });
+
+  it('keeps a hash that is already stored', async () => {
+    const { service, tx } = setupDeletion({ phoneHash: 'stored-hash' });
+    await service.deleteAccount(USER_ID);
+    expect(tx.user.update.mock.calls[0][0].data.phoneHash).toBe('stored-hash');
+  });
+
+  it('blanks the free text the user wrote, deletes their notifications and sign-in codes, and keeps reports', async () => {
+    const { service, tx } = setupDeletion();
+
+    await service.deleteAccount(USER_ID);
+
+    expect(tx.message.updateMany.mock.calls[0][0]).toEqual({ where: { senderId: USER_ID }, data: { body: '', deletedAt: expect.any(Date) } });
+    expect(tx.request.updateMany.mock.calls[0][0]).toEqual({ where: { fromUserId: USER_ID }, data: { message: null } });
+    expect(tx.trip.updateMany.mock.calls[1][0]).toEqual({ where: { ownerId: USER_ID }, data: { note: null } });
+    expect(tx.notification.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
+    expect(tx.otpCode.deleteMany.mock.calls[0][0]).toEqual({ where: { phone: PHONE } });
+  });
+
+  it('after the commit: deletes the stored files, tells the other sides, and disconnects the sockets', async () => {
+    const { service, storage, prisma, realtime, cancelled } = setupDeletion();
+    const order: string[] = [];
+    prisma.$transaction.mockImplementation(async () => {
+      order.push('commit');
+      return cancelled;
+    });
+    storage.deleteUserFiles.mockImplementation(async () => void order.push('files'));
+    realtime.emitCancelled.mockImplementation(() => void order.push('emit'));
+    realtime.disconnectUser.mockImplementation(() => void order.push('disconnect'));
+
+    await service.deleteAccount(USER_ID);
+
+    expect(order).toEqual(['commit', 'files', 'emit', 'disconnect']);
+    expect(storage.deleteUserFiles).toHaveBeenCalledWith(USER_ID);
+    expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('passes the cancelled requests to the realtime emitter', async () => {
+    const { service, realtime, cancelled } = setupDeletion();
+    await service.deleteAccount(USER_ID);
+    expect(realtime.emitCancelled).toHaveBeenCalledWith(cancelled);
   });
 });

@@ -97,8 +97,7 @@ describe('Find travellers', () => {
     for (const text of ['29', 'Female', 'Pune, Maharashtra', 'English, Hindi', '20 Jan 2027 to 24 Jan 2027', 'Bus', 'Window seat please', 'Verified']) {
       expect(card).toHaveTextContent(text)
     }
-    expect(within(card).getByRole('button', { name: /send request/i })).toBeDisabled()
-    expect(card).toHaveTextContent(/coming soon/i)
+    expect(within(card).getByRole('button', { name: /send request/i })).toBeEnabled()
   })
 
   it('shows the Verified badge only for verified travellers', async () => {
@@ -226,5 +225,96 @@ describe('Find travellers', () => {
     server.use(http.get(`${API}/trips/search`, () => HttpResponse.error()))
     renderApp(query())
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach saathi/i)
+  })
+})
+
+describe('Send a request from a search result', () => {
+  beforeEach(() => {
+    signedInAs(completeUser)
+    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1')], page: 1, hasMore: false })))
+  })
+
+  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+    renderApp(query())
+    const card = await screen.findByRole('article', { name: 'Meera Nair' })
+    await user.click(within(card).getByRole('button', { name: /send request/i }))
+    return { card, dialog: await screen.findByRole('dialog', { name: /send a request to meera nair/i }) }
+  }
+
+  it('asks for an optional message of at most 300 characters, posts it, and the card then says "Request sent"', async () => {
+    let seen: { url: string; body: unknown } = { url: '', body: null }
+    server.use(
+      http.post(`${API}/trips/:id/requests`, async ({ request }) => {
+        seen = { url: request.url, body: await request.json() }
+        return HttpResponse.json({ id: 'r1', status: 'PENDING' }, { status: 201 })
+      }),
+    )
+    const user = userEvent.setup()
+    const { card, dialog } = await openDialog(user)
+    const message = within(dialog).getByLabelText(/message \(optional\)/i)
+    expect(message).toHaveAttribute('maxlength', '300')
+    expect(message).toHaveFocus()
+    await user.type(message, 'Can I join you?')
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(new URL(seen.url).pathname).toBe('/trips/s1/requests')
+    expect(seen.body).toEqual({ message: 'Can I join you?' })
+    expect(within(card).getByText('Request sent')).toBeInTheDocument()
+    expect(within(card).queryByRole('button', { name: /send request/i })).not.toBeInTheDocument()
+  })
+
+  it('sends no message field when the box is empty', async () => {
+    let body: unknown
+    server.use(http.post(`${API}/trips/:id/requests`, async ({ request }) => ((body = await request.json()), HttpResponse.json({ id: 'r1' }, { status: 201 }))))
+    const user = userEvent.setup()
+    const { dialog } = await openDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(body).toEqual({})
+  })
+
+  it.each([
+    [403, 'Verify your ID before sending requests'],
+    [409, 'You have already sent a request for this trip'],
+    [429, 'You have reached the daily limit of requests'],
+    [404, 'Trip not found'],
+  ])('shows the server message and keeps the dialog open when the answer is %i', async (status, message) => {
+    server.use(http.post(`${API}/trips/:id/requests`, () => HttpResponse.json({ statusCode: status, message }, { status })))
+    const user = userEvent.setup()
+    const { card, dialog } = await openDialog(user)
+    await user.type(within(dialog).getByLabelText(/message/i), 'Hi')
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+    expect(within(dialog).getByLabelText(/message/i)).toHaveValue('Hi')
+    expect(within(card).queryByText('Request sent')).not.toBeInTheDocument()
+  })
+
+  it('disables Send while posting', async () => {
+    server.use(http.post(`${API}/trips/:id/requests`, async () => (await delay(100), HttpResponse.json({ id: 'r1' }, { status: 201 }))))
+    const user = userEvent.setup()
+    const { card, dialog } = await openDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+    expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled()
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(within(card).getByText('Request sent')).toBeInTheDocument()
+  })
+
+  it('still closes with Escape after a failed send, when the disabled Send button has dropped focus', async () => {
+    server.use(http.post(`${API}/trips/:id/requests`, () => HttpResponse.json({ statusCode: 403, message: 'Verify your ID before sending requests' }, { status: 403 })))
+    const user = userEvent.setup()
+    const { dialog } = await openDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
+    await within(dialog).findByRole('alert')
+    ;(document.activeElement as HTMLElement).blur()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('closes with Escape and gives focus back to the Send request button', async () => {
+    const user = userEvent.setup()
+    const { card } = await openDialog(user)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /send request/i })).toHaveFocus()
   })
 })

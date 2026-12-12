@@ -17,6 +17,11 @@ describe('api fetch wrapper', () => {
     expect(auth).toBe('Bearer tok')
   })
 
+  it.each([204, 201])('returns undefined for a %i answer with no body', async (status) => {
+    server.use(http.post(`${API}/reports`, () => new HttpResponse(null, { status })))
+    await expect(api('/reports', { method: 'POST', body: {} })).resolves.toBeUndefined()
+  })
+
   it('on 401 refreshes once, stores the new tokens and retries the request', async () => {
     saveTokens({ accessToken: 'expired', refreshToken: 'ref-1' })
     let refreshCalls = 0

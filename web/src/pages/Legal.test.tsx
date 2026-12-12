@@ -1,0 +1,64 @@
+import { screen, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { API, renderApp } from '../test/utils'
+import { server } from '../test/setup'
+
+describe('Legal pages', () => {
+  it.each([
+    ['/privacy', 'Privacy Policy', ['masked ID number', 'ID image', 'deleted when you delete your account', 'access', 'correction', 'deletion', 'grievance', 'Digital Personal Data Protection Act', '[Grievance officer name and email]', '[Company legal name]']],
+    ['/terms', 'Terms of Use', ['18 or older', 'verified', 'block', 'report', '[Company legal name]', '[Governing law and city for disputes]']],
+  ])('%s is public, shows a draft note first, and covers what it should', async (path, title, texts) => {
+    renderApp(path)
+    const heading = await screen.findByRole('heading', { level: 1, name: title })
+    const main = screen.getByRole('main')
+    expect(main).toHaveTextContent('Draft — needs legal review before launch')
+    // The draft note comes before the heading's content.
+    const note = within(main).getByRole('note')
+    expect(note.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const text of texts) expect(main.textContent!.toLowerCase()).toContain(text.toLowerCase())
+  })
+
+  it('privacy policy describes exactly what account deletion removes, blanks and keeps', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'removes your profile, photo, ID image and ID details, phone number and notifications',
+      'chat messages, request notes and trip notes are blanked, and your open chats are closed for the other person',
+      'trips are closed and your requests are cancelled',
+      'reports made about or by you and the admin activity log',
+      'a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered',
+      'Backups are kept for up to 7 days',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+    expect(main).not.toHaveTextContent(/nightly|one-way/i)
+  })
+
+  it('privacy policy says who sees what: phone only when shared, ID image only admins', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent(/only our admins can see your id image/i)
+    expect(main).toHaveTextContent(/phone number is shown to another person only when you choose to share it/i)
+  })
+})
+
+describe('Footer', () => {
+  it.each(['/', '/login', '/privacy'])('shows links to Privacy Policy and Terms on %s', async (path) => {
+    renderApp(path)
+    const footer = await screen.findByRole('contentinfo')
+    expect(within(footer).getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/privacy')
+    expect(within(footer).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+  })
+
+  it('is also on logged-in pages', async () => {
+    localStorage.setItem('saathi.refreshToken', 'x')
+    server.use(
+      http.post(`${API}/auth/refresh`, () => HttpResponse.json({ accessToken: 'a', refreshToken: 'r' })),
+      http.get(`${API}/me`, () => HttpResponse.json({ id: 'u1', name: 'Asha Rao', profileComplete: true, verificationStatus: 'NONE', role: 'USER' })),
+      http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })),
+    )
+    renderApp('/home')
+    await screen.findByText(/hi, asha/i)
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Terms' })).toBeInTheDocument()
+  })
+})

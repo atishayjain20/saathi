@@ -1,6 +1,11 @@
-import { useId, useLayoutEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { errorMessages, type OtherUser } from './api'
+import { GENDER_LABEL } from './labels'
 
 export const nameOrFallback = (name: string | null) => name ?? 'Unnamed user'
+
+/** A deleted account comes back with no name and no age; that is told apart from a user who just has no name. */
+export const otherUserName = (user: OtherUser) => user.name ?? (user.age === null ? 'Deleted user' : 'Unnamed user')
 
 export function LoadFailed({ messages, onRetry }: { messages: string[]; onRetry: () => void }) {
   return (
@@ -73,5 +78,149 @@ export function CardList<T>({ heading, items, setItems, getId, empty, renderCard
         </ul>
       )}
     </section>
+  )
+}
+
+export function ErrorList({ messages }: { messages: string[] }) {
+  return messages.length > 0 ? <div role="alert" className="error">{messages.map((message) => <p key={message}>{message}</p>)}</div> : null
+}
+
+/** Photo, name, Verified badge, age and gender of the other person on a request or chat. */
+export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser; heading?: 'h1' | 'h2' }) {
+  return (
+    <div className="flex gap-3">
+      <Avatar url={user.photoUrl} name={otherUserName(user)} />
+      <div>
+        <Heading className="text-lg font-semibold">{otherUserName(user)}</Heading>
+        {user.verified && <p className="inline-block rounded-full bg-teal-100 px-2 text-sm font-medium text-teal-900">Verified</p>}
+        {user.age !== null && user.gender !== null && <p>{user.age}, {GENDER_LABEL[user.gender]}</p>}
+      </div>
+    </div>
+  )
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+
+/** A modal sheet (bottom sheet on a phone). Escape closes it, Tab stays inside, and focus returns to where it was. */
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const titleId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const opener = useRef(document.activeElement)
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+
+  useEffect(() => {
+    const before = opener.current
+    // An element that asked for focus itself (autoFocus) keeps it; otherwise the first field or button gets it.
+    if (!panel.current!.contains(document.activeElement)) panel.current!.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+
+    // On the document, not the panel: a button that disables itself while sending drops focus to the page,
+    // and Escape and Tab must still work then.
+    function onKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') return close.current()
+      if (event.key !== 'Tab') return
+      const items = [...panel.current!.querySelectorAll<HTMLElement>(FOCUSABLE)]
+      const [first, last] = [items[0], items[items.length - 1]]
+      const outside = !panel.current!.contains(document.activeElement)
+      const wrapTo = outside ? (event.shiftKey ? last : first) : event.shiftKey && document.activeElement === first ? last : !event.shiftKey && document.activeElement === last ? first : null
+      if (wrapTo) {
+        event.preventDefault()
+        wrapTo.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      if (before instanceof HTMLElement) before.focus()
+    }
+  }, [])
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
+      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-4 sm:rounded-xl">
+        <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+        <div className="mt-3">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+interface ConfirmDialogProps {
+  title: string
+  confirmLabel: string
+  cancelLabel?: string
+  /** Throw to keep the dialog open and show the error; on success the caller closes it. */
+  onConfirm: () => Promise<void>
+  onClose: () => void
+  confirmDisabled?: boolean
+  children?: ReactNode
+}
+
+export function ConfirmDialog({ title, confirmLabel, cancelLabel = 'Cancel', onConfirm, onClose, confirmDisabled, children }: ConfirmDialogProps) {
+  const [busy, setBusy] = useState(false)
+  const [errors, setErrors] = useState<string[]>([])
+
+  async function confirm() {
+    setBusy(true)
+    setErrors([])
+    try {
+      await onConfirm()
+    } catch (error) {
+      setErrors(errorMessages(error))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={title} onClose={onClose}>
+      {children}
+      <ErrorList messages={errors} />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button type="button" className="btn" disabled={busy || confirmDisabled} onClick={confirm}>{confirmLabel}</button>
+        {/* With no field to type in, the safe choice gets focus first. */}
+        <button type="button" className="btn-secondary" disabled={busy} autoFocus={!children} onClick={onClose}>{cancelLabel}</button>
+      </div>
+    </Dialog>
+  )
+}
+
+/** A small "More" button that opens a list of actions. */
+export function Menu({ items }: { items: { label: string; onSelect: () => void }[] }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const closeOnOutsideClick = (event: MouseEvent) => !root.current?.contains(event.target as Node) && setOpen(false)
+    document.addEventListener('mousedown', closeOnOutsideClick)
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick)
+  }, [open])
+
+  return (
+    <div ref={root} className="relative" onKeyDown={(event) => event.key === 'Escape' && (setOpen(false), toggle.current?.focus())}>
+      <button ref={toggle} type="button" className="btn-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>More</button>
+      {open && (
+        <ul className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-stone-300 bg-white py-1 shadow-lg">
+          {items.map((item) => (
+            <li key={item.label}>
+              <button
+                type="button"
+                className="flex min-h-11 w-full items-center px-4 text-left text-base hover:bg-stone-100"
+                onClick={() => {
+                  toggle.current?.focus() // so a dialog opened by the item hands focus back to the menu button
+                  setOpen(false)
+                  item.onSelect()
+                }}
+              >
+                {item.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

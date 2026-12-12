@@ -4,11 +4,14 @@ import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
+import { BlocksModule } from './blocks/blocks.module';
 import { CitiesController } from './cities/cities.controller';
 import { validateEnv } from './config/env.validation';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { ReportsModule } from './reports/reports.module';
+import { RequestsModule } from './requests/requests.module';
 import { TripsModule } from './trips/trips.module';
 import { UsersModule } from './users/users.module';
 
@@ -21,11 +24,14 @@ import { UsersModule } from './users/users.module';
       skipIf: () => process.env.NODE_ENV === 'test',
     }),
     PrismaModule,
+    RealtimeModule,
     AuthModule,
     UsersModule,
     AdminModule,
     ReportsModule,
     TripsModule,
+    RequestsModule,
+    BlocksModule,
   ],
   controllers: [HealthController, CitiesController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

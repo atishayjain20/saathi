@@ -12,6 +12,8 @@ interface Auth {
   retry: () => void
   signIn: (tokens: Tokens, user: User) => void
   signOut: () => void
+  /** Forget the session on this device without telling the server (it already ended it, e.g. account deleted). */
+  endSession: () => void
   setUser: (user: User) => void
 }
 
@@ -54,17 +56,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(signedInUser)
   }, [])
 
-  const signOut = useCallback(() => {
-    const refreshToken = getRefreshToken()
+  const endSession = useCallback(() => {
     clearTokens()
     setUser(null)
-    // Tell the server in the background; the user is already signed out here whatever it answers.
-    if (refreshToken) api('/auth/logout', { method: 'POST', body: { refreshToken } }).catch(() => {})
   }, [])
 
+  const signOut = useCallback(() => {
+    const refreshToken = getRefreshToken()
+    endSession()
+    // Tell the server in the background; the user is already signed out here whatever it answers.
+    if (refreshToken) api('/auth/logout', { method: 'POST', body: { refreshToken } }).catch(() => {})
+  }, [endSession])
+
   const value = useMemo(
-    () => ({ user, ready, unreachable, notice, retry, signIn, signOut, setUser }),
-    [user, ready, unreachable, notice, retry, signIn, signOut],
+    () => ({ user, ready, unreachable, notice, retry, signIn, signOut, endSession, setUser }),
+    [user, ready, unreachable, notice, retry, signIn, signOut, endSession],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

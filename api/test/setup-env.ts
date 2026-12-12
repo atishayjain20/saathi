@@ -4,6 +4,7 @@ Object.assign(process.env, {
   PORT: '3000',
   DATABASE_URL: 'postgresql://saathi:saathi@localhost:5433/saathi_test',
   JWT_SECRET: 'e2e-jwt-secret-e2e-jwt-secret-e2e-jwt-secret',
+  PHONE_HASH_SECRET: 'e2e-phone-hash-secret-e2e-phone-hash-secret',
   WEB_ORIGIN: 'http://localhost:5173',
   SMS_PROVIDER: 'console',
   ADMIN_PHONES: '+919999999999,+919999999998',

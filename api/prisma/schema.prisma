@@ -66,6 +66,19 @@ enum ReportStatus {
   ACTIONED
 }
 
+enum RequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum NotificationType {
+  REQUEST_RECEIVED
+  REQUEST_ACCEPTED
+  MESSAGE
+}
+
 enum AuditAction {
   ID_IMAGE_VIEWED
   ID_APPROVED
@@ -88,7 +101,10 @@ model City {
 
 model User {
   id                 String             @id @default(uuid())
-  phone              String             @unique
+  // Null once the account is deleted, so the number can sign up again.
+  phone              String?            @unique
+  // Keyed hash (HMAC-SHA256 with PHONE_HASH_SECRET) of the phone. Kept after deletion so a later ban still reaches the number.
+  phoneHash          String?
   name               String?
   dob                DateTime?          @db.Date
   gender             Gender?
@@ -110,12 +126,22 @@ model User {
   rejectionReason    String?
   bannedAt           DateTime?
   banReason          String?
+  deletedAt          DateTime?
+  termsAcceptedAt    DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   refreshTokens      RefreshToken[]
   trips              Trip[]
   reportsMade        Report[]           @relation("ReportsMade")
   reportsReceived    Report[]           @relation("ReportsReceived")
+  requestsSent       Request[]          @relation("RequestFrom")
+  requestsReceived   Request[]          @relation("RequestTo")
+  messages           Message[]
+  notifications      Notification[]
+  blocksMade         Block[]            @relation("Blocker")
+  blocksReceived     Block[]            @relation("Blocked")
+
+  @@index([phoneHash])
 }
 
 model OtpCode {
@@ -143,10 +169,13 @@ model RefreshToken {
   @@index([userId])
 }
 
+// A number is known by its digits, by its keyed hash (a deleted account), or both.
 model BannedPhone {
-  phone    String   @id
-  reason   String?
-  bannedAt DateTime @default(now())
+  id        String   @id @default(uuid())
+  phone     String?  @unique
+  phoneHash String?  @unique
+  reason    String?
+  bannedAt  DateTime @default(now())
 }
 
 model Trip {
@@ -164,6 +193,7 @@ model Trip {
   note         String?
   status       TripStatus @default(OPEN)
   createdAt    DateTime   @default(now())
+  requests     Request[]
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -184,6 +214,68 @@ model Report {
 
   @@index([status, createdAt])
   @@index([reporterId, createdAt])
+}
+
+model Request {
+  id                String         @id @default(uuid())
+  tripId            String
+  trip              Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  fromUserId        String
+  fromUser          User           @relation("RequestFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
+  // The trip owner.
+  toUserId          String
+  toUser            User           @relation("RequestTo", fields: [toUserId], references: [id], onDelete: Cascade)
+  status            RequestStatus  @default(PENDING)
+  message           String?
+  phoneSharedByFrom Boolean        @default(false)
+  phoneSharedByTo   Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  messages          Message[]
+  notifications     Notification[]
+
+  @@index([fromUserId, createdAt])
+  @@index([toUserId, createdAt])
+  @@index([tripId])
+}
+
+model Message {
+  id        String    @id @default(uuid())
+  requestId String
+  request   Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User      @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  // Set when the sender deleted their account; the text is blanked then.
+  body      String
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([requestId, createdAt, id])
+  @@index([senderId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  requestId String
+  request   Request          @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, read, createdAt])
+}
+
+model Block {
+  blockerId String
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 // No foreign keys on purpose: the log must outlive a deleted account.

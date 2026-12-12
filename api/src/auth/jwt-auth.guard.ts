@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 import { ADMIN_ONLY_KEY } from './admin-only.decorator';
+import { ALLOW_BANNED_KEY } from './allow-banned.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
 @Injectable()
@@ -28,7 +29,8 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     // Role and ban status come from the database, not from the token.
-    const user = await this.users.loadActiveUser(userId);
+    const allowBanned = this.reflector.getAllAndOverride<boolean>(ALLOW_BANNED_KEY, [context.getHandler(), context.getClass()]);
+    const user = await this.users.loadActiveUser(userId, allowBanned);
     const adminOnly = this.reflector.getAllAndOverride<boolean>(ADMIN_ONLY_KEY, [context.getHandler(), context.getClass()]);
     if (adminOnly && user.role !== 'ADMIN') throw new ForbiddenException();
     request.user = user;

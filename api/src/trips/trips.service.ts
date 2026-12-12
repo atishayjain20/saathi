@@ -6,7 +6,7 @@ import { ageOn } from '../users/age';
 import { isProfileComplete } from '../users/user-view';
 import { addDays, daysBetween, toDate, todayIST } from './dates';
 import { CreateTripDto, SearchTripsDto } from './dto';
-import { gendersAllowedBy, lookingForsAllowing } from './matching';
+import { gendersAllowedBy, lookingForsAllowing, ownerVisibleTo } from './matching';
 
 const MAX_OPEN_TRIPS = 10;
 const MAX_SPAN_DAYS = 30;
@@ -91,8 +91,7 @@ export class TripsService {
         // The trip accepts the searcher's gender ...
         lookingFor: { in: lookingForsAllowing(searcher.gender as Gender) },
         // ... and the searcher's preference accepts the owner's gender.
-        // shortcut: the block filter (step 6) goes in this where clause; account deletion (step 6) adds a deletedAt check too.
-        owner: { bannedAt: null, gender: { in: gendersAllowedBy(query.lookingFor) } },
+        owner: { ...ownerVisibleTo(userId), gender: { in: gendersAllowedBy(query.lookingFor) } },
       },
       include: { sourceCity: true, destCity: true, owner: { include: { homeCity: true } } },
       orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],

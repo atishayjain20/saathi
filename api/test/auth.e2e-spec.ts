@@ -109,6 +109,45 @@ describe('auth (e2e)', () => {
       expect(payload.exp - payload.iat).toBe(900);
     });
 
+    it('answers 400 TERMS_REQUIRED for a new user without acceptTerms, keeps the code usable, and stores termsAcceptedAt on the retry', async () => {
+      const phone = newPhone();
+      await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
+      const code = ctx.sms.codes.get(phone)!;
+      const verify = (extra: object, sent = code) => ctx.http().post('/auth/otp/verify').send({ phone, code: sent, ...extra });
+
+      const missing = await verify({}).expect(400);
+      expect(missing.body).toEqual({ statusCode: 400, message: 'Accept the terms to continue', error: 'Bad Request', code: 'TERMS_REQUIRED' });
+      expect((await verify({ acceptTerms: false }).expect(400)).body.code).toBe('TERMS_REQUIRED');
+      await verify({ acceptTerms: 'yes' }).expect(400);
+      expect(await ctx.prisma.user.findUnique({ where: { phone } })).toBeNull();
+
+      // The same code works for the retry: nothing was used up.
+      const ok = await verify({ acceptTerms: true }).expect(200);
+      expect(ok.body.isNewUser).toBe(true);
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { phone } })).termsAcceptedAt).toEqual(expect.any(Date));
+    });
+
+    it('does not reveal whether a phone is registered: a wrong code is 401 whether or not the terms were sent', async () => {
+      const known = await login(ctx);
+      const fresh = newPhone();
+      for (const phone of [known.phone, fresh]) {
+        await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
+        const wrong = ctx.sms.codes.get(phone) === '000000' ? '111111' : '000000';
+        await ctx.http().post('/auth/otp/verify').send({ phone, code: wrong }).expect(401);
+      }
+    });
+
+    it('does not ask an existing user for the terms again, and keeps their stored date', async () => {
+      const first = await login(ctx);
+      const before = (await ctx.prisma.user.findUniqueOrThrow({ where: { phone: first.phone } })).termsAcceptedAt;
+      expect(before).toEqual(expect.any(Date));
+
+      await ctx.http().post('/auth/otp/request').send({ phone: first.phone }).expect(204);
+      await ctx.http().post('/auth/otp/verify').send({ phone: first.phone, code: ctx.sms.codes.get(first.phone) }).expect(200);
+
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { phone: first.phone } })).termsAcceptedAt).toEqual(before);
+    });
+
     it('logs the same user in again with isNewUser false', async () => {
       const first = await login(ctx);
       const second = await login(ctx, first.phone);
@@ -123,7 +162,7 @@ describe('auth (e2e)', () => {
       const wrong = code === '000000' ? '111111' : '000000';
 
       await ctx.http().post('/auth/otp/verify').send({ phone, code: wrong }).expect(401);
-      await ctx.http().post('/auth/otp/verify').send({ phone, code }).expect(200);
+      await ctx.http().post('/auth/otp/verify').send({ phone, code, acceptTerms: true }).expect(200);
       await ctx.http().post('/auth/otp/verify').send({ phone, code }).expect(401);
     });
 
@@ -158,7 +197,7 @@ describe('auth (e2e)', () => {
       const second = ctx.sms.codes.get(phone)!;
 
       if (first !== second) await ctx.http().post('/auth/otp/verify').send({ phone, code: first }).expect(401);
-      await ctx.http().post('/auth/otp/verify').send({ phone, code: second }).expect(200);
+      await ctx.http().post('/auth/otp/verify').send({ phone, code: second, acceptTerms: true }).expect(200);
     });
 
     it('refuses a phone that was banned after the code was sent', async () => {

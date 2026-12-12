@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
 
@@ -86,6 +86,21 @@ export class StorageService {
   // Approving an ID is only valid if the stored file is still the one the user submitted.
   async assertIdImageUnchanged(key: string, attachedEtag: string | null) {
     await this.headUnchanged(key, attachedEtag);
+  }
+
+  // Deletes every photo and ID image this user ever uploaded (keys live under photos/<id>/ and ids/<id>/), not only the attached ones.
+  // Failures are logged, not thrown: the account is already deleted.
+  // shortcut: one list call (up to 1000 files per folder) and no retry; a cleanup job should retry what failed.
+  async deleteUserFiles(userId: string) {
+    for (const folder of ['photos', 'ids']) {
+      try {
+        const listed = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: `${folder}/${userId}/` }));
+        const objects = (listed.Contents ?? []).map((object) => ({ Key: object.Key }));
+        if (objects.length > 0) await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: objects } }));
+      } catch (error) {
+        this.logger.error(`Could not delete ${folder}/${userId}/ files: ${error}`);
+      }
+    }
   }
 
   private async headUnchanged(key: string, attachedEtag: string | null) {

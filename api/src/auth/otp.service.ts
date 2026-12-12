@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import { hashPhone } from '../common/phone-hash';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountSuspendedException } from './account-suspended.exception';
 import { SmsSender } from './sms-sender';
@@ -11,6 +12,7 @@ const MAX_REQUESTS_PER_WINDOW = 3;
 const REQUEST_WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS_PER_DAY = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_CODES_MS = 48 * 60 * 60 * 1000;
 
 @Injectable()
 export class OtpService {
@@ -30,6 +32,8 @@ export class OtpService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${phone}))`;
 
       const now = Date.now();
+      // Old codes have no use (the rate limit looks back 24 hours), and each one ties a phone number to a time.
+      await tx.otpCode.deleteMany({ where: { createdAt: { lt: new Date(now - KEEP_CODES_MS) } } });
       const sentToday = await tx.otpCode.findMany({
         where: { phone, createdAt: { gte: new Date(now - DAY_MS) } },
         select: { createdAt: true },
@@ -46,7 +50,8 @@ export class OtpService {
     await this.sms.sendOtp(phone, code);
   }
 
-  async verify(phone: string, code: string) {
+  // beforeConsume runs once the code is proven right and before it is used up, so a caller can refuse without wasting the code.
+  async verify(phone: string, code: string, beforeConsume?: () => Promise<void>) {
     await this.assertNotBanned(phone);
 
     const otp = await this.prisma.otpCode.findFirst({
@@ -64,6 +69,8 @@ export class OtpService {
 
     if (!timingSafeEqual(Buffer.from(this.hash(code)), Buffer.from(otp.codeHash))) throw invalidCode();
 
+    await beforeConsume?.();
+
     // A code works once, even if two requests carry it at the same time.
     const consumed = await this.prisma.otpCode.updateMany({
       where: { id: otp.id, consumedAt: null },
@@ -73,7 +80,9 @@ export class OtpService {
   }
 
   private async assertNotBanned(phone: string) {
-    const banned = await this.prisma.bannedPhone.findUnique({ where: { phone } });
+    // A deleted account's number is banned by its hash only.
+    const phoneHash = hashPhone(this.config.getOrThrow<string>('PHONE_HASH_SECRET'), phone);
+    const banned = await this.prisma.bannedPhone.findFirst({ where: { OR: [{ phone }, { phoneHash }] } });
     if (banned) throw new AccountSuspendedException();
   }
 

@@ -136,3 +136,12 @@ All rules are enforced in the API service layer and covered by tests.
 - Step 3 must: check `idImageEtag` before giving an admin a view link for an ID image; check bans on `/auth/refresh` (or revoke all tokens on ban); treat a changed `photoEtag` on the same photo key as an identity change.
 - Uploaded files that are rejected or never attached stay in storage until a cleanup job exists.
 - Signed upload headers were verified on local MinIO only; confirm on Cloudflare R2 before launch.
+
+### After review of steps 5–6
+
+- `PHONE_HASH_SECRET` must be set in every environment and never changed: changing it silently lifts bans on deleted accounts.
+- A ban written before the phone fingerprint existed, on an account that was later deleted, is not removed by unbanning that account; the number stays blocked until the row is removed by hand.
+- Unbanning one account does not unban other accounts on the same number; the audit log links them (`sameNumberAs`).
+- A user who was deleted before the fingerprint was added, and never logged in since, cannot be banned by number.
+- An open chat socket can outlive its 15-minute access token until the next reconnect.
+- The Privacy Policy says backups are kept up to 7 days; nightly backups must be live at deployment (step 8) before that text is true.

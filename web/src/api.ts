@@ -1,4 +1,4 @@
-const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
+export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
 const REFRESH_TOKEN_KEY = 'saathi.refreshToken'
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER'
@@ -39,6 +39,38 @@ export interface Trip {
   note: string | null
   status: 'OPEN' | 'CLOSED'
 }
+export type RequestStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED'
+export interface OtherUser {
+  id: string
+  name: string | null
+  /** age and gender are null once the other person has deleted their account. */
+  age: number | null
+  gender: Gender | null
+  photoUrl: string | null
+  verified: boolean
+}
+export interface RequestItem {
+  id: string
+  status: RequestStatus
+  message: string | null
+  createdAt: string
+  trip: { id: string; sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
+  otherUser: OtherUser
+  unreadCount: number
+}
+export interface RequestDetail extends RequestItem {
+  phoneSharedByMe: boolean
+  phoneSharedByOther: boolean
+  otherPhone: string | null
+}
+export interface ChatMessage {
+  id: string
+  senderId: string
+  /** null (with deleted: true) once the sender's account was deleted. */
+  body: string | null
+  deleted?: boolean
+  createdAt: string
+}
 export interface Tokens {
   accessToken: string
   refreshToken: string
@@ -60,6 +92,7 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let onSessionExpired: (message?: string) => void = () => {}
 
+export const getAccessToken = () => accessToken
 export const getRefreshToken = () => localStorage.getItem(REFRESH_TOKEN_KEY)
 export function saveTokens(tokens: Tokens) {
   accessToken = tokens.accessToken
@@ -94,7 +127,7 @@ async function send(path: string, method: string, body?: unknown) {
 const SUSPENDED = 'Your account has been suspended'
 const SUSPENDED_CODE = 'ACCOUNT_SUSPENDED'
 
-type RefreshResult = 'refreshed' | 'rejected' | 'suspended' | 'unavailable'
+export type RefreshResult = 'refreshed' | 'rejected' | 'suspended' | 'unavailable'
 
 async function refreshOnce(): Promise<RefreshResult> {
   // Read the token only now: another tab may have rotated it while we waited for the lock,
@@ -132,6 +165,19 @@ async function toApiError(response: Response) {
   return new ApiError(response.status, messages, data?.code)
 }
 
+/**
+ * Refresh the access token now (the chat socket calls this when the server rejects its token). Ends the session like
+ * `api` does when the refresh is refused. 'unavailable' means a network or server problem: the caller may try again.
+ */
+export async function refreshAccessToken() {
+  const result = await refreshTokens()
+  if (result === 'rejected' || result === 'suspended') {
+    clearTokens()
+    onSessionExpired(result === 'suspended' ? SUSPENDED : undefined)
+  }
+  return result
+}
+
 export async function api<T = void>(
   path: string,
   options: { method?: string; body?: unknown } = {},
@@ -165,7 +211,9 @@ export async function api<T = void>(
     }
     throw error
   }
-  return response.status === 204 ? (undefined as T) : response.json()
+  // 204, and a 201 that carries no body (POST /reports), have nothing to parse.
+  const text = await response.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 /** The message to show a person for any failed call. */

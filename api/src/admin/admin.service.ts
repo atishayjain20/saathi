@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
 import { ResolveReportDto } from './dto';
@@ -8,11 +9,17 @@ import { ResolveReportDto } from './dto';
 const LIST_LIMIT = 50;
 const BANNED_LIST_LIMIT = 100;
 
+const bannedPhoneKeys = (user: { phone: string | null; phoneHash: string | null }) => [
+  ...(user.phone ? [{ phone: user.phone }] : []),
+  ...(user.phoneHash ? [{ phoneHash: user.phoneHash }] : []),
+];
+
 @Injectable()
 export class AdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly realtime: RealtimeService,
   ) {}
 
   // The admin's own ID is left out: nobody approves themselves.
@@ -64,7 +71,8 @@ export class AdminService {
         adminId,
         targetUserId: userId,
         action: 'ID_IMAGE_VIEWED',
-        createdAt: user.idSubmittedAt ? { gte: user.idSubmittedAt } : undefined,
+        // Any change to the profile since the view (name, photo, ...) means the admin has to look again.
+        createdAt: { gte: user.updatedAt },
       },
       select: { id: true },
     });
@@ -84,8 +92,9 @@ export class AdminService {
     );
   }
 
-  ban(adminId: string, userId: string, reason: string) {
-    return this.prisma.$transaction((tx) => this.banUser(tx, adminId, userId, reason));
+  async ban(adminId: string, userId: string, reason: string) {
+    const banned = await this.prisma.$transaction((tx) => this.banUser(tx, adminId, userId, reason));
+    banned.forEach((id) => this.realtime.disconnectUser(id));
   }
 
   async unban(adminId: string, userId: string) {
@@ -94,7 +103,8 @@ export class AdminService {
       if (!user) throw new NotFoundException('User not found');
       if (!user.bannedAt) throw new ConflictException('User is not banned');
       await tx.user.update({ where: { id: userId }, data: { bannedAt: null, banReason: null } });
-      await tx.bannedPhone.deleteMany({ where: { phone: user.phone } });
+      const keys = bannedPhoneKeys(user);
+      if (keys.length > 0) await tx.bannedPhone.deleteMany({ where: { OR: keys } });
       await tx.auditLog.create({ data: { adminId, action: 'USER_UNBANNED', targetUserId: userId } });
     });
   }
@@ -145,7 +155,8 @@ export class AdminService {
   }
 
   async resolveReport(adminId: string, reportId: string, dto: ResolveReportDto) {
-    await this.prisma.$transaction(async (tx) => {
+    const banned = await this.prisma.$transaction(async (tx) => {
+      let bannedIds: string[] = [];
       const report = await tx.report.findUnique({ where: { id: reportId } });
       if (!report) throw new NotFoundException('Report not found');
 
@@ -161,7 +172,7 @@ export class AdminService {
       if (claimed.count === 0) throw new ConflictException('Report is already resolved');
 
       if (dto.action === 'BAN') {
-        await this.banUser(tx, adminId, report.reportedUserId, dto.note ?? `Banned after report ${report.id}`);
+        bannedIds = await this.banUser(tx, adminId, report.reportedUserId, dto.note ?? `Banned after report ${report.id}`);
       }
       await tx.auditLog.create({
         data: {
@@ -171,7 +182,9 @@ export class AdminService {
           details: { reportId, action: dto.action, note: dto.note ?? null },
         },
       });
+      return bannedIds;
     });
+    banned.forEach((id) => this.realtime.disconnectUser(id));
   }
 
   async auditLog(limit: number) {
@@ -225,19 +238,39 @@ export class AdminService {
     });
   }
 
-  // Banning also blocks the phone from signing up again and ends every session.
-  private async banUser(tx: Prisma.TransactionClient, adminId: string, userId: string, reason: string) {
+  // Banning also blocks the phone from signing up again and ends every session. Returns every user id banned.
+  private async banUser(tx: Prisma.TransactionClient, adminId: string, userId: string, reason: string): Promise<string[]> {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'ADMIN') throw new ConflictException('An admin cannot be banned');
 
     await tx.user.update({ where: { id: userId }, data: { bannedAt: user.bannedAt ?? new Date(), banReason: reason } });
-    await tx.bannedPhone.upsert({
-      where: { phone: user.phone },
-      create: { phone: user.phone, reason },
-      update: { reason },
-    });
+    // The number is banned by its digits and by its keyed hash. A deleted account has only the hash left.
+    const keys = bannedPhoneKeys(user);
+    if (keys.length > 0) {
+      const entry = { ...(user.phone && { phone: user.phone }), ...(user.phoneHash && { phoneHash: user.phoneHash }), reason };
+      const existing = await tx.bannedPhone.findFirst({ where: { OR: keys }, select: { id: true } });
+      if (existing) await tx.bannedPhone.update({ where: { id: existing.id }, data: entry });
+      else await tx.bannedPhone.create({ data: entry });
+    }
     await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.auditLog.create({ data: { adminId, action: 'USER_BANNED', targetUserId: userId, details: { reason } } });
+
+    // The same number may have signed up again after deleting the account: those live accounts are banned with it.
+    const sameNumber = user.phoneHash
+      ? await tx.user.findMany({
+          where: { phoneHash: user.phoneHash, id: { not: userId }, deletedAt: null, bannedAt: null, role: { not: 'ADMIN' } },
+          select: { id: true },
+        })
+      : [];
+    const otherIds = sameNumber.map((other) => other.id);
+    if (otherIds.length > 0) {
+      await tx.user.updateMany({ where: { id: { in: otherIds } }, data: { bannedAt: new Date(), banReason: reason } });
+      await tx.refreshToken.updateMany({ where: { userId: { in: otherIds }, revokedAt: null }, data: { revokedAt: new Date() } });
+      for (const id of otherIds) {
+        await tx.auditLog.create({ data: { adminId, action: 'USER_BANNED', targetUserId: id, details: { reason, sameNumberAs: userId } } });
+      }
+    }
+    return [userId, ...otherIds];
   }
 }

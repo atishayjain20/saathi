@@ -164,6 +164,20 @@ describe('Admin: ID verifications', () => {
     },
   )
 
+  it('disables Approve again after a 409 on approve, until the ID image is viewed again', async () => {
+    listPending()
+    server.use(http.post(`${API}/admin/verifications/u1/approve`, () => HttpResponse.json({ statusCode: 409, message: 'Profile changed' }, { status: 409 })))
+    const user = userEvent.setup()
+    renderApp('/admin/verifications')
+    await waitForCard('Asha Rao')
+    await viewId(user, 'Asha Rao')
+    await user.click(card('Asha Rao').getByRole('button', { name: /approve/i }))
+    expect(await card('Asha Rao').findByRole('alert')).toHaveTextContent('Profile changed')
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeDisabled()
+    await viewId(user, 'Asha Rao')
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeEnabled()
+  })
+
   describe('after a card is removed', () => {
     async function approve(user: ReturnType<typeof userEvent.setup>, name: string) {
       server.use(http.post(`${API}/admin/verifications/:id/approve`, () => new HttpResponse(null, { status: 204 })))

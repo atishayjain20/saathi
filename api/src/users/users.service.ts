@@ -2,7 +2,10 @@ import { BadRequestException, ConflictException, Injectable, UnauthorizedExcepti
 import { ConfigService } from '@nestjs/config';
 import { City, Role, User, VerificationStatus } from '@prisma/client';
 import { AccountSuspendedException } from '../auth/account-suspended.exception';
+import { TermsRequiredException } from '../auth/terms-required.exception';
+import { hashPhone } from '../common/phone-hash';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService, UploadFolder } from '../storage/storage.service';
 import { IdVerificationDto, UpdateMeDto, UploadUrlDto } from './dto';
 import { isProfileComplete, maskIdLast4 } from './user-view';
@@ -12,12 +15,15 @@ type UserWithCity = User & { homeCity: City | null };
 @Injectable()
 export class UsersService {
   private readonly adminPhones: Set<string>;
+  private readonly phoneHashSecret: string;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     config: ConfigService,
+    private readonly realtime: RealtimeService,
   ) {
+    this.phoneHashSecret = config.getOrThrow<string>('PHONE_HASH_SECRET');
     this.adminPhones = new Set(
       (config.get<string>('ADMIN_PHONES') ?? '')
         .split(',')
@@ -27,28 +33,38 @@ export class UsersService {
   }
 
   // Runs on every authenticated request: the token alone is not enough, a banned or deleted user must be refused at once.
-  async loadActiveUser(userId: string) {
+  async loadActiveUser(userId: string, allowBanned = false) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, phone: true, role: true, bannedAt: true },
+      select: { id: true, phone: true, role: true, bannedAt: true, deletedAt: true },
     });
-    if (!user) throw new UnauthorizedException();
-    if (user.bannedAt) throw new AccountSuspendedException();
+    if (!user || user.deletedAt) throw new UnauthorizedException();
+    if (user.bannedAt && !allowBanned) throw new AccountSuspendedException();
     return { id: user.id, role: await this.syncAdminRole(user) };
   }
 
   // ADMIN_PHONES is the only source of admins: listed phones gain the role, removed phones lose it.
-  async syncAdminRole(user: { id: string; phone: string; role: Role }) {
-    const role = this.adminPhones.has(user.phone) ? Role.ADMIN : Role.USER;
+  async syncAdminRole(user: { id: string; phone: string | null; role: Role }) {
+    const role = user.phone && this.adminPhones.has(user.phone) ? Role.ADMIN : Role.USER;
     if (role !== user.role) await this.prisma.user.update({ where: { id: user.id }, data: { role } });
     return role;
   }
 
-  async findOrCreateByPhone(phone: string) {
+  async findOrCreateByPhone(phone: string, acceptTerms?: boolean) {
+    const phoneHash = hashPhone(this.phoneHashSecret, phone);
     const existing = await this.prisma.user.findUnique({ where: { phone }, include: { homeCity: true } });
-    if (existing) return { user: existing, isNewUser: false };
-    const user = await this.prisma.user.create({ data: { phone }, include: { homeCity: true } });
+    if (existing) {
+      // Accounts that existed before the hash was introduced get it on their next login.
+      if (!existing.phoneHash) await this.prisma.user.update({ where: { id: existing.id }, data: { phoneHash } });
+      return { user: { ...existing, phoneHash }, isNewUser: false };
+    }
+    if (acceptTerms !== true) throw new TermsRequiredException();
+    const user = await this.prisma.user.create({ data: { phone, phoneHash, termsAcceptedAt: new Date() }, include: { homeCity: true } });
     return { user, isNewUser: true };
+  }
+
+  async isRegistered(phone: string) {
+    return Boolean(await this.prisma.user.findUnique({ where: { phone }, select: { id: true } }));
   }
 
   async getMe(userId: string) {
@@ -88,6 +104,59 @@ export class UsersService {
       include: { homeCity: true },
     });
     return this.toView(user);
+  }
+
+  // Everything that identifies the person goes; the row stays so requests and the audit log keep their links.
+  // Reports about the user stay too (safety and legal record).
+  async deleteAccount(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, phoneHash: true } });
+    if (!user) throw new UnauthorizedException();
+    // The hash outlives the phone: a ban placed after the deletion still reaches the number.
+    const phoneHash = user.phoneHash ?? (user.phone ? hashPhone(this.phoneHashSecret, user.phone) : null);
+
+    const cancelled = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          deletedAt: new Date(),
+          // Null frees the number to sign up again. A BannedPhone row still blocks a banned number.
+          phone: null,
+          phoneHash,
+          name: null,
+          bio: null,
+          dob: null,
+          gender: null,
+          homeCityId: null,
+          languages: [],
+          photoKey: null,
+          photoEtag: null,
+          idImageKey: null,
+          idImageEtag: null,
+          idNumberMasked: null,
+          idType: null,
+          idSubmittedAt: null,
+          rejectionReason: null,
+          verificationStatus: VerificationStatus.NONE,
+        },
+      });
+      await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.trip.updateMany({ where: { ownerId: userId, status: 'OPEN' }, data: { status: 'CLOSED' } });
+      // Free text the person wrote.
+      await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
+      await tx.request.updateMany({ where: { fromUserId: userId }, data: { message: null } });
+      await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
+      await tx.notification.deleteMany({ where: { userId } });
+      if (user.phone) await tx.otpCode.deleteMany({ where: { phone: user.phone } });
+      return tx.request.updateManyAndReturn({
+        where: { status: { in: ['PENDING', 'ACCEPTED'] }, OR: [{ fromUserId: userId }, { toUserId: userId }] },
+        data: { status: 'CANCELLED' },
+        select: { id: true, fromUserId: true, toUserId: true },
+      });
+    });
+    // After the commit: a storage failure must not undo the deletion of the account.
+    await this.storage.deleteUserFiles(userId);
+    this.realtime.emitCancelled(cancelled);
+    this.realtime.disconnectUser(userId);
   }
 
   createUploadUrl(folder: UploadFolder, userId: string, dto: UploadUrlDto) {

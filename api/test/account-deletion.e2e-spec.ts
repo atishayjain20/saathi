@@ -1,0 +1,228 @@
+import { addDays, todayIST } from '../src/trips/dates';
+import { bearer, createTestApp, login, loginAsAdmin, loginVerified, loginWithCompleteProfile, objectExists, resetDb, submitIdForReview, TestContext } from './helpers';
+
+type Session = Awaited<ReturnType<typeof loginVerified>>;
+
+describe('account deletion (e2e)', () => {
+  let ctx: TestContext;
+  let route: { sourceCityId: number; destCityId: number };
+  const day = (offset: number) => addDays(todayIST(), offset);
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    await resetDb(ctx.prisma);
+    const make = (name: string) => ctx.prisma.city.create({ data: { name, state: 'X' } }).then((c) => c.id);
+    route = { sourceCityId: await make('Jaipur'), destCityId: await make('Manali') };
+  });
+  afterAll(() => ctx.app.close());
+
+  const api = (who: { accessToken: string }) => ({
+    get: (path: string) => ctx.http().get(path).set(bearer(who.accessToken)),
+    post: (path: string) => ctx.http().post(path).set(bearer(who.accessToken)),
+    delete: (path: string) => ctx.http().delete(path).set(bearer(who.accessToken)),
+  });
+  const postTrip = async (who: Session) =>
+    (await api(who).post('/trips').send({ ...route, dateFrom: day(10), dateTo: day(12), mode: 'BUS', lookingFor: 'ANY' }).expect(201)).body.id as string;
+
+  it('wipes the profile, ends sessions, closes trips, cancels requests, and deletes the files', async () => {
+    const user = await loginWithCompleteProfile(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+    const idImageKey = await submitIdForReview(ctx, user);
+    await ctx.prisma.user.update({ where: { id: user.user.id }, data: { verificationStatus: 'APPROVED' } });
+    const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
+    const ownTrip = await postTrip(user);
+    const partnerTrip = await postTrip(partner);
+    const pending = (await api(partner).post(`/trips/${ownTrip}/requests`).send({}).expect(201)).body.id;
+    const accepted = (await api(user).post(`/trips/${partnerTrip}/requests`).send({}).expect(201)).body.id;
+    await api(partner).post(`/requests/${accepted}/accept`).expect(204);
+    await api(user).post(`/requests/${accepted}/messages`).send({ body: 'See you there' }).expect(201);
+    const before = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+    expect(await objectExists(before.photoKey!)).toBe(true);
+    expect(await objectExists(idImageKey)).toBe(true);
+
+    await api(user).delete('/me').expect(204);
+
+    const row = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+    expect(row).toMatchObject({
+      deletedAt: expect.any(Date),
+      phone: null,
+      name: null,
+      bio: null,
+      dob: null,
+      gender: null,
+      homeCityId: null,
+      languages: [],
+      photoKey: null,
+      photoEtag: null,
+      idImageKey: null,
+      idImageEtag: null,
+      idNumberMasked: null,
+      idType: null,
+      verificationStatus: 'NONE',
+    });
+    expect(await ctx.prisma.refreshToken.count({ where: { userId: user.user.id, revokedAt: null } })).toBe(0);
+    expect((await ctx.prisma.trip.findUniqueOrThrow({ where: { id: ownTrip } })).status).toBe('CLOSED');
+    expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: pending } })).status).toBe('CANCELLED');
+    expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: accepted } })).status).toBe('CANCELLED');
+    expect(await ctx.prisma.message.count({ where: { senderId: user.user.id } })).toBe(1); // messages stay
+    expect(await objectExists(before.photoKey!)).toBe(false);
+    expect(await objectExists(idImageKey)).toBe(false);
+  });
+
+  it('refuses the old tokens (401) and a second delete', async () => {
+    const user = await loginVerified(ctx);
+    await api(user).delete('/me').expect(204);
+
+    await api(user).get('/me').expect(401);
+    await api(user).delete('/me').expect(401);
+    await ctx.http().post('/auth/refresh').send({ refreshToken: user.refreshToken }).expect(401);
+    await ctx.http().delete('/me').expect(401);
+  });
+
+  it('lets the same phone sign up again as a new account (terms needed again), but not a banned phone', async () => {
+    const user = await loginVerified(ctx);
+    await api(user).delete('/me').expect(204);
+
+    const again = await login(ctx, user.phone);
+    expect(again.isNewUser).toBe(true);
+    expect(again.user.id).not.toBe(user.user.id);
+
+    // A BannedPhone row outlives the account: deleting it must not free a banned number.
+    const banned = await loginVerified(ctx);
+    await ctx.prisma.bannedPhone.create({ data: { phone: banned.phone } });
+    await api(banned).delete('/me').expect(204);
+    await ctx.http().post('/auth/otp/request').send({ phone: banned.phone }).expect(403);
+  });
+
+  it('hides the deleted user from search, and shows the counterpart a name-less user in the request lists', async () => {
+    const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+    const partner = await loginVerified(ctx, { gender: 'MALE' });
+    const trip = await postTrip(user);
+    const id = (await api(partner).post(`/trips/${trip}/requests`).send({}).expect(201)).body.id;
+    const search = () => api(partner).get('/trips/search').query({ ...route, dateFrom: day(10), dateTo: day(12), lookingFor: 'ANY' });
+    expect((await search()).body.items.map((t: { id: string }) => t.id)).toContain(trip);
+
+    await api(user).delete('/me').expect(204);
+
+    expect((await search()).body.items.map((t: { id: string }) => t.id)).not.toContain(trip);
+    const list = await api(partner).get('/requests?box=outgoing').expect(200);
+    expect(list.body.find((r: { id: string }) => r.id === id)).toMatchObject({
+      status: 'CANCELLED',
+      otherUser: { id: user.user.id, name: null, age: null, gender: null, photoUrl: null, verified: false },
+    });
+    const detail = await api(partner).get(`/requests/${id}`).expect(200);
+    expect(detail.body.otherPhone).toBeNull();
+  });
+
+  describe('free text, bans and sign-in codes', () => {
+    // One login: the OTP limit is 3 per 10 minutes per phone.
+    let admin: Awaited<ReturnType<typeof loginAsAdmin>>;
+    beforeAll(async () => {
+      admin = await loginAsAdmin(ctx);
+    });
+
+    it('blanks the messages, request note, trip note and notifications of the deleted user, deletes their sign-in codes, and keeps reports', async () => {
+      const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+      const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
+      const trip = (
+        await api(user)
+          .post('/trips')
+          .send({ ...route, dateFrom: day(10), dateTo: day(12), mode: 'BUS', lookingFor: 'ANY', note: 'My private trip note' })
+          .expect(201)
+      ).body.id;
+      const requestId = (await api(partner).post(`/trips/${trip}/requests`).send({ message: 'Hello from Pran' }).expect(201)).body.id;
+      await api(user).post(`/requests/${requestId}/accept`).expect(204);
+      await api(user).post(`/requests/${requestId}/messages`).send({ body: 'Secret words' }).expect(201);
+      const partnerTrip = await postTrip(partner);
+      const own = (await api(user).post(`/trips/${partnerTrip}/requests`).send({ message: 'Lata writes' }).expect(201)).body.id;
+      await api(partner).post(`/requests/${requestId}/messages`).send({ body: 'Pran answers' }).expect(201);
+      await api(partner).post('/reports').send({ reportedUserId: user.user.id, reason: 'SPAM' }).expect(201);
+      expect(await ctx.prisma.notification.count({ where: { userId: user.user.id } })).toBeGreaterThan(0);
+      expect(await ctx.prisma.otpCode.count({ where: { phone: user.phone } })).toBeGreaterThan(0);
+
+      await api(user).delete('/me').expect(204);
+
+      expect((await ctx.prisma.trip.findUniqueOrThrow({ where: { id: trip } })).note).toBeNull();
+      expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: own } })).message).toBeNull();
+      expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: requestId } })).message).toBe('Hello from Pran'); // the partner's own text stays
+      const messages = await ctx.prisma.message.findMany({ where: { requestId }, orderBy: { createdAt: 'asc' } });
+      expect(messages.map((m) => [m.body, Boolean(m.deletedAt)])).toEqual([['', true], ['Pran answers', false]]);
+      expect(await ctx.prisma.notification.count({ where: { userId: user.user.id } })).toBe(0);
+      expect(await ctx.prisma.otpCode.count({ where: { phone: user.phone } })).toBe(0);
+      expect(await ctx.prisma.report.count({ where: { reportedUserId: user.user.id } })).toBe(1);
+    });
+
+    it('keeps a number banned after the account was deleted: report, delete, ban, and the same phone cannot sign up (403)', async () => {
+      const user = await loginVerified(ctx, { name: 'Troublemaker' });
+      const reporter = await loginVerified(ctx);
+      const reportId = (await api(reporter).post('/reports').send({ reportedUserId: user.user.id, reason: 'HARASSMENT' }).expect(201)).body.id;
+      await api(user).delete('/me').expect(204);
+      // Signing up again is still possible until the founders decide.
+      await ctx.http().post('/auth/otp/request').send({ phone: user.phone }).expect(204);
+      const earlierCode = ctx.sms.codes.get(user.phone);
+
+      await api(admin).post(`/admin/reports/${reportId}/resolve`).send({ action: 'BAN' }).expect(204);
+
+      const request = await ctx.http().post('/auth/otp/request').send({ phone: user.phone }).expect(403);
+      expect(request.body.code).toBe('ACCOUNT_SUSPENDED');
+      const verify = await ctx.http().post('/auth/otp/verify').send({ phone: user.phone, code: earlierCode, acceptTerms: true }).expect(403);
+      expect(verify.body.code).toBe('ACCOUNT_SUSPENDED');
+
+      // Unbanning the deleted account frees the number again.
+      await api(admin).post(`/admin/users/${user.user.id}/unban`).expect(204);
+      await ctx.http().post('/auth/otp/request').send({ phone: user.phone }).expect(204);
+    });
+
+    it('bans the new account of a deleted user when the old one is banned: same number, B is locked out and cannot refresh', async () => {
+      const a = await loginVerified(ctx, { name: 'Old Account' });
+      const reporter = await loginVerified(ctx);
+      const reportId = (await api(reporter).post('/reports').send({ reportedUserId: a.user.id, reason: 'HARASSMENT' }).expect(201)).body.id;
+      await api(a).delete('/me').expect(204);
+      const b = await login(ctx, a.phone); // the same number signs up again as a new account
+      expect(b.user.id).not.toBe(a.user.id);
+      await api(b).get('/me').expect(200);
+
+      await api(admin).post(`/admin/reports/${reportId}/resolve`).send({ action: 'BAN' }).expect(204);
+
+      const me = await api(b).get('/me').expect(403);
+      expect(me.body.code).toBe('ACCOUNT_SUSPENDED');
+      const refresh = await ctx.http().post('/auth/refresh').send({ refreshToken: b.refreshToken }).expect(403);
+      expect(refresh.body.code).toBe('ACCOUNT_SUSPENDED');
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: b.user.id } })).bannedAt).toEqual(expect.any(Date));
+      expect(await ctx.prisma.auditLog.count({ where: { action: 'USER_BANNED', targetUserId: b.user.id } })).toBe(1);
+    });
+
+    it('unban also removes an old phone-only BannedPhone row of the user', async () => {
+      const user = await loginVerified(ctx);
+      await api(admin).post(`/admin/users/${user.user.id}/ban`).send({ reason: 'Spam account' }).expect(204);
+      await ctx.prisma.bannedPhone.updateMany({ where: { phone: user.phone }, data: { phoneHash: null } }); // how rows looked before hashes existed
+
+      await api(admin).post(`/admin/users/${user.user.id}/unban`).expect(204);
+
+      expect(await ctx.prisma.bannedPhone.count({ where: { phone: user.phone } })).toBe(0);
+      await ctx.http().post('/auth/otp/request').send({ phone: user.phone }).expect(204);
+    });
+
+    it('lets a banned user delete their own account (204) while the ban still holds for the number', async () => {
+      const user = await loginVerified(ctx);
+      await api(admin).post(`/admin/users/${user.user.id}/ban`).send({ reason: 'Spam account' }).expect(204);
+      const suspended = await api(user).get('/me').expect(403);
+      expect(suspended.body.code).toBe('ACCOUNT_SUSPENDED');
+
+      await api(user).delete('/me').expect(204);
+
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } })).deletedAt).toEqual(expect.any(Date));
+      await api(user).get('/me').expect(401);
+      await ctx.http().post('/auth/otp/request').send({ phone: user.phone }).expect(403);
+    });
+
+    it('removes sign-in codes older than 48 hours when a new code is requested', async () => {
+      const phone = '+919000000001';
+      await ctx.prisma.otpCode.create({ data: { phone, codeHash: 'x', expiresAt: new Date(), createdAt: new Date(Date.now() - 49 * 60 * 60 * 1000) } });
+      await ctx.prisma.otpCode.create({ data: { phone, codeHash: 'y', expiresAt: new Date(), createdAt: new Date(Date.now() - 47 * 60 * 60 * 1000) } });
+
+      await ctx.http().post('/auth/otp/request').send({ phone: '+919000000002' }).expect(204);
+
+      expect((await ctx.prisma.otpCode.findMany({ where: { phone } })).map((c) => c.codeHash)).toEqual(['y']);
+    });
+  });
+});

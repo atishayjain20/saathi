@@ -153,7 +153,7 @@ describe('Profile setup', () => {
     expect(await screen.findByText(/hi, asha/i)).toBeInTheDocument()
     expect(body.photoKey).toBe('photo-key')
     expect(sent.urlRequestContentType).toBe(sent.putContentType)
-    expect(previews.revoke).toHaveBeenCalledTimes(2) // and the last one when leaving the page
+    await vi.waitFor(() => expect(previews.revoke).toHaveBeenCalledTimes(2)) // and the last one when leaving the page (cleanup runs just after the new page shows)
   })
 
   describe('re-check warning while an ID is pending or approved', () => {

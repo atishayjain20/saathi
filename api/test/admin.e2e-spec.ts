@@ -213,9 +213,25 @@ describe('admin (e2e)', () => {
       expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } })).verificationStatus).toBe('PENDING');
     });
 
+    it('answers 409 "View the ID before approving" when the user changed their profile after the admin viewed the ID', async () => {
+      const { user } = await pendingAndViewed();
+      await ctx.http().patch('/me').set(bearer(user.accessToken)).send({ name: 'Changed Name' }).expect(200);
+      // The admin reloads the queue (new updatedAt) but does not open the ID again.
+      const reloaded = await queueEntry(admin, user.user.id);
+
+      const res = await approve(admin, user.user.id, reloaded.updatedAt).expect(409);
+
+      expect(res.body.message).toBe('View the ID before approving');
+      await viewId(admin, user.user.id).expect(200);
+      await approve(admin, user.user.id, reloaded.updatedAt).expect(204);
+    });
+
     it('answers 409 "Profile changed" when the user changed after the admin loaded the queue', async () => {
-      const { user, seen } = await pendingAndViewed();
-      await ctx.http().patch('/me').set(bearer(user.accessToken)).send({ bio: 'edited after the admin looked' }).expect(200);
+      const user = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, user);
+      const seen = (await queueEntry(admin, user.user.id)).updatedAt;
+      await ctx.http().patch('/me').set(bearer(user.accessToken)).send({ bio: 'edited after the admin loaded the queue' }).expect(200);
+      await viewId(admin, user.user.id).expect(200); // viewed after the edit, so only the stale queue data is wrong
 
       const res = await approve(admin, user.user.id, seen).expect(409);
 

@@ -1,4 +1,4 @@
-import { screen, act } from '@testing-library/react'
+import { screen, act, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { API, newUser, renderApp } from '../test/utils'
@@ -103,6 +103,75 @@ describe('Login', () => {
     await user.click(screen.getByRole('button', { name: /verify/i }))
     expect(await screen.findByRole('heading', { name: /set up your profile/i })).toBeInTheDocument()
     expect(localStorage.getItem('saathi.refreshToken')).toBe('r')
+  })
+
+  const termsRequired = () => HttpResponse.json({ statusCode: 400, message: 'Accept the terms to continue', code: 'TERMS_REQUIRED' }, { status: 400 })
+
+  it('first submits the code with no acceptTerms and shows no checkbox, only a line saying continuing means agreeing', async () => {
+    const bodies: unknown[] = []
+    server.use(http.post(`${API}/auth/otp/verify`, async ({ request }) => (bodies.push(await request.json()), HttpResponse.json({ accessToken: 'a', refreshToken: 'r', user: newUser }))))
+    const user = userEvent.setup()
+    await reachCodeStep(user)
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    const line = screen.getByText(/by continuing you agree to the/i)
+    for (const [name, href] of [['Terms', '/terms'], ['Privacy Policy', '/privacy']]) {
+      const link = within(line).getByRole('link', { name })
+      expect(link).toHaveAttribute('href', href)
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'))
+    }
+    await user.type(screen.getByLabelText(/6-digit code/i), '123456')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    await screen.findByRole('heading', { name: /set up your profile/i })
+    expect(bodies).toEqual([{ phone: '+919876543210', code: '123456' }])
+  })
+
+  it('for a new user (400 TERMS_REQUIRED) shows the checkbox; resubmits the same code with acceptTerms: true once ticked', async () => {
+    const bodies: Record<string, unknown>[] = []
+    server.use(
+      http.post(`${API}/auth/otp/verify`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>
+        bodies.push(body)
+        return body.acceptTerms ? HttpResponse.json({ accessToken: 'a', refreshToken: 'r', user: newUser, isNewUser: true }) : termsRequired()
+      }),
+    )
+    const user = userEvent.setup()
+    await reachCodeStep(user)
+    await user.type(screen.getByLabelText(/6-digit code/i), '123456')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    const checkbox = await screen.findByRole('checkbox', { name: /18 or older and agree to the terms and privacy policy/i })
+    expect(checkbox).not.toBeChecked()
+    expect(screen.getByLabelText(/6-digit code/i)).toHaveValue('123456')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tick the box/i)
+
+    await user.click(checkbox)
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    await screen.findByRole('heading', { name: /set up your profile/i })
+    expect(bodies).toEqual([{ phone: '+919876543210', code: '123456' }, { phone: '+919876543210', code: '123456', acceptTerms: true }])
+  })
+
+  it('does not resubmit while the checkbox is still unticked', async () => {
+    const verify = vi.fn()
+    server.use(http.post(`${API}/auth/otp/verify`, () => (verify(), termsRequired())))
+    const user = userEvent.setup()
+    await reachCodeStep(user)
+    await user.type(screen.getByLabelText(/6-digit code/i), '123456')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    await screen.findByRole('checkbox')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/18 or older/i)
+    expect(screen.getByRole('checkbox')).toBeInvalid()
+    expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('still shows the server message for another 400', async () => {
+    server.use(http.post(`${API}/auth/otp/verify`, () => HttpResponse.json({ statusCode: 400, message: 'Enter a valid code' }, { status: 400 })))
+    const user = userEvent.setup()
+    await reachCodeStep(user)
+    await user.type(screen.getByLabelText(/6-digit code/i), '123456')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid code')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 
   it('offers "Resend OTP" only after 30 seconds', async () => {

@@ -5,6 +5,7 @@ const valid = {
   PORT: '3000',
   DATABASE_URL: 'postgresql://u:p@localhost:5433/db',
   JWT_SECRET: 'x'.repeat(32),
+  PHONE_HASH_SECRET: 'y'.repeat(32),
   WEB_ORIGIN: 'http://localhost:5173',
   SMS_PROVIDER: 'console',
   S3_ENDPOINT: 'http://localhost:9000',
@@ -21,6 +22,11 @@ describe('validateEnv', () => {
 
   it('names every missing variable', () => {
     expect(() => validateEnv({ NODE_ENV: 'development' })).toThrow(/DATABASE_URL[\s\S]*JWT_SECRET/);
+  });
+
+  it('requires PHONE_HASH_SECRET of at least 32 characters', () => {
+    expect(() => validateEnv({ ...valid, PHONE_HASH_SECRET: undefined })).toThrow(/PHONE_HASH_SECRET/);
+    expect(() => validateEnv({ ...valid, PHONE_HASH_SECRET: 'short' })).toThrow(/PHONE_HASH_SECRET/);
   });
 
   it('accepts ADMIN_PHONES as a comma-separated list of +91 numbers, or nothing', () => {

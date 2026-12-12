@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Patch, Post } from '@nestjs/common';
+import { AllowBanned } from '../auth/allow-banned.decorator';
 import { CurrentUserId } from '../auth/current-user.decorator';
 import { IdVerificationDto, UpdateMeDto, UploadUrlDto } from './dto';
 import { UsersService } from './users.service';
@@ -15,6 +16,14 @@ export class MeController {
   @Patch()
   update(@CurrentUserId() userId: string, @Body() dto: UpdateMeDto) {
     return this.users.updateMe(userId, dto);
+  }
+
+  // A banned user may still delete their account (DPDP); the ban stays in force for the number.
+  @AllowBanned()
+  @Delete()
+  @HttpCode(204)
+  delete(@CurrentUserId() userId: string) {
+    return this.users.deleteAccount(userId);
   }
 
   @Post('photo-upload-url')

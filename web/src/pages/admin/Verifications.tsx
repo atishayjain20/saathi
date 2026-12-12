@@ -55,7 +55,9 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
       await api(`${base}/${path}`, { method: 'POST', body })
       onDone()
     } catch (error) {
-      setConflict(error instanceof ApiError && error.status === 409)
+      const isConflict = error instanceof ApiError && error.status === 409
+      setConflict(isConflict)
+      if (isConflict) setIdLoaded(false) // the profile changed: the admin must look at the ID again before approving
       setErrors(errorMessages(error))
       setBusy(false)
     }
