@@ -40,6 +40,31 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
   });
 
+  describe('SMS provider msg91', () => {
+    const msg91 = { ...valid, SMS_PROVIDER: 'msg91', MSG91_AUTH_KEY: 'key', MSG91_OTP_TEMPLATE_ID: 'tpl-1' };
+
+    it('accepts msg91 with its auth key and template id, also in production, with or without a variable name', () => {
+      expect(() => validateEnv(msg91)).not.toThrow();
+      expect(() => validateEnv({ ...msg91, NODE_ENV: 'production' })).not.toThrow();
+      expect(() => validateEnv({ ...msg91, MSG91_OTP_VAR: 'VAR1' })).not.toThrow();
+    });
+
+    it('names every missing MSG91 value', () => {
+      expect(() => validateEnv({ ...valid, SMS_PROVIDER: 'msg91' })).toThrow(/MSG91_AUTH_KEY[\s\S]*MSG91_OTP_TEMPLATE_ID/);
+      expect(() => validateEnv({ ...msg91, MSG91_AUTH_KEY: '' })).toThrow(/MSG91_AUTH_KEY/);
+      expect(() => validateEnv({ ...msg91, MSG91_OTP_TEMPLATE_ID: '' })).toThrow(/MSG91_OTP_TEMPLATE_ID/);
+    });
+
+    it('does not ask for MSG91 values when the provider is console', () => {
+      expect(() => validateEnv({ ...valid, SMS_PROVIDER: 'console' })).not.toThrow();
+    });
+
+    it('rejects a variable name that is not a plain word, and an unknown provider', () => {
+      expect(() => validateEnv({ ...msg91, MSG91_OTP_VAR: 'my var' })).toThrow(/MSG91_OTP_VAR/);
+      expect(() => validateEnv({ ...valid, SMS_PROVIDER: 'twilio' })).toThrow(/SMS_PROVIDER/);
+    });
+  });
+
   it('refuses to boot in production with the console SMS sender', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER.*console.*production/);
   });

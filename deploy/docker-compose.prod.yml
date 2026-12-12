@@ -55,6 +55,10 @@ services:
       PHONE_HASH_SECRET: ${PHONE_HASH_SECRET:?set PHONE_HASH_SECRET in .env.production}
       WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in .env.production}
       SMS_PROVIDER: ${SMS_PROVIDER:?set SMS_PROVIDER in .env.production}
+      # Needed when SMS_PROVIDER=msg91; the API refuses to boot without them.
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_OTP_TEMPLATE_ID: ${MSG91_OTP_TEMPLATE_ID:-}
+      MSG91_OTP_VAR: ${MSG91_OTP_VAR:-OTP}
       ADMIN_PHONES: ${ADMIN_PHONES:-}
       S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT in .env.production}
       S3_REGION: ${S3_REGION:-auto}

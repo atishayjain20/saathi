@@ -22,8 +22,22 @@ class EnvVars {
   @IsUrl({ require_tld: false })
   WEB_ORIGIN: string;
 
-  @IsIn(['console'])
+  @IsIn(['console', 'msg91'])
   SMS_PROVIDER: string;
+
+  // Only for SMS_PROVIDER=msg91. Values come from the MSG91 dashboard (auth key; template id of the DLT-approved OTP template).
+  @ValidateIf((env) => env.SMS_PROVIDER === 'msg91')
+  @IsNotEmpty()
+  MSG91_AUTH_KEY?: string;
+
+  @ValidateIf((env) => env.SMS_PROVIDER === 'msg91')
+  @IsNotEmpty()
+  MSG91_OTP_TEMPLATE_ID?: string;
+
+  // Name of the template variable that receives the code. Optional, default OTP.
+  @ValidateIf((env) => env.MSG91_OTP_VAR)
+  @Matches(/^\w+$/, { message: 'MSG91_OTP_VAR must be a plain variable name such as OTP or VAR1' })
+  MSG91_OTP_VAR?: string;
 
   // Comma-separated +91 numbers. Whoever logs in with one of these is an admin.
   @ValidateIf((env) => env.ADMIN_PHONES)

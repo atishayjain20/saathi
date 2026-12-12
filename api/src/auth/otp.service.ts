@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { hashPhone } from '../common/phone-hash';
@@ -16,6 +16,8 @@ const KEEP_CODES_MS = 48 * 60 * 60 * 1000;
 
 @Injectable()
 export class OtpService {
+  private readonly logger = new Logger(OtpService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sms: SmsSender,
@@ -28,7 +30,7 @@ export class OtpService {
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
 
     // The lock makes "count, then create" atomic per phone, so parallel requests cannot all pass the limit.
-    await this.prisma.$transaction(async (tx) => {
+    const stored = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${phone}))`;
 
       const now = Date.now();
@@ -43,11 +45,18 @@ export class OtpService {
         throw new HttpException('Too many codes requested. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
       }
 
-      await tx.otpCode.create({
+      return tx.otpCode.create({
         data: { phone, codeHash: this.hash(code), expiresAt: new Date(now + OTP_TTL_MS) },
       });
     });
-    await this.sms.sendOtp(phone, code);
+    try {
+      await this.sms.sendOtp(phone, code);
+    } catch (error) {
+      // The user got no code, so it must not use up one of their requests. The sender has already logged the reason.
+      await this.prisma.otpCode.deleteMany({ where: { id: stored.id } });
+      this.logger.error(`Could not send an OTP: ${(error as Error).message}`);
+      throw new ServiceUnavailableException('We could not send the code. Please try again in a moment.');
+    }
   }
 
   // beforeConsume runs once the code is proven right and before it is used up, so a caller can refuse without wasting the code.

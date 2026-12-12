@@ -1,4 +1,4 @@
-// shortcut: only the console sender exists; MSG91 plugs in here (a second SmsSender) before public launch.
+// Two implementations: ConsoleSmsSender (dev) and Msg91SmsSender (production). auth.module.ts picks one from SMS_PROVIDER.
 export abstract class SmsSender {
   abstract sendOtp(phone: string, code: string): Promise<void>;
 }

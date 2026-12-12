@@ -13,11 +13,24 @@ Phone browser
 
 ## 0. Two things to decide first
 
-1. **SMS is not ready, so the stack cannot start in production yet.** The API accepts only `SMS_PROVIDER=console`, and in
-   production it refuses `console` on purpose (console prints every login code in the server logs). Both are in
-   `api/src/config/env.validation.ts`. The MSG91 provider (and its DLT registration) must be built before launch.
-   Until then you can do steps 1 to 8 and the backup and restore test, but the API container will stop at boot with
-   `SMS_PROVIDER: console is not allowed in production`. Keep that rule. Do not work around it.
+1. **SMS needs MSG91, set up by a founder.** Production sends the login code through MSG91 (`SMS_PROVIDER=msg91`), and the API
+   refuses `console` in production on purpose (console prints every login code in the server logs). Do not work around it.
+   Setup, in this order (DLT approval takes days, so start early):
+   1. Create the MSG91 account and complete its KYC.
+   2. Register your company on a DLT portal (the telecom operators require it for every SMS in India), register a
+      **sender ID (header)** and a **content template** for the login code, for example
+      `Your Saathi login code is ##OTP##. Do not share it with anyone.`
+   3. In the MSG91 dashboard, SMS, Templates: add that template, link the DLT template id, and wait until it shows as approved.
+   4. Copy two values into `.env.production` on the VM (section 5): `MSG91_AUTH_KEY` (dashboard, API / authkey) and
+      `MSG91_OTP_TEMPLATE_ID` (the approved template's id). If your template calls the code variable something other than
+      `OTP`, set `MSG91_OTP_VAR` to that name (case matters). Keep `SMS_PROVIDER=msg91`.
+   5. Redeploy (section 7). The API refuses to boot if the key or the template id is missing; check `dc logs api`.
+   Until the values exist you can do steps 1 to 8 and the backup and restore test; the API container will stop at boot
+   with `MSG91_AUTH_KEY` / `MSG91_OTP_TEMPLATE_ID` errors. If MSG91 is down or refuses a send, the user sees "We could not send
+   the code" (HTTP 503) and the failed attempt does not count against their 3 codes per 10 minutes. The log line starting
+   `MSG91 refused the SMS` gives the HTTP status and MSG91's reason (it never contains the code or the key).
+   The first real send has not been tested against MSG91 (no account existed when this was built): test it once with your own
+   phone before launch, and confirm the template variable name matches `MSG91_OTP_VAR`.
 2. **Domain names.** This guide uses `example.com`. Pick one website address (for example `saathi.example`) and use it
    everywhere exactly the same: `WEB_ORIGIN` allows one origin only.
 
@@ -147,9 +160,10 @@ dc() { (cd ~/saathi && touch .deployed.env && tag=$(sed -n 's/^API_TAG=//p' .dep
 2. The API step runs, on the VM: backup of the current database, `prisma migrate deploy`, start, health check.
    The first run also waits up to 3 minutes for Caddy to get the HTTPS certificate. A failed health check
    rolls back to the previous image automatically (on the very first deploy there is nothing to roll back to; fix and rerun).
-3. **Expected until MSG91 exists:** the API container stops with `SMS_PROVIDER: console is not allowed in production`
-   (section 0), so the health check fails, the Deploy workflow is red at the API step, and the website step is skipped
-   (it only runs after a healthy API). Postgres, Caddy and the backup still start. Once the MSG91 code is merged, the next push deploys normally.
+3. **Until the MSG91 values are in `.env.production`** the API container stops at boot with `MSG91_AUTH_KEY` /
+   `MSG91_OTP_TEMPLATE_ID` errors (section 0), so the health check fails, the Deploy workflow is red at the API step, and the
+   website step is skipped (it only runs after a healthy API). Postgres, Caddy and the backup still start. Fill in the values
+   and run the deploy again.
 
 ## 8. Verify
 
@@ -161,7 +175,7 @@ curl -sI https://api.<domain>/health | grep -i strict-transport      # HSTS pres
 dc logs backup | tail                    # "uploaded db/saathi-....dump": the first backup ran at start
 ss -ltn | grep -E ':5432|:3000'          # prints nothing: Postgres and the API are not open to the internet
 ```
-Then open `https://saathi.example`, sign up, and upload a photo. After MSG91 is live, also ask a friend on a phone to do it.
+Then open `https://saathi.example`, sign up, and upload a photo. Also ask a friend on a phone to sign up: that is the first real MSG91 SMS.
 
 ## 9. Go-live check: signed uploads on Cloudflare R2 (from the architecture doc, section 8)
 
@@ -177,7 +191,7 @@ three wrong uploads, and deletes the file. Every line must say `PASS` and the la
   upload a file that is not the declared image.
 - A PUT with the signed type and size works, and the signed view link returns the file.
 
-It starts its own one-off container and does not start the API server, so it works before MSG91 is in.
+It starts its own one-off container and does not start the API server, so it works before the MSG91 values exist.
 
 ## 10. Backups and the restore test
 
@@ -219,7 +233,7 @@ project or any real cloud account.
 
 ## Not covered (known limits)
 
-- No MSG91 provider yet (section 0).
+- The MSG91 sender was written from MSG91's published API description and tested with mocks only; it has not sent a real SMS yet (section 0).
 - The image is built for arm64 only; it will not run on an x86 VM unless the workflow's `platforms` is changed.
 - One VM, one database: 99.5% uptime depends on the VM staying up. A restore from backup takes minutes, but anything after the last backup (up to 24 hours) is lost.
 - Rejected or never-attached uploads stay in R2 until a cleanup job exists (architecture doc, section 8).

@@ -1,4 +1,4 @@
-import { ForbiddenException, HttpException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { OtpService } from './otp.service';
 
@@ -40,6 +40,18 @@ describe('OtpService.request', () => {
     expect(JSON.stringify(stored)).not.toContain(code);
     expect(stored.expiresAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60 * 1000 - 50);
     expect(stored.expiresAt.getTime() - before).toBeLessThanOrEqual(5 * 60 * 1000 + 1000);
+  });
+
+  it('answers 503 when the SMS cannot be sent, and takes the unsent code back so it does not count against the limits', async () => {
+    const { prisma, sms, service } = setup();
+    prisma.otpCode.create.mockResolvedValue({ id: 'otp-9' });
+    sms.sendOtp.mockRejectedValue(new Error('MSG91 answered 401'));
+
+    const error = await service.request('+919876543210').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect(error.message).toBe('We could not send the code. Please try again in a moment.');
+    expect(prisma.otpCode.deleteMany).toHaveBeenCalledWith({ where: { id: 'otp-9' } });
   });
 
   it('rejects a banned phone with 403 and sends nothing', async () => {

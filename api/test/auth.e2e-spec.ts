@@ -26,6 +26,20 @@ describe('auth (e2e)', () => {
       },
     );
 
+    it('answers 503 when the SMS provider fails, and the failed send does not count against the phone limits', async () => {
+      const phone = newPhone();
+      const send = jest.spyOn(ctx.sms, 'sendOtp');
+      send.mockRejectedValueOnce(new Error('provider down')).mockRejectedValueOnce(new Error('provider down')).mockRejectedValueOnce(new Error('provider down'));
+
+      for (let i = 0; i < 3; i++) await ctx.http().post('/auth/otp/request').send({ phone }).expect(503);
+      expect(await ctx.prisma.otpCode.count({ where: { phone } })).toBe(0);
+
+      // Three failures would have used up the 3 codes per 10 minutes if they had been counted.
+      await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
+      await ctx.http().post('/auth/otp/verify').send({ phone, code: ctx.sms.codes.get(phone), acceptTerms: true }).expect(200);
+      send.mockRestore();
+    });
+
     it('rejects extra fields', async () => {
       await ctx.http().post('/auth/otp/request').send({ phone: newPhone(), role: 'ADMIN' }).expect(400);
     });
