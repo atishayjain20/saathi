@@ -1,4 +1,4 @@
-import { isAdult, isValidIndianMobile, sanitizeLast4, validateSearch, validateTrip } from './validation'
+import { isAdult, isValidIndianMobile, sanitizeLast4, validateTrip } from './validation'
 
 describe('isValidIndianMobile', () => {
   it.each(['9876543210', '6000000000', '7123456789', '8123456789'])('accepts %s', (n) => {
@@ -62,15 +62,5 @@ describe('validateTrip', () => {
   it('needs both dates', () => {
     expect(validateTrip({ ...valid, dateFrom: '' }, today).dateFrom).toBeDefined()
     expect(validateTrip({ ...valid, dateTo: '' }, today).dateTo).toBeDefined()
-  })
-})
-
-describe('validateSearch', () => {
-  const valid = { sourceCityId: 1, destCityId: 2, dateFrom: '2027-01-20', dateTo: '2027-01-25' }
-  it('has the same city and date-order rules, but allows long spans', () => {
-    expect(validateSearch(valid)).toEqual({})
-    expect(validateSearch({ ...valid, dateTo: '2027-06-25' })).toEqual({})
-    expect(validateSearch({ ...valid, destCityId: 1 }).dest).toMatch(/different/)
-    expect(validateSearch({ ...valid, dateTo: '2027-01-19' }).dateTo).toMatch(/before/)
   })
 })

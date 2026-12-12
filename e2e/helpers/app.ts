@@ -165,11 +165,15 @@ export async function postTrip(
   })
 }
 
-export const sendRequest = (session: Session, tripId: string) =>
-  call<{ id: string }>('POST', `/trips/${tripId}/requests`, { token: session.accessToken, body: {} })
+export const like = (session: Session, tripId: string, targetTripId: string) =>
+  call<{ matched: boolean; requestId?: string }>('POST', `/trips/${tripId}/swipes`, { token: session.accessToken, body: { targetTripId, action: 'LIKE' } })
 
-export const acceptRequest = (session: Session, requestId: string) =>
-  call('POST', `/requests/${requestId}/accept`, { token: session.accessToken })
+/** Both people like each other's trip (both must be verified); returns the match, an open chat. */
+export async function matchTrips(first: Session, firstTripId: string, second: Session, secondTripId: string) {
+  await like(first, firstTripId, secondTripId)
+  const { requestId } = await like(second, secondTripId, firstTripId)
+  return { id: requestId! }
+}
 
 // ---------- browser ----------
 
@@ -202,6 +206,13 @@ export async function fillRoute(page: Page, route: { from: string; to: string; d
   await page.getByLabel('Start date').fill(route.dateFrom)
   await page.getByLabel('End date').fill(route.dateTo)
   if (route.lookingFor) await page.getByLabel('Looking for').selectOption({ label: route.lookingFor })
+}
+
+/** Opens the deck of the user's trip (default: the first open one) in the list view, where every traveller of the deck is on screen at once. */
+export async function openDeckList(page: Page, tripId?: string) {
+  await page.goto(tripId ? `/search?trip=${tripId}` : '/search')
+  await page.getByRole('button', { name: 'List' }).click()
+  return page.getByRole('list', { name: 'Travellers' })
 }
 
 /** Asks for an OTP on the login page and returns once the code box is shown. */

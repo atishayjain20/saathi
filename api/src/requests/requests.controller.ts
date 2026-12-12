@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { CurrentUserId } from '../auth/current-user.decorator';
-import { CreateRequestDto, ListRequestsQueryDto, MessagesQueryDto, SendMessageDto, SharePhoneDto } from './dto';
+import { MessagesQueryDto, SendMessageDto, SharePhoneDto } from './dto';
 import { NotificationsService } from './notifications.service';
 import { RequestsService } from './requests.service';
 
@@ -11,31 +11,14 @@ export class RequestsController {
     private readonly notifications: NotificationsService,
   ) {}
 
-  @Post('trips/:id/requests')
-  create(@CurrentUserId() userId: string, @Param('id') tripId: string, @Body() dto: CreateRequestDto) {
-    return this.requests.create(userId, tripId, dto);
-  }
-
   @Get('requests')
-  list(@CurrentUserId() userId: string, @Query() { box }: ListRequestsQueryDto) {
-    return this.requests.list(userId, box);
+  list(@CurrentUserId() userId: string) {
+    return this.requests.list(userId);
   }
 
   @Get('requests/:id')
   get(@CurrentUserId() userId: string, @Param('id') id: string) {
     return this.requests.get(userId, id);
-  }
-
-  @Post('requests/:id/accept')
-  @HttpCode(204)
-  accept(@CurrentUserId() userId: string, @Param('id') id: string) {
-    return this.requests.accept(userId, id);
-  }
-
-  @Post('requests/:id/decline')
-  @HttpCode(204)
-  decline(@CurrentUserId() userId: string, @Param('id') id: string) {
-    return this.requests.decline(userId, id);
   }
 
   @Post('requests/:id/cancel')

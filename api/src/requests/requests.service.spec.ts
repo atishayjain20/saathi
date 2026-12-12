@@ -34,7 +34,6 @@ const requestRow = (overrides = {}) => ({
   fromUserId: ME,
   toUserId: OTHER,
   status: 'ACCEPTED',
-  message: 'Hi',
   phoneSharedByFrom: false,
   phoneSharedByTo: false,
   createdAt: new Date('2026-12-12T09:00:00Z'),
@@ -58,8 +57,6 @@ function setup() {
     request: {
       findFirst: jest.fn().mockResolvedValue(requestRow()),
       findMany: jest.fn().mockResolvedValue([]),
-      create: jest.fn().mockResolvedValue(requestRow({ status: 'PENDING' })),
-      count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     message: {
@@ -90,203 +87,27 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-describe('RequestsService.create', () => {
-  it('answers 403 "Verify your ID before sending requests" (no code) for a sender who is not APPROVED', async () => {
-    const { service, prisma } = setup();
-    prisma.user.findUnique.mockResolvedValue(senderRow({ verificationStatus: 'PENDING' }));
+describe('RequestsService.cancel', () => {
+  it('either participant moves ACCEPTED to CANCELLED with a conditional write and both are told live', async () => {
+    for (const actor of [ME, OTHER]) {
+      const { service, prisma, chat } = setup();
 
-    const error = await service.create(ME, TRIP, {}).catch((e) => e);
+      await service.cancel(actor, REQ);
 
-    expect(error.getStatus()).toBe(403);
-    expect(error.getResponse()).toMatchObject({ message: 'Verify your ID before sending requests' });
-    expect(error.getResponse().code).toBeUndefined();
-    expect(prisma.request.create).not.toHaveBeenCalled();
+      expect(prisma.request.updateMany.mock.calls[0][0]).toEqual({ where: { id: REQ, status: 'ACCEPTED' }, data: { status: 'CANCELLED' } });
+      expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'request-updated', { requestId: REQ, status: 'CANCELLED' });
+    }
   });
 
-  it('only finds trips the search rule would show: the trip must accept the sender gender, and the owner must be visible', async () => {
-    const { service, prisma } = setup();
-    prisma.request.findFirst.mockResolvedValue(null);
-
-    await service.create(ME, TRIP, {});
-
-    const where = prisma.trip.findFirst.mock.calls[0][0].where;
-    // A man: trips for ANY or MEN, never WOMEN. Taken from the same list the search uses.
-    expect(where.OR[1].lookingFor).toEqual({ in: ['ANY', 'MEN'] });
-    expect(where.OR[1].owner).toMatchObject({
-      bannedAt: null,
-      deletedAt: null,
-      blocksMade: { none: { blockedId: ME } },
-      blocksReceived: { none: { blockerId: ME } },
-    });
-  });
-
-  it('answers 404, not 400 or 403, when the trip is hidden from the sender (women-only trip, block, banned owner)', async () => {
-    const { service, prisma } = setup();
-    prisma.trip.findFirst.mockResolvedValue(null);
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 404 });
-    expect(prisma.request.create).not.toHaveBeenCalled();
-  });
-
-  it('answers 404 for a sender with no gender, who matches nothing', async () => {
-    const { service, prisma } = setup();
-    prisma.user.findUnique.mockResolvedValue(senderRow({ gender: null }));
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 404 });
-  });
-
-  it('answers 400 for the sender\'s own trip', async () => {
-    const { service, prisma } = setup();
-    prisma.trip.findFirst.mockResolvedValue(tripRow({ ownerId: ME }));
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 400 });
-  });
-
-  it.each([
-    ['closed', { status: 'CLOSED' }],
-    ['expired', { dateTo: new Date('2026-12-11T00:00:00Z') }],
-  ])('answers 400 for a %s trip', async (_label, overrides) => {
-    const { service, prisma } = setup();
-    prisma.trip.findFirst.mockResolvedValue(tripRow(overrides));
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 400 });
-  });
-
-  it('answers 409 when the sender already has a PENDING or ACCEPTED request on the trip', async () => {
-    const { service, prisma } = setup();
-    prisma.request.findFirst.mockResolvedValue({ id: 'old' });
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 409 });
-
-    expect(prisma.request.findFirst.mock.calls[0][0].where).toEqual({
-      tripId: TRIP,
-      fromUserId: ME,
-      status: { in: ['PENDING', 'ACCEPTED'] },
-    });
-  });
-
-  it('answers 409 "You can request again after <date>" within 7 days of a decline on the same trip', async () => {
-    const { service, prisma } = setup();
-    // First look-up: no PENDING/ACCEPTED request. Second: the trip owner declined on 2026-12-10, 13:30 India time.
-    prisma.request.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ updatedAt: new Date('2026-12-10T08:00:00Z') });
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 409, message: 'You can request again after 2026-12-17' });
-
-    expect(prisma.request.findFirst.mock.calls[1][0]).toMatchObject({
-      where: { tripId: TRIP, fromUserId: ME, status: 'DECLINED', updatedAt: { gt: new Date(NOW.getTime() - 7 * 24 * 60 * 60 * 1000) } },
-      orderBy: { updatedAt: 'desc' },
-    });
-    expect(prisma.request.create).not.toHaveBeenCalled();
-  });
-
-  it('answers 429 after 20 requests sent today (Indian day), counted under a per-sender lock', async () => {
-    const { service, prisma } = setup();
-    prisma.request.findFirst.mockResolvedValue(null);
-    prisma.request.count.mockResolvedValue(20);
-
-    await expect(service.create(ME, TRIP, {})).rejects.toMatchObject({ status: 429 });
-
-    expect(prisma.$executeRaw).toHaveBeenCalled();
-    expect(prisma.request.count.mock.calls[0][0].where).toEqual({
-      fromUserId: ME,
-      createdAt: { gte: new Date('2026-12-11T18:30:00.000Z') }, // midnight in India
-    });
-    expect(prisma.request.create).not.toHaveBeenCalled();
-  });
-
-  it('creates the request and a REQUEST_RECEIVED notification for the owner, then tells the owner live', async () => {
+  it('answers 404 for a stranger, and 409 without telling anyone when the match was already cancelled (0 rows updated)', async () => {
     const { service, prisma, chat } = setup();
     prisma.request.findFirst.mockResolvedValue(null);
-    prisma.request.count.mockResolvedValue(19);
+    await expect(service.cancel('stranger', REQ)).rejects.toMatchObject({ status: 404 });
 
-    await service.create(ME, TRIP, { message: '  Hello  ' });
-
-    expect(prisma.request.create.mock.calls[0][0].data).toEqual({ tripId: TRIP, fromUserId: ME, toUserId: OTHER, message: 'Hello' });
-    expect(prisma.notification.create.mock.calls[0][0].data).toEqual({ userId: OTHER, type: 'REQUEST_RECEIVED', requestId: REQ });
-    expect(chat.emit).toHaveBeenCalledWith([OTHER], 'notification', { type: 'REQUEST_RECEIVED', requestId: REQ });
-  });
-});
-
-describe('RequestsService transitions', () => {
-  it('accept: the owner moves PENDING to ACCEPTED with a conditional write, notifies the sender, and emits request-updated to both', async () => {
-    const { service, prisma, chat } = setup();
-    prisma.request.findFirst.mockResolvedValue(requestRow({ status: 'PENDING' }));
-    prisma.user.findUnique.mockResolvedValue(senderRow({ id: OTHER }));
-
-    await service.accept(OTHER, REQ);
-
-    expect(prisma.request.updateMany.mock.calls[0][0]).toEqual({ where: { id: REQ, status: 'PENDING' }, data: { status: 'ACCEPTED' } });
-    expect(prisma.notification.create.mock.calls[0][0].data).toEqual({ userId: ME, type: 'REQUEST_ACCEPTED', requestId: REQ });
-    expect(chat.emit).toHaveBeenCalledWith([ME], 'notification', { type: 'REQUEST_ACCEPTED', requestId: REQ });
-    expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'request-updated', { requestId: REQ, status: 'ACCEPTED' });
-  });
-
-  it.each([
-    ['the sender was deleted', { fromUser: userRow(ME, { deletedAt: new Date() }) }, 0],
-    ['the sender was banned', { fromUser: userRow(ME, { bannedAt: new Date() }) }, 0],
-    ['either side blocked the other', {}, 1],
-  ])('accept: answers 409 "This request is no longer available" when %s', async (_label, overrides, blocks) => {
-    const { service, prisma, chat } = setup();
-    prisma.request.findFirst.mockResolvedValue(requestRow({ status: 'PENDING', ...overrides }));
-    prisma.user.findUnique.mockResolvedValue(senderRow({ id: OTHER }));
-    prisma.block.count.mockResolvedValue(blocks);
-
-    await expect(service.accept(OTHER, REQ)).rejects.toMatchObject({ status: 409, message: 'This request is no longer available' });
-
-    expect(prisma.request.updateMany).not.toHaveBeenCalled();
-    expect(chat.emit).not.toHaveBeenCalled();
-  });
-
-  it('accept: 404 for a stranger, 403 for the sender, 403 "Verify your ID before accepting" for an unverified owner', async () => {
-    const { service, prisma } = setup();
-    prisma.request.findFirst.mockResolvedValue(null);
-    await expect(service.accept('stranger', REQ)).rejects.toMatchObject({ status: 404 });
-
-    prisma.request.findFirst.mockResolvedValue(requestRow({ status: 'PENDING' }));
-    await expect(service.accept(ME, REQ)).rejects.toMatchObject({ status: 403 });
-
-    prisma.user.findUnique.mockResolvedValue(senderRow({ id: OTHER, verificationStatus: 'NONE' }));
-    await expect(service.accept(OTHER, REQ)).rejects.toMatchObject({ status: 403, message: 'Verify your ID before accepting' });
-    expect(prisma.request.updateMany).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['accept', OTHER],
-    ['decline', OTHER],
-    ['cancel', ME],
-  ] as const)('%s: answers 409 and notifies nobody when the status already changed (0 rows updated)', async (action, actor) => {
-    const { service, prisma, chat } = setup();
-    prisma.request.findFirst.mockResolvedValue(requestRow({ status: 'PENDING' }));
-    prisma.user.findUnique.mockResolvedValue(senderRow({ id: OTHER }));
+    prisma.request.findFirst.mockResolvedValue(requestRow());
     prisma.request.updateMany.mockResolvedValue({ count: 0 });
-
-    await expect(service[action](actor, REQ)).rejects.toMatchObject({ status: 409 });
-
-    expect(prisma.notification.create).not.toHaveBeenCalled();
+    await expect(service.cancel(ME, REQ)).rejects.toMatchObject({ status: 409 });
     expect(chat.emit).not.toHaveBeenCalled();
-  });
-
-  it('decline: owner only (403 for the sender), PENDING to DECLINED', async () => {
-    const { service, prisma, chat } = setup();
-    prisma.request.findFirst.mockResolvedValue(requestRow({ status: 'PENDING' }));
-    await expect(service.decline(ME, REQ)).rejects.toMatchObject({ status: 403 });
-
-    await service.decline(OTHER, REQ);
-
-    expect(prisma.request.updateMany.mock.calls[0][0]).toEqual({ where: { id: REQ, status: 'PENDING' }, data: { status: 'DECLINED' } });
-    expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'request-updated', { requestId: REQ, status: 'DECLINED' });
-  });
-
-  it('cancel: sender only (403 for the owner), from PENDING or ACCEPTED', async () => {
-    const { service, prisma } = setup();
-    await expect(service.cancel(OTHER, REQ)).rejects.toMatchObject({ status: 403 });
-
-    await service.cancel(ME, REQ);
-
-    expect(prisma.request.updateMany.mock.calls[0][0]).toEqual({
-      where: { id: REQ, status: { in: ['PENDING', 'ACCEPTED'] } },
-      data: { status: 'CANCELLED' },
-    });
   });
 });
 
@@ -353,23 +174,16 @@ describe('RequestsService.get: phone visibility', () => {
 });
 
 describe('RequestsService.list', () => {
-  it('lists newest first, 100 at most, leaving out pairs that blocked each other', async () => {
+  it('lists matches from either side, newest first, 100 at most, leaving out pairs that blocked each other', async () => {
     const { service, prisma } = setup();
 
-    await service.list(ME, 'outgoing');
-    await service.list(ME, 'incoming');
+    await service.list(ME);
 
-    const [outgoing, incoming] = prisma.request.findMany.mock.calls.map((c) => c[0]);
-    expect(outgoing.where).toEqual({
-      fromUserId: ME,
-      toUser: { blocksMade: { none: { blockedId: ME } }, blocksReceived: { none: { blockerId: ME } } },
-    });
-    expect(incoming.where).toEqual({
-      toUserId: ME,
-      fromUser: { blocksMade: { none: { blockedId: ME } }, blocksReceived: { none: { blockerId: ME } } },
-    });
-    expect(outgoing.orderBy).toEqual({ createdAt: 'desc' });
-    expect(outgoing.take).toBe(100);
+    const args = prisma.request.findMany.mock.calls[0][0];
+    const notBlocked = { blocksMade: { none: { blockedId: ME } }, blocksReceived: { none: { blockerId: ME } } };
+    expect(args.where).toEqual({ OR: [{ toUserId: ME, fromUser: notBlocked }, { fromUserId: ME, toUser: notBlocked }] });
+    expect(args.orderBy).toEqual({ createdAt: 'desc' });
+    expect(args.take).toBe(100);
   });
 });
 
@@ -452,7 +266,7 @@ describe('RequestsService.listMessages', () => {
       take: 50,
     });
     expect(prisma.notification.updateMany.mock.calls[0][0]).toEqual({
-      where: { userId: ME, requestId: REQ, type: 'MESSAGE', read: false },
+      where: { userId: ME, requestId: REQ, type: { in: ['MESSAGE', 'MATCH'] }, read: false },
       data: { read: true },
     });
   });

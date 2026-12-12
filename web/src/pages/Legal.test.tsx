@@ -23,8 +23,9 @@ describe('Legal pages', () => {
     const main = await screen.findByRole('main')
     for (const text of [
       'removes your profile, photo, ID image and ID details, phone number and notifications',
-      'chat messages, request notes and trip notes are blanked, and your open chats are closed for the other person',
-      'trips are closed and your requests are cancelled',
+      'likes and skips are removed',
+      'chat messages and trip notes are blanked, and your open chats are closed for the other person',
+      'trips are closed and your matches end',
       'reports made about or by you and the admin activity log',
       'a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered',
       'Backups are kept for up to 7 days',

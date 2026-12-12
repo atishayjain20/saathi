@@ -49,7 +49,7 @@ function setup(user = completeUser() as object | null) {
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = { createViewUrl: jest.fn().mockResolvedValue('https://photo') };
-  return { prisma, storage, service: new TripsService(prisma as never, storage as never) };
+  return { prisma, storage, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never) };
 }
 
 beforeEach(() => {
@@ -164,100 +164,123 @@ describe('TripsService.close', () => {
   });
 });
 
-describe('TripsService.search', () => {
-  const query = (overrides = {}) => ({
-    sourceCityId: 1,
-    destCityId: 2,
-    dateFrom: '2026-12-20',
-    dateTo: '2026-12-22',
-    lookingFor: 'WOMEN' as const,
-    page: 1,
-    ...overrides,
-  });
-  const tripRow = (id: string) => ({
-    id,
-    dateFrom: new Date('2026-12-21T00:00:00Z'),
-    dateTo: new Date('2026-12-23T00:00:00Z'),
-    mode: 'BUS',
-    lookingFor: 'ANY',
-    note: null,
-    sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
-    destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
-    owner: {
-      id: 'owner-1',
-      phone: '+919999999999',
-      name: 'Meera',
-      dob: new Date('1990-06-15T00:00:00Z'),
-      gender: 'FEMALE',
-      homeCity: { id: 3, name: 'Delhi', state: 'Delhi' },
-      languages: ['Hindi'],
-      photoKey: 'photos/o',
-      photoEtag: '"e"',
-      verificationStatus: 'APPROVED',
+const farTrip = (overrides = {}) => ({
+  id: 'trip-m',
+  ownerId: USER_ID,
+  status: 'OPEN',
+  sourceCityId: 1,
+  destCityId: 2,
+  dateFrom: new Date('2026-12-20T00:00:00Z'),
+  dateTo: new Date('2026-12-25T00:00:00Z'),
+  lookingFor: 'ANY',
+  ...overrides,
+});
+
+const targetRow = (overrides = {}) => ({
+  id: 'trip-t',
+  ownerId: 'owner-1',
+  dateFrom: new Date('2026-12-21T00:00:00Z'),
+  dateTo: new Date('2026-12-23T00:00:00Z'),
+  mode: 'BUS',
+  lookingFor: 'ANY',
+  note: null,
+  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+  owner: {
+    id: 'owner-1',
+    phone: '+919999999999',
+    name: 'Meera',
+    bio: 'Hello',
+    dob: new Date('1990-06-15T00:00:00Z'),
+    gender: 'FEMALE',
+    verificationStatus: 'APPROVED',
+    homeCity: { id: 3, name: 'Delhi', state: 'Delhi' },
+    languages: ['Hindi'],
+    photoKey: 'photos/o',
+    photoEtag: '"e"',
+  },
+  ...overrides,
+});
+
+// A prisma mock with the swipe tables; trip.findFirst answers "my trip" first, then the target (inside the transaction).
+function swipeSetup(opts: { me?: object; myTrip?: object | null; target?: object | null; reverse?: object | null; created?: number; likesToday?: number } = {}) {
+  const base = setup(opts.me ?? completeUser({ verificationStatus: 'APPROVED' }));
+  const findFirst = jest
+    .fn()
+    .mockResolvedValueOnce(opts.myTrip === undefined ? farTrip() : opts.myTrip)
+    .mockResolvedValue(opts.target === undefined ? targetRow() : opts.target);
+  const prisma = Object.assign(base.prisma, {
+    trip: Object.assign(base.prisma.trip, { findFirst }),
+    swipe: {
+      count: jest.fn().mockResolvedValue(opts.likesToday ?? 0),
+      createMany: jest.fn().mockResolvedValue({ count: opts.created ?? 1 }),
+      findUnique: jest.fn().mockResolvedValue(opts.reverse === undefined ? null : opts.reverse),
+      findFirst: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    request: { create: jest.fn().mockResolvedValue({ id: 'req-1' }) },
+    notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
+  });
+  const realtime = { emit: jest.fn() };
+  const service = new TripsService(prisma as never, base.storage as never, realtime as never);
+  return { service, prisma, realtime, storage: base.storage };
+}
+const swipeDto = (overrides = {}) => ({ targetTripId: 'trip-t', action: 'LIKE' as const, ...overrides });
+
+describe('TripsService.deck', () => {
+  it('answers 403 without a complete profile and 404 for a trip that is not mine', async () => {
+    const incomplete = swipeSetup({ me: completeUser({ languages: [] }) });
+    await expect(incomplete.service.deck(USER_ID, 'trip-m', {})).rejects.toBeInstanceOf(ForbiddenException);
+    const notMine = swipeSetup({ myTrip: null });
+    await expect(notMine.service.deck(USER_ID, 'trip-m', {})).rejects.toMatchObject({ status: 404 });
+    expect(notMine.prisma.trip.findFirst.mock.calls[0][0].where).toEqual({ id: 'trip-m', ownerId: USER_ID });
   });
 
-  it('answers 403 when the searcher\'s profile is not complete', async () => {
-    const { service, prisma } = setup(completeUser({ languages: [] }));
-    await expect(service.search(USER_ID, query())).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.trip.findMany).not.toHaveBeenCalled();
+  it('answers 400 when my trip is closed or has ended', async () => {
+    for (const myTrip of [farTrip({ status: 'CLOSED' }), farTrip({ dateTo: new Date('2026-12-11T00:00:00Z') })]) {
+      const { service } = swipeSetup({ myTrip });
+      await expect(service.deck(USER_ID, 'trip-m', {})).rejects.toMatchObject({ status: 400, response: { message: 'This trip is no longer open' } });
+    }
   });
 
-  it('builds the matching rule into the query', async () => {
-    const { service, prisma } = setup(completeUser({ gender: 'FEMALE' }));
+  it('lists the deck rule, hides trips I already swiped from this trip, pages by cursor and returns 20 with hasMore', async () => {
+    const { service, prisma } = swipeSetup();
+    prisma.trip.findMany.mockResolvedValue(Array.from({ length: 21 }, (_, i) => targetRow({ id: `t${i}` })));
 
-    await service.search(USER_ID, query({ page: 3 }));
+    const result = await service.deck(USER_ID, 'trip-m', {});
 
+    expect(result.items).toHaveLength(20);
+    expect(result.hasMore).toBe(true);
     const args = prisma.trip.findMany.mock.calls[0][0];
-    expect(args.where).toMatchObject({
-      sourceCityId: 1,
-      destCityId: 2,
-      status: 'OPEN',
-      ownerId: { not: USER_ID },
-      dateFrom: { lte: new Date('2026-12-22T00:00:00Z') },
-      lookingFor: { in: expect.arrayContaining(['ANY', 'WOMEN']) },
-      // Banned, deleted and blocked (either direction) owners never show; the gender rule is unchanged.
-      owner: {
-        bannedAt: null,
-        deletedAt: null,
-        blocksMade: { none: { blockedId: USER_ID } },
-        blocksReceived: { none: { blockerId: USER_ID } },
-        gender: { in: ['FEMALE'] },
-      },
-    });
-    expect(args.where.lookingFor.in).toHaveLength(2);
-    // dateTo must reach both the searched start and today (IST), whichever is later.
-    expect(args.where.dateTo).toEqual({ gte: new Date('2026-12-20T00:00:00Z') });
-    expect(args.orderBy[0]).toEqual({ dateFrom: 'asc' });
-    expect(args.skip).toBe(40);
+    expect(args.where).toMatchObject({ status: 'OPEN', ownerId: { not: USER_ID }, swipesReceived: { none: { tripId: 'trip-m' } } });
+    expect(args.orderBy).toEqual([{ dateFrom: 'asc' }, { id: 'asc' }]);
     expect(args.take).toBe(21);
   });
 
-  it('never searches the past: dateTo must be at least today (IST) even if the search starts earlier', async () => {
-    const { service, prisma } = setup();
-    await service.search(USER_ID, query({ dateFrom: '2026-12-01', dateTo: '2026-12-22' }));
-    expect(prisma.trip.findMany.mock.calls[0][0].where.dateTo).toEqual({ gte: new Date('2026-12-12T00:00:00Z') });
+  it('continues after the cursor trip by (dateFrom, id) and answers 400 for an unknown cursor', async () => {
+    const { service, prisma } = swipeSetup();
+    prisma.trip.findFirst = jest
+      .fn()
+      .mockResolvedValueOnce(farTrip())
+      .mockResolvedValueOnce({ id: 'cur', dateFrom: new Date('2026-12-21T00:00:00Z') });
+    await service.deck(USER_ID, 'trip-m', { after: 'cur' });
+    expect(prisma.trip.findMany.mock.calls[0][0].where.AND).toEqual([
+      { OR: [{ dateFrom: { gt: new Date('2026-12-21T00:00:00Z') } }, { dateFrom: new Date('2026-12-21T00:00:00Z'), id: { gt: 'cur' } }] },
+    ]);
+
+    prisma.trip.findFirst = jest.fn().mockResolvedValueOnce(farTrip()).mockResolvedValueOnce(null);
+    await expect(service.deck(USER_ID, 'trip-m', { after: 'nope' })).rejects.toMatchObject({ status: 400, response: { message: 'Unknown trip' } });
   });
 
-  it('returns 20 items and hasMore when a 21st row exists', async () => {
-    const { service, prisma } = setup();
-    prisma.trip.findMany.mockResolvedValue(Array.from({ length: 21 }, (_, i) => tripRow(`t${i}`)));
+  it('shapes each card with the owner summary and bio, and never a phone number or swipe information', async () => {
+    const { service, prisma, storage } = swipeSetup();
+    prisma.trip.findMany.mockResolvedValue([targetRow()]);
 
-    const result = await service.search(USER_ID, query());
-
-    expect(result.items).toHaveLength(20);
-    expect(result).toMatchObject({ page: 1, hasMore: true });
-  });
-
-  it('shapes each item with the owner summary, a verified flag, and never a phone number', async () => {
-    const { service, prisma, storage } = setup();
-    prisma.trip.findMany.mockResolvedValue([tripRow('t1')]);
-
-    const result = await service.search(USER_ID, query());
+    const result = await service.deck(USER_ID, 'trip-m', {});
 
     expect(result.hasMore).toBe(false);
     expect(result.items[0]).toEqual({
-      id: 't1',
+      id: 'trip-t',
       sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
       destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
       dateFrom: '2026-12-21',
@@ -272,19 +295,122 @@ describe('TripsService.search', () => {
         gender: 'FEMALE',
         homeCity: { id: 3, name: 'Delhi', state: 'Delhi' },
         languages: ['Hindi'],
+        bio: 'Hello',
         photoUrl: 'https://photo',
         verified: true,
       },
     });
-    expect(JSON.stringify(result)).not.toMatch(/phone|\+91/);
+    expect(JSON.stringify(result)).not.toMatch(/phone|\+91|swipe|like/i);
     expect(storage.createViewUrl).toHaveBeenCalledWith('photos/o', '"e"');
   });
+});
 
-  it('marks owners who are not approved as unverified', async () => {
-    const { service, prisma } = setup();
-    const row = tripRow('t1');
-    row.owner.verificationStatus = 'PENDING';
-    prisma.trip.findMany.mockResolvedValue([row]);
-    expect((await service.search(USER_ID, query())).items[0].owner.verified).toBe(false);
+describe('TripsService.swipe', () => {
+  it('a PASS from an unverified user is stored without any lock, and never reveals a match', async () => {
+    const { service, prisma } = swipeSetup({ me: completeUser({ verificationStatus: 'NONE' }) });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto({ action: 'PASS' }))).resolves.toEqual({ matched: false });
+    expect(prisma.swipe.createMany).toHaveBeenCalledWith({ data: [{ tripId: 'trip-m', targetTripId: 'trip-t', action: 'PASS' }], skipDuplicates: true });
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.swipe.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('a LIKE from an unverified user is 403 and stores nothing', async () => {
+    const { service, prisma } = swipeSetup({ me: completeUser({ verificationStatus: 'PENDING' }) });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({ status: 403, response: { message: 'Verify your ID before liking' } });
+    expect(prisma.swipe.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 without a profile, 404 for a trip that is not mine, 400 when my trip is closed', async () => {
+    await expect(swipeSetup({ me: completeUser({ languages: [] }) }).service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(swipeSetup({ myTrip: null }).service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({ status: 404 });
+    await expect(swipeSetup({ myTrip: farTrip({ status: 'CLOSED' }) }).service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('takes the user lock, then the pair lock (smaller trip id first), then re-checks the deck rule inside the transaction', async () => {
+    const { service, prisma } = swipeSetup();
+    await service.swipe(USER_ID, 'trip-m', swipeDto());
+
+    const keys = prisma.$executeRaw.mock.calls.map((call: unknown[]) => call[1]);
+    expect(keys).toEqual([`likes:${USER_ID}`, 'pair:trip-m:trip-t']);
+    const recheck = prisma.trip.findFirst.mock.calls[1][0];
+    expect(recheck.where).toMatchObject({ id: 'trip-t', status: 'OPEN', ownerId: { not: USER_ID }, owner: { bannedAt: null, deletedAt: null } });
+    // The re-check is the same deck rule, without the "not swiped yet" filter: the duplicate gets its own 409.
+    expect(recheck.where.swipesReceived).toBeUndefined();
+  });
+
+  it('answers 404 when the target is outside the deck at match time, and 409 for a second swipe', async () => {
+    await expect(swipeSetup({ target: null }).service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({ status: 404, response: { message: 'Trip not found' } });
+    await expect(swipeSetup({ created: 0 }).service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({
+      status: 409,
+      response: { message: 'You already swiped this trip' },
+    });
+  });
+
+  it('answers 429 for the 21st like of the Indian day, counted from IST midnight over all my trips', async () => {
+    const { service, prisma } = swipeSetup({ likesToday: 20 });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({
+      status: 429,
+      response: 'You have liked too many trips today',
+    });
+    expect(prisma.swipe.count).toHaveBeenCalledWith({
+      where: { action: 'LIKE', trip: { ownerId: USER_ID }, createdAt: { gte: new Date('2026-12-11T18:30:00.000Z') } },
+    });
+    expect(prisma.swipe.createMany).not.toHaveBeenCalled();
+    // 19 likes so far: the 20th passes.
+    await expect(swipeSetup({ likesToday: 19 }).service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });
+  });
+
+  it('a one-sided LIKE looks exactly like a PASS: matched false, no request, no notification', async () => {
+    const { service, prisma, realtime } = swipeSetup({ reverse: null });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });
+    expect(prisma.request.create).not.toHaveBeenCalled();
+    expect(realtime.emit).not.toHaveBeenCalled();
+  });
+
+  it('a mutual LIKE creates the match on the liked trip, notifies both people, and emits after the commit', async () => {
+    const { service, prisma, realtime } = swipeSetup({ reverse: { action: 'LIKE' } });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: true, requestId: 'req-1' });
+    expect(prisma.swipe.findUnique).toHaveBeenCalledWith({ where: { tripId_targetTripId: { tripId: 'trip-t', targetTripId: 'trip-m' } } });
+    expect(prisma.request.create).toHaveBeenCalledWith({ data: { tripId: 'trip-t', fromUserId: USER_ID, toUserId: 'owner-1', status: 'ACCEPTED' } });
+    expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        { userId: USER_ID, type: 'MATCH', requestId: 'req-1' },
+        { userId: 'owner-1', type: 'MATCH', requestId: 'req-1' },
+      ],
+    });
+    expect(realtime.emit).toHaveBeenCalledWith([USER_ID, 'owner-1'], 'notification', { type: 'MATCH', requestId: 'req-1' });
+  });
+
+  it('no match when the reverse swipe is a PASS or the other owner is not verified (my like stays)', async () => {
+    const pass = swipeSetup({ reverse: { action: 'PASS' } });
+    await expect(pass.service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });
+    const unverified = swipeSetup({ reverse: { action: 'LIKE' }, target: targetRow({ owner: { ...targetRow().owner, verificationStatus: 'PENDING' } }) });
+    await expect(unverified.service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });
+    expect(unverified.prisma.request.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('TripsService.undoPass', () => {
+  it('answers 404 for a trip that is not mine and 409 when there is no PASS to undo', async () => {
+    const notMine = swipeSetup({ myTrip: null });
+    await expect(notMine.service.undoPass(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 404 });
+    const none = swipeSetup();
+    none.prisma.swipe.findFirst.mockResolvedValue(null);
+    await expect(none.service.undoPass(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 409, response: { message: 'Nothing to undo' } });
+  });
+
+  it('removes only that PASS, returns the card when it is still in the deck, and answers 409 when a parallel undo took it first', async () => {
+    const { service, prisma } = swipeSetup();
+    prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'trip-t' });
+
+    const result = await service.undoPass(USER_ID, 'trip-m');
+
+    expect(prisma.swipe.findFirst.mock.calls[0][0]).toMatchObject({ where: { tripId: 'trip-m', action: 'PASS' }, orderBy: { createdAt: 'desc' } });
+    expect(prisma.swipe.deleteMany).toHaveBeenCalledWith({ where: { tripId: 'trip-m', targetTripId: 'trip-t', action: 'PASS' } });
+    expect(result.item).toMatchObject({ id: 'trip-t' });
+
+    prisma.trip.findFirst.mockResolvedValueOnce(farTrip());
+    prisma.swipe.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(service.undoPass(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 409 });
   });
 });

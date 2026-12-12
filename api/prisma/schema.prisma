@@ -66,17 +66,20 @@ enum ReportStatus {
   ACTIONED
 }
 
+// A Request is a match: two travellers who liked each other's trips.
 enum RequestStatus {
-  PENDING
   ACCEPTED
-  DECLINED
   CANCELLED
 }
 
 enum NotificationType {
-  REQUEST_RECEIVED
-  REQUEST_ACCEPTED
+  MATCH
   MESSAGE
+}
+
+enum SwipeAction {
+  LIKE
+  PASS
 }
 
 enum AuditAction {
@@ -179,21 +182,23 @@ model BannedPhone {
 }
 
 model Trip {
-  id           String     @id @default(uuid())
-  ownerId      String
-  owner        User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  sourceCityId Int
-  sourceCity   City       @relation("TripSource", fields: [sourceCityId], references: [id])
-  destCityId   Int
-  destCity     City       @relation("TripDest", fields: [destCityId], references: [id])
-  dateFrom     DateTime   @db.Date
-  dateTo       DateTime   @db.Date
-  mode         TripMode
-  lookingFor   LookingFor
-  note         String?
-  status       TripStatus @default(OPEN)
-  createdAt    DateTime   @default(now())
-  requests     Request[]
+  id             String     @id @default(uuid())
+  ownerId        String
+  owner          User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sourceCityId   Int
+  sourceCity     City       @relation("TripSource", fields: [sourceCityId], references: [id])
+  destCityId     Int
+  destCity       City       @relation("TripDest", fields: [destCityId], references: [id])
+  dateFrom       DateTime   @db.Date
+  dateTo         DateTime   @db.Date
+  mode           TripMode
+  lookingFor     LookingFor
+  note           String?
+  status         TripStatus @default(OPEN)
+  createdAt      DateTime   @default(now())
+  requests       Request[]
+  swipesMade     Swipe[]    @relation("SwipesMade")
+  swipesReceived Swipe[]    @relation("SwipesReceived")
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -225,8 +230,7 @@ model Request {
   // The trip owner.
   toUserId          String
   toUser            User           @relation("RequestTo", fields: [toUserId], references: [id], onDelete: Cascade)
-  status            RequestStatus  @default(PENDING)
-  message           String?
+  status            RequestStatus  @default(ACCEPTED)
   phoneSharedByFrom Boolean        @default(false)
   phoneSharedByTo   Boolean        @default(false)
   createdAt         DateTime       @default(now())
@@ -237,6 +241,21 @@ model Request {
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
   @@index([tripId])
+}
+
+// Private to the swiper: no API returns it (except the swiper's own undo) and the admin panel never reads it.
+model Swipe {
+  // The swiper's own trip (the deck); the swiper is trip.ownerId.
+  tripId       String
+  trip         Trip        @relation("SwipesMade", fields: [tripId], references: [id], onDelete: Cascade)
+  // The other traveller's trip.
+  targetTripId String
+  targetTrip   Trip        @relation("SwipesReceived", fields: [targetTripId], references: [id], onDelete: Cascade)
+  action       SwipeAction
+  createdAt    DateTime    @default(now())
+
+  @@id([tripId, targetTripId])
+  @@index([targetTripId])
 }
 
 model Message {

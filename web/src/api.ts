@@ -39,7 +39,8 @@ export interface Trip {
   note: string | null
   status: 'OPEN' | 'CLOSED'
 }
-export type RequestStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED'
+/** A request is a match: it exists only after two people liked each other's trips. */
+export type RequestStatus = 'ACCEPTED' | 'CANCELLED'
 export interface OtherUser {
   id: string
   name: string | null
@@ -49,10 +50,26 @@ export interface OtherUser {
   photoUrl: string | null
   verified: boolean
 }
+/** One card of a trip's deck: another traveller's trip with its owner. */
+export interface DeckItem {
+  id: string
+  sourceCity: City
+  destCity: City
+  dateFrom: string
+  dateTo: string
+  mode: TripMode
+  lookingFor: LookingFor
+  note: string | null
+  owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; bio: string | null; photoUrl: string | null; verified: boolean }
+}
+export interface DeckPage {
+  items: DeckItem[]
+  hasMore: boolean
+}
+export type SwipeResult = { matched: false } | { matched: true; requestId: string }
 export interface RequestItem {
   id: string
   status: RequestStatus
-  message: string | null
   createdAt: string
   trip: { id: string; sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
   otherUser: OtherUser

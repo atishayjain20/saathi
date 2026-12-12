@@ -13,3 +13,6 @@ export function addDays(date: string, days: number) {
 }
 
 export const daysBetween = (from: string, to: string) => Math.round((toDate(to).getTime() - toDate(from).getTime()) / DAY_MS);
+
+// Midnight in India, as an instant.
+export const startOfTodayIST = (now = new Date()) => new Date(`${todayIST(now)}T00:00:00+05:30`);

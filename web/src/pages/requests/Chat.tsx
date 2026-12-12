@@ -280,7 +280,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
           <PhoneSharing request={request} onChange={onChange} />
         </>
       ) : (
-        <p className="card">{request.status === 'PENDING' ? 'Chat opens after the request is accepted.' : 'This chat is closed.'}</p>
+        <p className="card">This chat is closed.</p>
       )}
 
       {dialog === 'cancel' && (
@@ -294,7 +294,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
             navigate('/requests')
           }}
         >
-          <p>The chat with {name} will close. You can send a new request later.</p>
+          <p>The chat with {name} will close for both of you.</p>
         </ConfirmDialog>
       )}
       {dialog === 'block' && (
@@ -307,7 +307,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
             navigate('/requests')
           }}
         >
-          <p>You and {name} will not see each other's trips, requests or messages. You can unblock in Settings.</p>
+          <p>You and {name} will not see each other's trips or messages. You can unblock in Settings.</p>
         </ConfirmDialog>
       )}
       {dialog === 'report' && <ReportDialog userId={otherUser.id} name={name} onClose={() => setDialog(null)} />}

@@ -1,34 +1,42 @@
 import { expect, test } from '../fixtures'
-import { createUser, createVerifiedUser, dayFromNow, fillRoute, newName, openPage, postTrip, submitId } from '../helpers/app'
+import { createUser, createVerifiedUser, dayFromNow, newName, openPage, postTrip, submitId } from '../helpers/app'
 
-// BR-5: an unverified user can browse, but cannot send a request. Waiting for the admin does not count as verified.
-test('an unverified user cannot send a request, also not while the ID is pending', async ({ admin, browser }) => {
+// BR-5: an unverified user can browse and skip, but cannot like. Waiting for the admin does not count as verified.
+test('an unverified user cannot like, can skip and undo, also not while the ID is pending', async ({ admin, browser }) => {
   const route = { from: 'Mumbai', to: 'Lonavala', dateFrom: dayFromNow(60), dateTo: dayFromNow(62) }
   const owner = await createVerifiedUser(admin, { name: newName('Omar'), gender: 'MALE' })
-  await postTrip(owner, route)
   const newbie = await createUser({ name: newName('Uma'), gender: 'FEMALE' })
+  await postTrip(owner, route)
+  await postTrip(newbie, route)
 
   const page = await openPage(browser, newbie, '/home')
   await expect(page.getByRole('status')).toContainText('You are not verified yet')
-  await page.goto('/search')
-  await fillRoute(page, route)
-  await page.getByRole('button', { name: 'Search' }).click()
+  await page.getByRole('link', { name: 'Find travellers' }).click()
 
-  // Browsing works.
-  const tripCard = page.getByRole('region', { name: 'Search results' }).getByRole('article', { name: owner.name, exact: true })
-  await expect(tripCard).toBeVisible()
+  // Browsing works: the card is there.
+  const card = page.getByRole('article', { name: owner.name, exact: true })
+  await expect(card).toBeVisible()
 
-  await tripCard.getByRole('button', { name: 'Send request' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('Verify your ID before sending requests')
-  await expect(tripCard.getByText('Request sent')).toHaveCount(0)
+  // Like is refused with a way forward; the card stays.
+  await page.getByRole('button', { name: `Like ${owner.name}` }).click()
+  await expect(page.getByRole('alert')).toContainText('Verify your ID to like travellers')
+  await expect(page.getByRole('link', { name: 'Verify now' })).toHaveAttribute('href', '/verify')
+  await expect(card).toBeVisible()
+
+  // Skip works, and Undo brings the card back.
+  await page.getByRole('button', { name: `Skip ${owner.name}` }).click()
+  await expect(page.getByText('No more travellers for this trip right now')).toBeVisible()
+  await expect(card).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo skip' }).click()
+  await expect(card).toBeVisible()
 
   // ID submitted but not approved yet: still refused.
   await submitId(newbie)
-  await dialog.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('Verify your ID before sending requests')
+  await page.getByRole('button', { name: `Like ${owner.name}` }).click()
+  await expect(page.getByRole('alert')).toContainText('Verify your ID to like travellers')
+  await expect(card).toBeVisible()
 
-  await page.goto('/requests?box=outgoing')
-  await expect(page.getByText('You have not sent any requests yet.')).toBeVisible()
+  // Nothing came of it.
+  await page.getByRole('link', { name: 'Matches' }).click()
+  await expect(page.getByText('No matches yet.')).toBeVisible()
 })

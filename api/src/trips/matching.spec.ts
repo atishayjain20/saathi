@@ -1,4 +1,4 @@
-import { gendersAllowedBy, lookingForAllows, lookingForsAllowing } from './matching';
+import { deckWhere, gendersAllowedBy, lookingForAllows, lookingForsAllowing } from './matching';
 
 type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 type LookingFor = 'ANY' | 'WOMEN' | 'MEN';
@@ -68,5 +68,52 @@ describe('two-way gender filter as the search query applies it, every combinatio
     expect(queryShows({ ...other, tripLookingFor: 'WOMEN' })).toBe(false); // trip does not allow OTHER
     expect(queryShows({ ...other, ownerGender: 'OTHER', searcherPreference: 'WOMEN' })).toBe(false); // searcher does not allow OTHER
     expect(queryShows({ ...other, ownerGender: 'OTHER' })).toBe(true);
+  });
+});
+
+describe('deckWhere', () => {
+  const myTrip = {
+    id: 'm1',
+    sourceCityId: 1,
+    destCityId: 2,
+    dateFrom: new Date('2026-12-20T00:00:00Z'),
+    dateTo: new Date('2026-12-25T00:00:00Z'),
+    lookingFor: 'WOMEN' as const,
+  };
+  const me = { id: 'me', gender: 'FEMALE' as const };
+
+  it('builds rules 1-4: route, overlapping dates, open, not mine, visible owner, two-way gender', () => {
+    const where = deckWhere(myTrip, me, new Date('2026-12-12T10:00:00Z'));
+    expect(where).toEqual({
+      sourceCityId: 1,
+      destCityId: 2,
+      status: 'OPEN',
+      ownerId: { not: 'me' },
+      dateFrom: { lte: myTrip.dateTo },
+      dateTo: { gte: myTrip.dateFrom },
+      // The trip allows my gender ...
+      lookingFor: { in: lookingForsAllowing('FEMALE') },
+      // ... and my trip's preference (not a search query) allows the owner's gender.
+      owner: {
+        bannedAt: null,
+        deletedAt: null,
+        blocksMade: { none: { blockedId: 'me' } },
+        blocksReceived: { none: { blockerId: 'me' } },
+        gender: { in: ['FEMALE'] },
+      },
+    });
+  });
+
+  it('never reaches into the past: dateTo must be at least today (IST) when my trip started earlier', () => {
+    const started = { ...myTrip, dateFrom: new Date('2026-12-01T00:00:00Z') };
+    expect(deckWhere(started, me, new Date('2026-12-12T10:00:00Z')).dateTo).toEqual({ gte: new Date('2026-12-12T00:00:00Z') });
+  });
+
+  it('"Other" passes only ANY in both directions', () => {
+    const other = { id: 'me', gender: 'OTHER' as const };
+    const where = deckWhere({ ...myTrip, lookingFor: 'ANY' }, other);
+    expect(where.lookingFor).toEqual({ in: ['ANY'] });
+    expect((where.owner as { gender: unknown }).gender).toEqual({ in: ['MALE', 'FEMALE', 'OTHER'] });
+    expect((deckWhere({ ...myTrip, lookingFor: 'MEN' }, other).owner as { gender: unknown }).gender).toEqual({ in: ['MALE'] });
   });
 });

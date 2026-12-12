@@ -42,10 +42,11 @@ describe('Notifications bell in the header', () => {
     expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
   })
 
-  it('puts Requests and Settings in the main navigation', async () => {
+  it('puts Matches and Settings in the main navigation', async () => {
     renderApp('/home')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Requests' })).toHaveAttribute('href', '/requests')
+    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('href', '/requests')
+    expect(within(nav).queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
   })
 
@@ -60,19 +61,19 @@ describe('Notifications bell in the header', () => {
 describe('Notifications page', () => {
   beforeEach(() => signedInAs(completeUser))
 
-  it('lists each notification with a link to the right place and marks unread ones with text', async () => {
+  it('lists each notification (match or message) with a link to the right place and marks unread ones with text', async () => {
     serve([
-      note('1', 'REQUEST_RECEIVED', 'Priya'),
-      note('2', 'REQUEST_ACCEPTED', 'Kabir', { read: true }),
+      note('1', 'MATCH', 'Priya'),
+      note('2', 'MATCH', null, { read: true }),
       note('3', 'MESSAGE', null),
     ])
     renderApp('/notifications')
-    const received = await screen.findByRole('link', { name: /priya sent you a request/i })
-    expect(received).toHaveAttribute('href', '/requests?box=incoming')
-    expect(within(received).getByText('New')).toBeInTheDocument()
-    const accepted = screen.getByRole('link', { name: /kabir accepted your request/i })
-    expect(accepted).toHaveAttribute('href', '/chat/req-2')
-    expect(within(accepted).queryByText('New')).not.toBeInTheDocument()
+    const match = await screen.findByRole('link', { name: /it's a match with priya/i })
+    expect(match).toHaveAttribute('href', '/chat/req-1')
+    expect(within(match).getByText('New')).toBeInTheDocument()
+    const read = screen.getByRole('link', { name: /it's a match with unnamed user/i })
+    expect(read).toHaveAttribute('href', '/chat/req-2')
+    expect(within(read).queryByText('New')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /new message from unnamed user/i })).toHaveAttribute('href', '/chat/req-3')
   })
 

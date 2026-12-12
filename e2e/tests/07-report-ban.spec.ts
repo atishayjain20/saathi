@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { createUser, createVerifiedUser, dayFromNow, fillRoute, newName, openPage, postTrip } from '../helpers/app'
+import { createUser, createVerifiedUser, dayFromNow, newName, openPage, postTrip } from '../helpers/app'
 
 // BR-13, BR-15: a report reaches the admin, a ban signs the user out at once and the number cannot log in again.
 test('report, admin ban, banned user is signed out and the number cannot log in again', async ({ admin, browser }) => {
@@ -7,14 +7,13 @@ test('report, admin ban, banned user is signed out and the number cannot log in 
   const reported = await createUser({ name: newName('Rohan'), gender: 'MALE' })
   const reporter = await createVerifiedUser(admin, { name: newName('Rhea'), gender: 'FEMALE' })
   await postTrip(reported, route)
+  await postTrip(reporter, route)
 
   const reportedPage = await openPage(browser, reported, '/trips') // logged in and open while the ban happens
   const reporterPage = await openPage(browser, reporter, '/search')
 
   // The reporter finds the trip and reports its owner.
-  await fillRoute(reporterPage, route)
-  await reporterPage.getByRole('button', { name: 'Search' }).click()
-  const tripCard = reporterPage.getByRole('region', { name: 'Search results' }).getByRole('article', { name: reported.name, exact: true })
+  const tripCard = reporterPage.getByRole('article', { name: reported.name, exact: true })
   await tripCard.getByRole('button', { name: 'More' }).click()
   await reporterPage.getByRole('button', { name: 'Report' }).click()
   const dialog = reporterPage.getByRole('dialog', { name: `Report ${reported.name}` })
@@ -48,7 +47,6 @@ test('report, admin ban, banned user is signed out and the number cannot log in 
 
   // The banned user's trip is no longer found.
   await reporterPage.goto('/search')
-  await fillRoute(reporterPage, route)
-  await reporterPage.getByRole('button', { name: 'Search' }).click()
-  await expect(reporterPage.getByText('No travellers found for this route and these dates yet.')).toBeVisible()
+  await expect(reporterPage.getByText('No more travellers for this trip right now')).toBeVisible()
+  await expect(reporterPage.getByRole('article', { name: reported.name, exact: true })).toHaveCount(0)
 })

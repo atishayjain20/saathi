@@ -1,320 +1,570 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { render } from '@testing-library/react'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
-import { AuthProvider } from '../../auth'
-import { AppRoutes } from '../../App'
-import { API, completeUser, dateInDays, mockCities, renderApp, signedInAs } from '../../test/utils'
+import { API, completeUser, deckItem, myTrip, renderApp, signedInAs } from '../../test/utils'
 import { server } from '../../test/setup'
 
-const owner = (over = {}) => ({
-  id: 'o1',
-  name: 'Meera Nair',
-  age: 29,
-  gender: 'FEMALE',
-  homeCity: { id: 3, name: 'Pune', state: 'Maharashtra' },
-  languages: ['English', 'Hindi'],
-  photoUrl: `${API}/photos/o1.jpg`,
-  verified: true,
-  ...over,
-})
-const item = (id: string, over = {}, ownerOver = {}) => ({
-  id,
-  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
-  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
-  dateFrom: '2027-01-20',
-  dateTo: '2027-01-24',
-  mode: 'BUS',
-  lookingFor: 'ANY',
-  note: 'Window seat please',
-  owner: owner(ownerOver),
-  ...over,
-})
+type User = ReturnType<typeof userEvent.setup>
 
-const query = (dateFrom = '2027-01-20', dateTo = '2027-01-25') =>
-  `/search?sourceCityId=1&sourceCityName=Jaipur&sourceCityState=Rajasthan&destCityId=2&destCityName=Manali&destCityState=Himachal+Pradesh&dateFrom=${dateFrom}&dateTo=${dateTo}&lookingFor=ANY`
+/** Serve my trips and one deck per trip. Returns what the browser asked and swiped. */
+function serveDeck(items: unknown[] = [deckItem('d1'), deckItem('d2', {}, { name: 'Kabir Shah' })], extra: { hasMore?: boolean; trips?: unknown[] } = {}) {
+  const seen = { deckUrls: [] as URL[], swipes: [] as { url: string; body: Record<string, unknown> }[] }
+  server.use(
+    http.get(`${API}/trips/mine`, () => HttpResponse.json(extra.trips ?? [myTrip('t1')])),
+    http.get(`${API}/trips/:id/deck`, ({ request }) => {
+      seen.deckUrls.push(new URL(request.url))
+      return HttpResponse.json({ items, hasMore: extra.hasMore ?? false })
+    }),
+    http.post(`${API}/trips/:id/swipes`, async ({ request }) => {
+      seen.swipes.push({ url: new URL(request.url).pathname, body: (await request.json()) as Record<string, unknown> })
+      return HttpResponse.json({ matched: false }, { status: 201 })
+    }),
+  )
+  return seen
+}
+const swipeAnswer = (status: number, message: string) => HttpResponse.json({ statusCode: status, message }, { status })
+const topCard = (name = 'Meera Nair') => screen.findByRole('article', { name })
 
-describe('Find travellers', () => {
-  beforeEach(() => {
-    signedInAs(completeUser)
-    mockCities()
-  })
+describe('Find travellers (deck)', () => {
+  beforeEach(() => signedInAs(completeUser))
 
-  it('submits the search, keeps it in the URL query, and sends the contract parameters', async () => {
-    let url = new URL('http://x')
-    server.use(
-      http.get(`${API}/trips/search`, ({ request }) => {
-        url = new URL(request.url)
-        return HttpResponse.json({ items: [item('s1')], page: 1, hasMore: false })
-      }),
-    )
-    const user = userEvent.setup()
-    renderApp('/search')
-    await user.type(await screen.findByLabelText('Leaving from'), 'Ja')
-    await user.click(await screen.findByRole('option', { name: 'Jaipur, Rajasthan' }))
-    await user.type(screen.getByLabelText('Going to'), 'Ma')
-    await user.click(await screen.findByRole('option', { name: 'Manali, Himachal Pradesh' }))
-    await user.type(screen.getByLabelText('Start date'), dateInDays(10))
-    await user.type(screen.getByLabelText('End date'), dateInDays(12))
-    await user.selectOptions(screen.getByLabelText('Looking for'), 'Women only')
-    await user.click(screen.getByRole('button', { name: /^search$/i }))
-    expect(await screen.findByRole('article')).toBeInTheDocument()
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      sourceCityId: '1',
-      destCityId: '2',
-      dateFrom: dateInDays(10),
-      dateTo: dateInDays(12),
-      lookingFor: 'WOMEN',
-      page: '1',
+  describe('picking a trip', () => {
+    it('with no open trip says to post one, and asks for no deck', async () => {
+      const asked = vi.fn()
+      server.use(
+        http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t0', { status: 'CLOSED' }), myTrip('t9', { dateFrom: '2020-01-01', dateTo: '2020-01-05' })])),
+        http.get(`${API}/trips/:id/deck`, () => (asked(), HttpResponse.json({ items: [], hasMore: false }))),
+      )
+      renderApp('/search')
+      expect(await screen.findByText('Post your trip to start matching')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
+      expect(asked).not.toHaveBeenCalled()
+    })
+
+    it('opens the deck of the first open trip, and lists only open trips in the picker', async () => {
+      const seen = serveDeck([deckItem('d1')], { trips: [myTrip('t0', { status: 'CLOSED' }), myTrip('t1'), myTrip('t2', { destCity: { id: 4, name: 'Goa', state: 'Goa' } })] })
+      renderApp('/search')
+      await topCard()
+      expect(new URL(seen.deckUrls[0]).pathname).toBe('/trips/t1/deck')
+      expect(seen.deckUrls[0].searchParams.has('after')).toBe(false)
+      const picker = screen.getByLabelText('Your trip')
+      expect(within(picker).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['t1', 't2'])
+    })
+
+    it('follows ?trip= in the address and falls back to the first open trip when it is not one', async () => {
+      const seen = serveDeck([deckItem('d1')], { trips: [myTrip('t1'), myTrip('t2')] })
+      renderApp('/search?trip=t2')
+      await topCard()
+      expect(new URL(seen.deckUrls[0]).pathname).toBe('/trips/t2/deck')
+    })
+
+    it('falls back when ?trip= names a trip that is not open', async () => {
+      const seen = serveDeck([deckItem('d1')], { trips: [myTrip('t1'), myTrip('t3', { status: 'CLOSED' })] })
+      renderApp('/search?trip=t3')
+      await topCard()
+      expect(new URL(seen.deckUrls[0]).pathname).toBe('/trips/t1/deck')
+    })
+
+    it('loads the other trip\'s deck when the picker changes', async () => {
+      const seen = serveDeck([deckItem('d1')], { trips: [myTrip('t1'), myTrip('t2')] })
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.selectOptions(screen.getByLabelText('Your trip'), 't2')
+      await vi.waitFor(() => expect(seen.deckUrls.map((u) => u.pathname)).toEqual(['/trips/t1/deck', '/trips/t2/deck']))
+    })
+
+    it('shows an error with Try again when the trips cannot be loaded', async () => {
+      server.use(http.get(`${API}/trips/mine`, () => HttpResponse.error()))
+      renderApp('/search')
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach saathi/i)
+      expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+    })
+
+    it('shows the server message and Try again when the deck cannot be loaded', async () => {
+      server.use(
+        http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t1')])),
+        http.get(`${API}/trips/:id/deck`, () => swipeAnswer(400, 'This trip is no longer open')),
+      )
+      renderApp('/search')
+      expect(await screen.findByRole('alert')).toHaveTextContent('This trip is no longer open')
+      expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
     })
   })
 
-  it('checks the form before searching', async () => {
-    const searched = vi.fn()
-    server.use(http.get(`${API}/trips/search`, () => (searched(), HttpResponse.json({ items: [], page: 1, hasMore: false }))))
-    const user = userEvent.setup()
-    renderApp('/search')
-    await user.click(await screen.findByRole('button', { name: /^search$/i }))
-    expect(screen.getByText(/pick the city you are leaving from/i)).toBeInTheDocument()
-    expect(screen.getByLabelText('Leaving from')).toHaveFocus()
-    expect(searched).not.toHaveBeenCalled()
+  describe('the card', () => {
+    it('shows photo, name, age, gender, Verified, their route and dates, mode, languages and bio', async () => {
+      serveDeck([deckItem('d1', { note: 'Window seat please' })])
+      renderApp('/search')
+      const card = await topCard()
+      expect(within(card).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/d1.jpg`)
+      for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus', 'English, Hindi', 'Pune, Maharashtra', 'Love hill stations and chai.', 'Window seat please']) {
+        expect(card).toHaveTextContent(text)
+      }
+    })
+
+    it('leaves out Verified, bio and languages when missing, and shows "Unnamed user" for no name', async () => {
+      serveDeck([deckItem('d1', {}, { name: null, verified: false, bio: null, languages: [], homeCity: null })])
+      renderApp('/search')
+      const card = await topCard('Unnamed user')
+      expect(card).not.toHaveTextContent('Verified')
+      expect(card).not.toHaveTextContent(/speaks/i)
+    })
+
+    it('shows one card at a time, with Skip and Like buttons named after the person, always visible', async () => {
+      serveDeck()
+      renderApp('/search')
+      await topCard()
+      expect(screen.getAllByRole('article')).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Skip Meera Nair' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Like Meera Nair' })).toBeEnabled()
+    })
   })
 
-  it('runs the search again from the URL after a reload, and refills the form', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1')], page: 1, hasMore: false })))
-    renderApp(query())
-    expect(await screen.findByRole('article')).toBeInTheDocument()
-    expect(screen.getByLabelText('Leaving from')).toHaveValue('Jaipur, Rajasthan')
-    expect(screen.getByLabelText('End date')).toHaveValue('2027-01-25')
+  describe('skip', () => {
+    it('posts PASS for that trip pair, shows the next card, announces it, and moves focus to the next card', async () => {
+      const seen = serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      const next = await topCard('Kabir Shah')
+      expect(seen.swipes).toEqual([{ url: '/trips/t1/swipes', body: { targetTripId: 'd1', action: 'PASS' } }])
+      expect(next).toHaveFocus()
+      expect(screen.getByText('Skipped Meera Nair')).toBeInTheDocument()
+      expect(screen.getByText('Skipped Meera Nair').closest('[aria-live="polite"]')).not.toBeNull()
+      expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument()
+    })
+
+    it('puts the card back and says why when the skip cannot be saved', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => swipeAnswer(500, 'Could not save your swipe')))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not save your swipe')
+      expect(await topCard('Meera Nair')).toBeInTheDocument()
+    })
   })
 
-  it('shows what a traveller needs to decide: photo, name, age, gender, city, languages, dates, mode, note', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1')], page: 1, hasMore: false })))
-    renderApp(query())
-    const card = await screen.findByRole('article', { name: 'Meera Nair' })
-    expect(within(card).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/o1.jpg`)
-    for (const text of ['29', 'Female', 'Pune, Maharashtra', 'English, Hindi', '20 Jan 2027 to 24 Jan 2027', 'Bus', 'Window seat please', 'Verified']) {
-      expect(card).toHaveTextContent(text)
+  describe('like', () => {
+    it('posts LIKE and moves on without telling the person', async () => {
+      const seen = serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      await topCard('Kabir Shah')
+      expect(seen.swipes).toEqual([{ url: '/trips/t1/swipes', body: { targetTripId: 'd1', action: 'LIKE' } }])
+      expect(screen.getByText('Liked Meera Nair')).toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('a mutual like shows "It\'s a match!" with Start chatting and Keep swiping', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: true, requestId: 'r9' }, { status: 201 })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      const dialog = await screen.findByRole('dialog', { name: "It's a match!" })
+      expect(dialog).toHaveTextContent('Meera Nair')
+      expect(within(dialog).getByRole('link', { name: 'Start chatting' })).toHaveAttribute('href', '/chat/r9')
+      expect(screen.getByText("It's a match with Meera Nair")).toBeInTheDocument()
+      await user.click(within(dialog).getByRole('button', { name: 'Keep swiping' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    })
+
+    it('Start chatting leads to the chat', async () => {
+      serveDeck()
+      server.use(
+        http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: true, requestId: 'r9' }, { status: 201 })),
+        http.get(`${API}/requests/r9`, () => HttpResponse.json({ ...requestWithOther(), phoneSharedByMe: false, phoneSharedByOther: false, otherPhone: null })),
+        http.get(`${API}/requests/r9/messages`, () => HttpResponse.json([])),
+      )
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      await user.click(await screen.findByRole('link', { name: 'Start chatting' }))
+      expect(await screen.findByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+    })
+
+    it('for an unverified user keeps the card, says to verify, and links to /verify', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, async ({ request }) => (((await request.clone().json()) as { action: string }).action === 'LIKE' ? swipeAnswer(403, 'Verify your ID before liking') : HttpResponse.json({ matched: false }, { status: 201 }))))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Verify your ID to like travellers')
+      expect(within(alert).getByRole('link', { name: /verify/i })).toHaveAttribute('href', '/verify')
+      expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+      // Skipping still works.
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    })
+
+    it('shows the daily limit message and keeps the card on 429', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => swipeAnswer(429, 'You have liked too many trips today')))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('You have liked too many trips today')
+      expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+    })
+
+    it.each([
+      [404, 'Trip not found'],
+      [409, 'You already swiped this trip'],
+    ])('on %i drops the card (it is no longer in the deck) and says so', async (status, message) => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => swipeAnswer(status, message)))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      expect(await topCard('Kabir Shah')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(/no longer available/i)
+    })
+
+    it('disables both buttons while a like is being saved, so nothing is sent twice', async () => {
+      serveDeck()
+      const posted = vi.fn()
+      server.use(http.post(`${API}/trips/:id/swipes`, async () => (posted(), await delay(100), HttpResponse.json({ matched: false }, { status: 201 }))))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      expect(screen.getByRole('button', { name: 'Like Meera Nair' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Skip Meera Nair' })).toBeDisabled()
+      await topCard('Kabir Shah')
+      expect(posted).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('undo', () => {
+    async function skipFirst(user: User) {
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      await topCard('Kabir Shah')
     }
-    expect(within(card).getByRole('button', { name: /send request/i })).toBeEnabled()
+
+    it('shows Undo only after a skip; it restores the card the server returns, and the button goes away', async () => {
+      serveDeck()
+      const undone = vi.fn()
+      server.use(http.post(`${API}/trips/t1/swipes/undo`, () => (undone(), HttpResponse.json({ item: deckItem('d1') }))))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      expect(screen.queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
+      await skipFirst(user)
+      await user.click(screen.getByRole('button', { name: /undo skip/i }))
+      expect(await topCard('Meera Nair')).toBeInTheDocument()
+      expect(undone).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
+      expect(screen.getByText('Brought back Meera Nair')).toBeInTheDocument()
+    })
+
+    it('does not offer Undo after a like', async () => {
+      serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      await topCard('Kabir Shah')
+      expect(screen.queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
+    })
+
+    it('says so when the skipped traveller has left the deck (item null) and restores nothing', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/t1/swipes/undo`, () => HttpResponse.json({ item: null })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await skipFirst(user)
+      await user.click(screen.getByRole('button', { name: /undo skip/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/no longer available/i)
+      expect(screen.getByRole('article', { name: 'Kabir Shah' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
+    })
+
+    it('shows the server message on 409 "Nothing to undo"', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/t1/swipes/undo`, () => swipeAnswer(409, 'Nothing to undo')))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await skipFirst(user)
+      await user.click(screen.getByRole('button', { name: /undo skip/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Nothing to undo')
+    })
+
+    it('undoes several skips one after another, newest first', async () => {
+      serveDeck([deckItem('d1'), deckItem('d2', {}, { name: 'Kabir Shah' }), deckItem('d3', {}, { name: 'Anita Roy' })])
+      let n = 0
+      server.use(http.post(`${API}/trips/t1/swipes/undo`, () => HttpResponse.json({ item: n++ === 0 ? deckItem('d2', {}, { name: 'Kabir Shah' }) : deckItem('d1') })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      await user.click(await screen.findByRole('button', { name: 'Skip Kabir Shah' }))
+      await topCard('Anita Roy')
+      await user.click(screen.getByRole('button', { name: /undo skip/i }))
+      expect(await topCard('Kabir Shah')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /undo skip/i }))
+      expect(await topCard('Meera Nair')).toBeInTheDocument()
+    })
   })
 
-  it('shows the Verified badge only for verified travellers', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1', {}, { verified: false, name: 'New Nina' })], page: 1, hasMore: false })))
-    renderApp(query())
-    expect(await screen.findByRole('article', { name: 'New Nina' })).not.toHaveTextContent('Verified')
+  describe('end of the deck', () => {
+    it('says "No more travellers for this trip right now", with Undo when a skip can be undone', async () => {
+      serveDeck([deckItem('d1')])
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      expect(screen.queryByText(/no more travellers/i)).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(await screen.findByText('No more travellers for this trip right now')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /undo skip/i })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^(skip|like)/i })).not.toBeInTheDocument()
+    })
+
+    it('has no Undo when the last card was liked', async () => {
+      serveDeck([deckItem('d1')])
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      expect(await screen.findByText('No more travellers for this trip right now')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /undo/i })).not.toBeInTheDocument()
+    })
+
+    it('says it right away for an empty deck', async () => {
+      serveDeck([])
+      renderApp('/search')
+      expect(await screen.findByText('No more travellers for this trip right now')).toBeInTheDocument()
+    })
   })
 
-  it('loads more results with page=2 and appends them', async () => {
-    const pages: string[] = []
-    server.use(
-      http.get(`${API}/trips/search`, ({ request }) => {
-        const page = new URL(request.url).searchParams.get('page')!
-        pages.push(page)
-        return page === '1'
-          ? HttpResponse.json({ items: [item('s1', {}, { name: 'First Fiona' })], page: 1, hasMore: true })
-          : HttpResponse.json({ items: [item('s2', {}, { name: 'Second Sana' })], page: 2, hasMore: false })
-      }),
-    )
-    renderApp(query())
-    await screen.findByRole('article', { name: 'First Fiona' })
-    await userEvent.click(screen.getByRole('button', { name: /load more/i }))
-    expect(await screen.findByRole('article', { name: 'Second Sana' })).toBeInTheDocument()
-    expect(screen.getByRole('article', { name: 'First Fiona' })).toBeInTheDocument()
-    expect(pages).toEqual(['1', '2'])
-    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
+  describe('paging', () => {
+    it('asks for the next page after the last card held, without duplicates, as the stack runs low', async () => {
+      const urls: URL[] = []
+      server.use(
+        http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t1')])),
+        http.get(`${API}/trips/:id/deck`, ({ request }) => {
+          const url = new URL(request.url)
+          urls.push(url)
+          return url.searchParams.get('after') === 'd2'
+            ? HttpResponse.json({ items: [deckItem('d2', {}, { name: 'Kabir Shah' }), deckItem('d3', {}, { name: 'Anita Roy' })], hasMore: false })
+            : HttpResponse.json({ items: [deckItem('d1'), deckItem('d2', {}, { name: 'Kabir Shah' })], hasMore: true })
+        }),
+        http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: false }, { status: 201 })),
+      )
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await vi.waitFor(() => expect(urls.map((u) => u.searchParams.get('after'))).toEqual([null, 'd2']))
+      for (const name of ['Meera Nair', 'Kabir Shah']) await user.click(await screen.findByRole('button', { name: `Skip ${name}` }))
+      expect(await topCard('Anita Roy')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Skip Anita Roy' }))
+      expect(await screen.findByText('No more travellers for this trip right now')).toBeInTheDocument()
+      expect(urls).toHaveLength(2)
+    })
   })
 
-  it('does not show the old results while a new search is loading', async () => {
-    server.use(
-      http.get(`${API}/trips/search`, async ({ request }) => {
-        if (new URL(request.url).searchParams.get('dateTo') === '2027-01-25') {
-          return HttpResponse.json({ items: [item('s1', {}, { name: 'First Fiona' })], page: 1, hasMore: false })
-        }
-        await delay(100)
-        return HttpResponse.json({ items: [item('s2', {}, { name: 'Second Sana' })], page: 1, hasMore: false })
-      }),
-    )
-    const user = userEvent.setup()
-    renderApp(query())
-    await screen.findByRole('article', { name: 'First Fiona' })
-    await user.clear(screen.getByLabelText('End date'))
-    await user.type(screen.getByLabelText('End date'), '2027-01-30')
-    await user.click(screen.getByRole('button', { name: /^search$/i }))
-    expect(screen.queryByRole('article', { name: 'First Fiona' })).not.toBeInTheDocument()
-    expect(screen.getByText(/searching/i)).toBeInTheDocument()
-    expect(await screen.findByRole('article', { name: 'Second Sana' })).toBeInTheDocument()
+  describe('list view', () => {
+    it('toggles to a list of the same items without asking again, each row with Skip and Like', async () => {
+      const seen = serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      expect(screen.getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true')
+      await user.click(screen.getByRole('button', { name: 'List' }))
+      expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
+      const rows = within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toHaveTextContent('Meera Nair')
+      expect(rows[0]).toHaveTextContent('Jaipur → Manali')
+      expect(within(rows[1]).getByRole('button', { name: 'Skip Kabir Shah' })).toBeInTheDocument()
+      expect(within(rows[1]).getByRole('button', { name: 'Like Kabir Shah' })).toBeInTheDocument()
+      expect(seen.deckUrls).toHaveLength(1)
+      await user.click(screen.getByRole('button', { name: 'Cards' }))
+      expect(await topCard()).toBeInTheDocument()
+    })
+
+    it('acting on a row swipes that trip, removes the row and moves focus to the next row', async () => {
+      const seen = serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'List' }))
+      await user.click(screen.getByRole('button', { name: 'Like Kabir Shah' }))
+      await vi.waitFor(() => expect(within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')).toHaveLength(1))
+      expect(seen.swipes).toEqual([{ url: '/trips/t1/swipes', body: { targetTripId: 'd2', action: 'LIKE' } }])
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(await screen.findByText('No more travellers for this trip right now')).toBeInTheDocument()
+    })
+
+    it('shows the match screen from the list too', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: true, requestId: 'r7' }, { status: 201 })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'List' }))
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      expect(await screen.findByRole('link', { name: 'Start chatting' })).toHaveAttribute('href', '/chat/r7')
+    })
   })
 
-  it('drops a Load more response that arrives after the search changed', async () => {
-    server.use(
-      http.get(`${API}/trips/search`, async ({ request }) => {
-        const params = new URL(request.url).searchParams
-        if (params.get('dateTo') === '2027-01-30') return HttpResponse.json({ items: [item('n1', {}, { name: 'New Nisha' })], page: 1, hasMore: false })
-        if (params.get('page') === '2') {
-          await delay(150) // slower than the user starting a new search
-          return HttpResponse.json({ items: [item('s2', {}, { name: 'Late Leela' })], page: 2, hasMore: false })
-        }
-        return HttpResponse.json({ items: [item('s1', {}, { name: 'First Fiona' })], page: 1, hasMore: true })
-      }),
-    )
-    const user = userEvent.setup()
-    renderApp(query())
-    await screen.findByRole('article', { name: 'First Fiona' })
-    await user.click(screen.getByRole('button', { name: /load more/i }))
-    await user.clear(screen.getByLabelText('End date'))
-    await user.type(screen.getByLabelText('End date'), '2027-01-30')
-    await user.click(screen.getByRole('button', { name: /^search$/i }))
-    expect(await screen.findByRole('article', { name: 'New Nisha' })).toBeInTheDocument()
-    await new Promise((resolve) => setTimeout(resolve, 250))
-    expect(screen.getByRole('article', { name: 'New Nisha' })).toBeInTheDocument()
-    expect(screen.queryByRole('article', { name: 'Late Leela' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/searching/i)).not.toBeInTheDocument()
-  })
-
-  it('follows the browser Back button: the form and results return to the earlier search', async () => {
-    server.use(
-      http.get(`${API}/trips/search`, ({ request }) =>
-        HttpResponse.json({ items: [item('s1', {}, { name: new URL(request.url).searchParams.get('dateTo') === '2027-01-25' ? 'Early Esha' : 'Later Lata' })], page: 1, hasMore: false }),
-      ),
-    )
-    function Back() {
-      const navigate = useNavigate()
-      return <button type="button" onClick={() => navigate(-1)}>test-back</button>
+  describe('swiping with the finger or mouse', () => {
+    const drag = (card: HTMLElement, from: number, to: number, ms = 400) => {
+      let now = 1000
+      vi.spyOn(performance, 'now').mockImplementation(() => now)
+      fireEvent.pointerDown(card, { clientX: from, clientY: 300, pointerId: 1, button: 0 })
+      now += ms / 2
+      fireEvent.pointerMove(card, { clientX: (from + to) / 2, clientY: 300, pointerId: 1 })
+      now += ms / 2
+      fireEvent.pointerMove(card, { clientX: to, clientY: 300, pointerId: 1 })
+      fireEvent.pointerUp(card, { clientX: to, clientY: 300, pointerId: 1 })
     }
-    const user = userEvent.setup()
-    render(
-      <MemoryRouter initialEntries={[query()]}>
-        <AuthProvider>
-          <AppRoutes />
-          <Back />
-        </AuthProvider>
-      </MemoryRouter>,
-    )
-    await screen.findByRole('article', { name: 'Early Esha' })
-    await user.clear(screen.getByLabelText('End date'))
-    await user.type(screen.getByLabelText('End date'), '2027-01-30')
-    await user.click(screen.getByRole('button', { name: /^search$/i }))
-    await screen.findByRole('article', { name: 'Later Lata' })
-    await user.click(screen.getByRole('button', { name: 'test-back' }))
-    expect(await screen.findByRole('article', { name: 'Early Esha' })).toBeInTheDocument()
-    expect(screen.getByLabelText('End date')).toHaveValue('2027-01-25')
+
+    it('dragging right past 100px likes', async () => {
+      const seen = serveDeck()
+      renderApp('/search')
+      drag(await topCard(), 100, 230)
+      await topCard('Kabir Shah')
+      expect(seen.swipes[0].body).toEqual({ targetTripId: 'd1', action: 'LIKE' })
+    })
+
+    it('dragging left past 100px skips', async () => {
+      const seen = serveDeck()
+      renderApp('/search')
+      drag(await topCard(), 230, 100)
+      await topCard('Kabir Shah')
+      expect(seen.swipes[0].body).toEqual({ targetTripId: 'd1', action: 'PASS' })
+    })
+
+    it('a short, slow drag snaps back and swipes nothing', async () => {
+      const seen = serveDeck()
+      renderApp('/search')
+      const card = await topCard()
+      drag(card, 100, 160, 600)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(seen.swipes).toHaveLength(0)
+      expect(card.style.transform).not.toMatch(/translateX\(-?[1-9]/)
+      expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+    })
+
+    it('a fast flick of less than 100px still counts', async () => {
+      const seen = serveDeck()
+      renderApp('/search')
+      drag(await topCard(), 100, 170, 60)
+      await topCard('Kabir Shah')
+      expect(seen.swipes[0].body.action).toBe('LIKE')
+    })
+
+    it('follows the finger while dragging: the card moves and tilts', async () => {
+      serveDeck()
+      renderApp('/search')
+      const card = await topCard()
+      fireEvent.pointerDown(card, { clientX: 100, clientY: 300, pointerId: 1, button: 0 })
+      fireEvent.pointerMove(card, { clientX: 160, clientY: 300, pointerId: 1 })
+      expect(card.style.transform).toContain('translateX(60px)')
+      expect(card.style.transform).toMatch(/rotate\(/)
+      fireEvent.pointerCancel(card, { pointerId: 1 })
+      expect(card.style.transform).not.toContain('translateX(60px)')
+    })
+
+    const stubMotion = (reduce: boolean) =>
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('prefers-reduced-motion: reduce'), media: query, addEventListener() {}, removeEventListener() {} }))
+
+    it('flies the card off when a button is pressed', async () => {
+      stubMotion(false)
+      serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(card.style.transform).toMatch(/translateX\(-/)
+      await vi.waitFor(() => expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument())
+    })
+
+    it('does not fly or tilt the card when the person prefers reduced motion', async () => {
+      stubMotion(true)
+      serveDeck()
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+      expect(card.style.transform).not.toMatch(/translateX\(-/)
+      expect(card.style.transition).toBe('none')
+      fireEvent.pointerDown(await topCard('Kabir Shah'), { clientX: 100, clientY: 300, pointerId: 1, button: 0 })
+      fireEvent.pointerMove(screen.getByRole('article', { name: 'Kabir Shah' }), { clientX: 160, clientY: 300, pointerId: 1 })
+      expect(screen.getByRole('article', { name: 'Kabir Shah' }).style.transform).not.toMatch(/rotate\(/)
+    })
+
+    it('arrow keys on the focused card skip and like', async () => {
+      const seen = serveDeck([deckItem('d1'), deckItem('d2', {}, { name: 'Kabir Shah' }), deckItem('d3', {}, { name: 'Anita Roy' })])
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      card.focus()
+      await user.keyboard('{ArrowLeft}')
+      await topCard('Kabir Shah')
+      await user.keyboard('{ArrowRight}')
+      await topCard('Anita Roy')
+      expect(seen.swipes.map((s) => s.body.action)).toEqual(['PASS', 'LIKE'])
+    })
   })
 
-  it('shows "Unnamed user" when an owner has no name', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1', {}, { name: null })], page: 1, hasMore: false })))
-    renderApp(query())
-    expect(await screen.findByRole('article', { name: 'Unnamed user' })).toBeInTheDocument()
-  })
+  describe('the ⋯ menu on a card', () => {
+    it('Report opens the shared report dialog for that person', async () => {
+      serveDeck()
+      let body: unknown
+      server.use(http.post(`${API}/reports`, async ({ request }) => ((body = await request.json()), new HttpResponse(null, { status: 201 }))))
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      await user.click(within(card).getByRole('button', { name: 'More' }))
+      await user.click(within(card).getByRole('button', { name: 'Report' }))
+      const dialog = await screen.findByRole('dialog', { name: /report meera nair/i })
+      await user.selectOptions(within(dialog).getByLabelText('Reason'), 'SPAM')
+      await user.click(within(dialog).getByRole('button', { name: 'Send report' }))
+      await within(dialog).findByRole('status')
+      expect(body).toEqual({ reportedUserId: 'owner-d1', reason: 'SPAM' })
+    })
 
-  it('limits the date pickers to a year ahead', async () => {
-    renderApp('/search')
-    expect(await screen.findByLabelText('Start date')).toHaveAttribute('max', dateInDays(365))
-    expect(screen.getByLabelText('End date')).toHaveAttribute('max', dateInDays(365))
-  })
-
-  it('suggests posting a trip when nobody matches', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [], page: 1, hasMore: false })))
-    renderApp(query())
-    expect(await screen.findByText(/no travellers found/i)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
-  })
-
-  it('shows an error with a retry when the search fails', async () => {
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.error()))
-    renderApp(query())
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach saathi/i)
+    it('Block asks first, blocks the person and removes all their cards', async () => {
+      serveDeck([deckItem('d1'), deckItem('d4', {}, { id: 'owner-d1' }), deckItem('d2', {}, { name: 'Kabir Shah' })])
+      let body: unknown
+      server.use(http.post(`${API}/blocks`, async ({ request }) => ((body = await request.json()), new HttpResponse(null, { status: 204 }))))
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      await user.click(within(card).getByRole('button', { name: 'More' }))
+      await user.click(within(card).getByRole('button', { name: 'Block' }))
+      const dialog = await screen.findByRole('dialog', { name: /block meera nair/i })
+      expect(body).toBeUndefined()
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, block' }))
+      expect(await topCard('Kabir Shah')).toBeInTheDocument()
+      expect(body).toEqual({ userId: 'owner-d1' })
+      expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument()
+    })
   })
 })
 
-describe('Send a request from a search result', () => {
-  beforeEach(() => {
-    signedInAs(completeUser)
-    server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [item('s1')], page: 1, hasMore: false })))
-  })
-
-  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
-    renderApp(query())
-    const card = await screen.findByRole('article', { name: 'Meera Nair' })
-    await user.click(within(card).getByRole('button', { name: /send request/i }))
-    return { card, dialog: await screen.findByRole('dialog', { name: /send a request to meera nair/i }) }
+function requestWithOther() {
+  return {
+    id: 'r9',
+    status: 'ACCEPTED',
+    createdAt: '2027-01-05T10:00:00.000Z',
+    trip: { id: 't1', sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' }, destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' }, dateFrom: '2027-01-20', dateTo: '2027-01-24', mode: 'BUS' },
+    otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: null, verified: true },
+    unreadCount: 0,
   }
-
-  it('asks for an optional message of at most 300 characters, posts it, and the card then says "Request sent"', async () => {
-    let seen: { url: string; body: unknown } = { url: '', body: null }
-    server.use(
-      http.post(`${API}/trips/:id/requests`, async ({ request }) => {
-        seen = { url: request.url, body: await request.json() }
-        return HttpResponse.json({ id: 'r1', status: 'PENDING' }, { status: 201 })
-      }),
-    )
-    const user = userEvent.setup()
-    const { card, dialog } = await openDialog(user)
-    const message = within(dialog).getByLabelText(/message \(optional\)/i)
-    expect(message).toHaveAttribute('maxlength', '300')
-    expect(message).toHaveFocus()
-    await user.type(message, 'Can I join you?')
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(new URL(seen.url).pathname).toBe('/trips/s1/requests')
-    expect(seen.body).toEqual({ message: 'Can I join you?' })
-    expect(within(card).getByText('Request sent')).toBeInTheDocument()
-    expect(within(card).queryByRole('button', { name: /send request/i })).not.toBeInTheDocument()
-  })
-
-  it('sends no message field when the box is empty', async () => {
-    let body: unknown
-    server.use(http.post(`${API}/trips/:id/requests`, async ({ request }) => ((body = await request.json()), HttpResponse.json({ id: 'r1' }, { status: 201 }))))
-    const user = userEvent.setup()
-    const { dialog } = await openDialog(user)
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(body).toEqual({})
-  })
-
-  it.each([
-    [403, 'Verify your ID before sending requests'],
-    [409, 'You have already sent a request for this trip'],
-    [429, 'You have reached the daily limit of requests'],
-    [404, 'Trip not found'],
-  ])('shows the server message and keeps the dialog open when the answer is %i', async (status, message) => {
-    server.use(http.post(`${API}/trips/:id/requests`, () => HttpResponse.json({ statusCode: status, message }, { status })))
-    const user = userEvent.setup()
-    const { card, dialog } = await openDialog(user)
-    await user.type(within(dialog).getByLabelText(/message/i), 'Hi')
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
-    expect(within(dialog).getByLabelText(/message/i)).toHaveValue('Hi')
-    expect(within(card).queryByText('Request sent')).not.toBeInTheDocument()
-  })
-
-  it('disables Send while posting', async () => {
-    server.use(http.post(`${API}/trips/:id/requests`, async () => (await delay(100), HttpResponse.json({ id: 'r1' }, { status: 201 }))))
-    const user = userEvent.setup()
-    const { card, dialog } = await openDialog(user)
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled()
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(within(card).getByText('Request sent')).toBeInTheDocument()
-  })
-
-  it('still closes with Escape after a failed send, when the disabled Send button has dropped focus', async () => {
-    server.use(http.post(`${API}/trips/:id/requests`, () => HttpResponse.json({ statusCode: 403, message: 'Verify your ID before sending requests' }, { status: 403 })))
-    const user = userEvent.setup()
-    const { dialog } = await openDialog(user)
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    await within(dialog).findByRole('alert')
-    ;(document.activeElement as HTMLElement).blur()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  })
-
-  it('closes with Escape and gives focus back to the Send request button', async () => {
-    const user = userEvent.setup()
-    const { card } = await openDialog(user)
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(within(card).getByRole('button', { name: /send request/i })).toHaveFocus()
-  })
-})
+}

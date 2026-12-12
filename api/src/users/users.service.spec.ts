@@ -255,9 +255,10 @@ describe('UsersService.deleteAccount', () => {
       user: { update: jest.fn().mockResolvedValue({}) },
       refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       trip: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      request: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
+      request: { updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
       message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      swipe: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
       otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     prisma.$transaction.mockImplementation((work: (t: typeof tx) => unknown) => work(tx));
@@ -295,7 +296,7 @@ describe('UsersService.deleteAccount', () => {
     expect(tx.refreshToken.updateMany.mock.calls[0][0]).toMatchObject({ where: { userId: USER_ID, revokedAt: null } });
     expect(tx.trip.updateMany.mock.calls[0][0]).toEqual({ where: { ownerId: USER_ID, status: 'OPEN' }, data: { status: 'CLOSED' } });
     expect(tx.request.updateManyAndReturn.mock.calls[0][0]).toEqual({
-      where: { status: { in: ['PENDING', 'ACCEPTED'] }, OR: [{ fromUserId: USER_ID }, { toUserId: USER_ID }] },
+      where: { status: 'ACCEPTED', OR: [{ fromUserId: USER_ID }, { toUserId: USER_ID }] },
       data: { status: 'CANCELLED' },
       select: { id: true, fromUserId: true, toUserId: true },
     });
@@ -307,16 +308,17 @@ describe('UsersService.deleteAccount', () => {
     expect(tx.user.update.mock.calls[0][0].data.phoneHash).toBe('stored-hash');
   });
 
-  it('blanks the free text the user wrote, deletes their notifications and sign-in codes, and keeps reports', async () => {
+  it('blanks the free text the user wrote, deletes their notifications, swipes and sign-in codes, and keeps reports', async () => {
     const { service, tx } = setupDeletion();
 
     await service.deleteAccount(USER_ID);
 
     expect(tx.message.updateMany.mock.calls[0][0]).toEqual({ where: { senderId: USER_ID }, data: { body: '', deletedAt: expect.any(Date) } });
-    expect(tx.request.updateMany.mock.calls[0][0]).toEqual({ where: { fromUserId: USER_ID }, data: { message: null } });
     expect(tx.trip.updateMany.mock.calls[1][0]).toEqual({ where: { ownerId: USER_ID }, data: { note: null } });
     expect(tx.notification.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
     expect(tx.otpCode.deleteMany.mock.calls[0][0]).toEqual({ where: { phone: PHONE } });
+    // Every like and pass made by the user or aimed at one of their trips.
+    expect(tx.swipe.deleteMany.mock.calls[0][0]).toEqual({ where: { OR: [{ trip: { ownerId: USER_ID } }, { targetTrip: { ownerId: USER_ID } }] } });
   });
 
   it('after the commit: deletes the stored files, tells the other sides, and disconnects the sockets', async () => {

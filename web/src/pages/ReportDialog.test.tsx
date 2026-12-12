@@ -1,35 +1,23 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { API, completeUser, renderApp, signedInAs } from '../test/utils'
+import { API, completeUser, deckItem, myTrip, renderApp, signedInAs } from '../test/utils'
 import { server } from '../test/setup'
-
-const searchUrl =
-  '/search?sourceCityId=1&sourceCityName=Jaipur&sourceCityState=Rajasthan&destCityId=2&destCityName=Manali&destCityState=Himachal+Pradesh&dateFrom=2027-01-20&dateTo=2027-01-25&lookingFor=ANY'
-
-const result = {
-  id: 's1',
-  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
-  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
-  dateFrom: '2027-01-20',
-  dateTo: '2027-01-24',
-  mode: 'BUS',
-  lookingFor: 'ANY',
-  note: null,
-  owner: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', homeCity: null, languages: [], photoUrl: null, verified: true },
-}
 
 async function openReport(user: ReturnType<typeof userEvent.setup>) {
   signedInAs(completeUser)
-  server.use(http.get(`${API}/trips/search`, () => HttpResponse.json({ items: [result], page: 1, hasMore: false })))
-  renderApp(searchUrl)
+  server.use(
+    http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t1')])),
+    http.get(`${API}/trips/:id/deck`, () => HttpResponse.json({ items: [deckItem('d1', {}, { id: 'o1' })], hasMore: false })),
+  )
+  renderApp('/search')
   const card = await screen.findByRole('article', { name: 'Meera Nair' })
   await user.click(within(card).getByRole('button', { name: 'More' }))
   await user.click(within(card).getByRole('button', { name: 'Report' }))
   return screen.findByRole('dialog', { name: /report meera nair/i })
 }
 
-describe('Report dialog (opened from the More menu on a search result)', () => {
+describe('Report dialog (opened from the More menu on a card)', () => {
   it('lists the reasons, takes optional details of up to 1000 characters, and posts the report', async () => {
     let body: unknown
     server.use(http.post(`${API}/reports`, async ({ request }) => ((body = await request.json()), new HttpResponse(null, { status: 201 }))))

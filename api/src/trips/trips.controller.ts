@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { CurrentUserId } from '../auth/current-user.decorator';
-import { CreateTripDto, SearchTripsDto } from './dto';
+import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
 import { TripsService } from './trips.service';
 
 @Controller('trips')
@@ -17,9 +17,20 @@ export class TripsController {
     return this.trips.mine(userId);
   }
 
-  @Get('search')
-  search(@CurrentUserId() userId: string, @Query() query: SearchTripsDto) {
-    return this.trips.search(userId, query);
+  @Get(':id/deck')
+  deck(@CurrentUserId() userId: string, @Param('id') id: string, @Query() query: DeckQueryDto) {
+    return this.trips.deck(userId, id, query);
+  }
+
+  @Post(':id/swipes')
+  swipe(@CurrentUserId() userId: string, @Param('id') id: string, @Body() dto: SwipeDto) {
+    return this.trips.swipe(userId, id, dto);
+  }
+
+  @Post(':id/swipes/undo')
+  @HttpCode(200)
+  undo(@CurrentUserId() userId: string, @Param('id') id: string) {
+    return this.trips.undoPass(userId, id);
   }
 
   @Post(':id/close')

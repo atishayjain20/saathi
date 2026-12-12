@@ -1,4 +1,4 @@
-import { addDays, daysBetween, todayIST } from './dates';
+import { addDays, daysBetween, startOfTodayIST, todayIST } from './dates';
 
 describe('todayIST', () => {
   it('is still yesterday at 18:29:59 UTC and flips to the next day at 18:30:00 UTC (00:00 IST)', () => {
@@ -27,5 +27,12 @@ describe('date arithmetic on YYYY-MM-DD strings', () => {
     expect(daysBetween('2026-12-12', '2026-12-12')).toBe(0);
     expect(daysBetween('2026-12-12', '2027-01-11')).toBe(30);
     expect(daysBetween('2027-01-11', '2026-12-12')).toBe(-30);
+  });
+});
+
+describe('startOfTodayIST', () => {
+  it('is midnight in India as an instant', () => {
+    expect(startOfTodayIST(new Date('2026-12-12T18:29:59Z')).toISOString()).toBe('2026-12-11T18:30:00.000Z');
+    expect(startOfTodayIST(new Date('2026-12-12T18:30:00Z')).toISOString()).toBe('2026-12-12T18:30:00.000Z');
   });
 });

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorMessages, type Trip } from '../../api'
 import { Card, LoadFailed } from '../../components'
-import { formatDateRange } from '../../dates'
+import { formatDateRange, isOpenTrip } from '../../dates'
 import { LOOKING_FOR_LABEL, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
 
@@ -41,7 +41,10 @@ function MyTripCard({ trip, onClosed }: { trip: Trip; onClosed: () => void }) {
           </div>
         </div>
       ) : (
-        <button type="button" className="btn-secondary mt-3" onClick={() => setConfirming(true)}>Close trip</button>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {isOpenTrip(trip) && <Link to={`/search?trip=${trip.id}`} className="btn">Find companions</Link>}
+          <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>Close trip</button>
+        </div>
       ))}
     </Card>
   )

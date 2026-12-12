@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 
 const bannerText = {
-  NONE: 'You are not verified yet. Verify your ID to send and accept requests.',
+  NONE: 'You are not verified yet. Verify your ID to like travellers.',
   PENDING: 'Your ID is under review. We will finish within 24 hours.',
   APPROVED: 'You are verified.',
   REJECTED: 'Your ID was rejected. Please try again with a clearer image or a different ID.',

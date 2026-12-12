@@ -6,7 +6,7 @@ import { connectedSocket } from '../../test/fakeSocket'
 import { server } from '../../test/setup'
 
 const detail = (over: Record<string, unknown> = {}) => ({
-  ...requestItem('r1', { status: 'ACCEPTED' }),
+  ...requestItem('r1'),
   phoneSharedByMe: false,
   phoneSharedByOther: false,
   otherPhone: null,
@@ -335,10 +335,10 @@ describe('Chat', () => {
   })
 
   describe('chat closed to messages', () => {
-    it('does not load messages or show the box before the request is accepted', async () => {
-      const asked = serveChat(detail({ status: 'PENDING' }))
+    it('does not load messages or show the box once the match is cancelled', async () => {
+      const asked = serveChat(detail({ status: 'CANCELLED' }))
       await openChat()
-      expect(await screen.findByText(/chat opens after the request is accepted/i)).toBeInTheDocument()
+      expect(await screen.findByText('This chat is closed.')).toBeInTheDocument()
       expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
       expect(asked.messageUrls).toHaveLength(0)
     })
@@ -521,7 +521,7 @@ describe('Chat', () => {
       const dialog = await dialogOf(/cancel this trip plan/i)
       expect(cancelled).not.toHaveBeenCalled()
       await user.click(within(dialog).getByRole('button', { name: 'Yes, cancel plan' }))
-      expect(await screen.findByRole('heading', { name: 'Requests' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Matches' })).toBeInTheDocument()
       expect(cancelled).toHaveBeenCalledTimes(1)
     })
 
@@ -547,7 +547,7 @@ describe('Chat', () => {
       const dialog = await dialogOf(/block meera nair/i)
       expect(body).toBeUndefined()
       await user.click(within(dialog).getByRole('button', { name: 'Yes, block' }))
-      expect(await screen.findByRole('heading', { name: 'Requests' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Matches' })).toBeInTheDocument()
       expect(body).toEqual({ userId: 'o1' })
     })
 

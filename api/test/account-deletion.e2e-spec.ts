@@ -24,16 +24,23 @@ describe('account deletion (e2e)', () => {
   const postTrip = async (who: Session) =>
     (await api(who).post('/trips').send({ ...route, dateFrom: day(10), dateTo: day(12), mode: 'BUS', lookingFor: 'ANY' }).expect(201)).body.id as string;
 
-  it('wipes the profile, ends sessions, closes trips, cancels requests, and deletes the files', async () => {
+  const swipe = (who: Session, tripId: string, targetTripId: string) =>
+    api(who).post(`/trips/${tripId}/swipes`).send({ targetTripId, action: 'LIKE' });
+  // `first` likes first; the second like completes the match and returns its id.
+  const match = async (first: Session, firstTrip: string, second: Session, secondTrip: string) => {
+    await swipe(first, firstTrip, secondTrip).expect(201);
+    return (await swipe(second, secondTrip, firstTrip).expect(201)).body.requestId as string;
+  };
+
+  it('wipes the profile, ends sessions, closes trips, cancels matches, deletes swipes and the files', async () => {
     const user = await loginWithCompleteProfile(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
     const idImageKey = await submitIdForReview(ctx, user);
     await ctx.prisma.user.update({ where: { id: user.user.id }, data: { verificationStatus: 'APPROVED' } });
     const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
     const ownTrip = await postTrip(user);
     const partnerTrip = await postTrip(partner);
-    const pending = (await api(partner).post(`/trips/${ownTrip}/requests`).send({}).expect(201)).body.id;
-    const accepted = (await api(user).post(`/trips/${partnerTrip}/requests`).send({}).expect(201)).body.id;
-    await api(partner).post(`/requests/${accepted}/accept`).expect(204);
+    const accepted = await match(user, ownTrip, partner, partnerTrip);
+    expect(await ctx.prisma.swipe.count()).toBe(2);
     await api(user).post(`/requests/${accepted}/messages`).send({ body: 'See you there' }).expect(201);
     const before = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
     expect(await objectExists(before.photoKey!)).toBe(true);
@@ -61,7 +68,7 @@ describe('account deletion (e2e)', () => {
     });
     expect(await ctx.prisma.refreshToken.count({ where: { userId: user.user.id, revokedAt: null } })).toBe(0);
     expect((await ctx.prisma.trip.findUniqueOrThrow({ where: { id: ownTrip } })).status).toBe('CLOSED');
-    expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: pending } })).status).toBe('CANCELLED');
+    expect(await ctx.prisma.swipe.count()).toBe(0);
     expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: accepted } })).status).toBe('CANCELLED');
     expect(await ctx.prisma.message.count({ where: { senderId: user.user.id } })).toBe(1); // messages stay
     expect(await objectExists(before.photoKey!)).toBe(false);
@@ -93,18 +100,21 @@ describe('account deletion (e2e)', () => {
     await ctx.http().post('/auth/otp/request').send({ phone: banned.phone }).expect(403);
   });
 
-  it('hides the deleted user from search, and shows the counterpart a name-less user in the request lists', async () => {
+  it('hides the deleted user from decks, and shows the counterpart a name-less user in the match list', async () => {
     const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
     const partner = await loginVerified(ctx, { gender: 'MALE' });
+    const watcher = await loginVerified(ctx, { gender: 'MALE', name: 'Watching Wasim' });
     const trip = await postTrip(user);
-    const id = (await api(partner).post(`/trips/${trip}/requests`).send({}).expect(201)).body.id;
-    const search = () => api(partner).get('/trips/search').query({ ...route, dateFrom: day(10), dateTo: day(12), lookingFor: 'ANY' });
-    expect((await search()).body.items.map((t: { id: string }) => t.id)).toContain(trip);
+    const partnerTrip = await postTrip(partner);
+    const watcherTrip = await postTrip(watcher);
+    const id = await match(partner, partnerTrip, user, trip);
+    const deck = async () => ((await api(watcher).get(`/trips/${watcherTrip}/deck`).expect(200)).body.items as { id: string }[]).map((t) => t.id);
+    expect(await deck()).toContain(trip);
 
     await api(user).delete('/me').expect(204);
 
-    expect((await search()).body.items.map((t: { id: string }) => t.id)).not.toContain(trip);
-    const list = await api(partner).get('/requests?box=outgoing').expect(200);
+    expect(await deck()).not.toContain(trip);
+    const list = await api(partner).get('/requests').expect(200);
     expect(list.body.find((r: { id: string }) => r.id === id)).toMatchObject({
       status: 'CANCELLED',
       otherUser: { id: user.user.id, name: null, age: null, gender: null, photoUrl: null, verified: false },
@@ -120,7 +130,7 @@ describe('account deletion (e2e)', () => {
       admin = await loginAsAdmin(ctx);
     });
 
-    it('blanks the messages, request note, trip note and notifications of the deleted user, deletes their sign-in codes, and keeps reports', async () => {
+    it('blanks the messages, trip note and notifications of the deleted user, deletes their sign-in codes, and keeps reports', async () => {
       const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
       const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
       const trip = (
@@ -129,11 +139,8 @@ describe('account deletion (e2e)', () => {
           .send({ ...route, dateFrom: day(10), dateTo: day(12), mode: 'BUS', lookingFor: 'ANY', note: 'My private trip note' })
           .expect(201)
       ).body.id;
-      const requestId = (await api(partner).post(`/trips/${trip}/requests`).send({ message: 'Hello from Pran' }).expect(201)).body.id;
-      await api(user).post(`/requests/${requestId}/accept`).expect(204);
+      const requestId = await match(partner, await postTrip(partner), user, trip);
       await api(user).post(`/requests/${requestId}/messages`).send({ body: 'Secret words' }).expect(201);
-      const partnerTrip = await postTrip(partner);
-      const own = (await api(user).post(`/trips/${partnerTrip}/requests`).send({ message: 'Lata writes' }).expect(201)).body.id;
       await api(partner).post(`/requests/${requestId}/messages`).send({ body: 'Pran answers' }).expect(201);
       await api(partner).post('/reports').send({ reportedUserId: user.user.id, reason: 'SPAM' }).expect(201);
       expect(await ctx.prisma.notification.count({ where: { userId: user.user.id } })).toBeGreaterThan(0);
@@ -142,8 +149,6 @@ describe('account deletion (e2e)', () => {
       await api(user).delete('/me').expect(204);
 
       expect((await ctx.prisma.trip.findUniqueOrThrow({ where: { id: trip } })).note).toBeNull();
-      expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: own } })).message).toBeNull();
-      expect((await ctx.prisma.request.findUniqueOrThrow({ where: { id: requestId } })).message).toBe('Hello from Pran'); // the partner's own text stays
       const messages = await ctx.prisma.message.findMany({ where: { requestId }, orderBy: { createdAt: 'asc' } });
       expect(messages.map((m) => [m.body, Boolean(m.deletedAt)])).toEqual([['', true], ['Pran answers', false]]);
       expect(await ctx.prisma.notification.count({ where: { userId: user.user.id } })).toBe(0);

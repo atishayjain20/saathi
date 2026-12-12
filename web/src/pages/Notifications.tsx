@@ -8,10 +8,8 @@ import { useRealtime, type NotificationItem } from '../realtime'
 function describe(item: NotificationItem) {
   const name = nameOrFallback(item.otherUser.name)
   switch (item.type) {
-    case 'REQUEST_RECEIVED':
-      return { text: `${name} sent you a request`, to: '/requests?box=incoming' }
-    case 'REQUEST_ACCEPTED':
-      return { text: `${name} accepted your request`, to: `/chat/${item.requestId}` }
+    case 'MATCH':
+      return { text: `It's a match with ${name}`, to: `/chat/${item.requestId}` }
     case 'MESSAGE':
       return { text: `New message from ${name}`, to: `/chat/${item.requestId}` }
   }

@@ -1,5 +1,5 @@
 import { addDays, todayIST } from '../src/trips/dates';
-import { bearer, createTestApp, login, loginWithCompleteProfile, resetDb, submitIdForReview, TestContext } from './helpers';
+import { bearer, createTestApp, login, loginWithCompleteProfile, resetDb, TestContext } from './helpers';
 
 type Session = Awaited<ReturnType<typeof loginWithCompleteProfile>>;
 
@@ -32,8 +32,7 @@ describe('trips (e2e)', () => {
     ...overrides,
   });
   const post = (session: { accessToken: string }, body: object) => ctx.http().post('/trips').set(bearer(session.accessToken)).send(body);
-  const search = (session: { accessToken: string }, query: Record<string, string | number>) =>
-    ctx.http().get('/trips/search').set(bearer(session.accessToken)).query(query);
+  const deck = (session: { accessToken: string }, tripId: string) => ctx.http().get(`/trips/${tripId}/deck`).set(bearer(session.accessToken));
 
   describe('POST /trips', () => {
     it('answers 201 with the trip, and an unverified user may post', async () => {
@@ -149,21 +148,17 @@ describe('trips (e2e)', () => {
     });
   });
 
-  describe('GET /trips/search', () => {
-    // One owner per (gender, lookingFor) on Jaipur -> Manali, all overlapping the searched dates.
+  describe('GET /trips/:id/deck: the two-way gender rule against the database', () => {
+    // One owner per (gender, lookingFor) on Jaipur -> Manali, all overlapping the viewer's trip.
     const owners: Record<string, Session> = {};
     const searchers: Record<'FEMALE' | 'MALE' | 'OTHER', Session> = {} as never;
-    const searchQuery = (lookingFor: string) => ({
-      sourceCityId: cities.jaipur,
-      destCityId: cities.manali,
-      dateFrom: day(12),
-      dateTo: day(14),
-      lookingFor,
-    });
-    const namesFor = async (searcher: Session, lookingFor: string) =>
-      ((await search(searcher, searchQuery(lookingFor)).expect(200)).body.items as { owner: { name: string } }[])
-        .map((i) => i.owner.name)
-        .sort();
+    // The viewer posts a trip with the given preference, reads its deck, then closes it again.
+    const namesFor = async (searcher: Session, lookingFor: string) => {
+      const mine = (await post(searcher, trip({ lookingFor })).expect(201)).body.id;
+      const names = ((await deck(searcher, mine).expect(200)).body.items as { owner: { name: string } }[]).map((i) => i.owner.name).sort();
+      await ctx.http().post(`/trips/${mine}/close`).set(bearer(searcher.accessToken)).expect(204);
+      return names;
+    };
 
     beforeAll(async () => {
       await resetDb(ctx.prisma);
@@ -205,155 +200,6 @@ describe('trips (e2e)', () => {
       expect(await namesFor(searchers.OTHER, 'ANY')).toEqual(['F-ANY', 'M-ANY', 'O-ANY']);
       expect(await namesFor(searchers.OTHER, 'WOMEN')).toEqual(['F-ANY']);
       expect(await namesFor(searchers.OTHER, 'MEN')).toEqual(['M-ANY']);
-    });
-
-    it('defaults lookingFor to ANY and returns the agreed item shape without any phone number', async () => {
-      const withoutPreference: Record<string, string | number> = searchQuery('ANY');
-      delete withoutPreference.lookingFor;
-      const res = await search(searchers.FEMALE, withoutPreference).expect(200);
-
-      expect(res.body).toMatchObject({ page: 1, hasMore: false });
-      const item = res.body.items.find((i: { owner: { name: string } }) => i.owner.name === 'F-ANY');
-      expect(item).toEqual({
-        id: expect.any(String),
-        sourceCity: { id: cities.jaipur, name: 'Jaipur', state: 'Rajasthan' },
-        destCity: { id: cities.manali, name: 'Manali', state: 'Himachal Pradesh' },
-        dateFrom: day(10),
-        dateTo: day(15),
-        mode: 'BUS',
-        lookingFor: 'ANY',
-        note: null,
-        owner: {
-          id: owners['F-ANY'].user.id,
-          name: 'F-ANY',
-          age: expect.any(Number),
-          gender: 'FEMALE',
-          homeCity: { id: cities.jaipur, name: 'Jaipur', state: 'Rajasthan' },
-          languages: ['English'],
-          photoUrl: expect.stringContaining(owners['F-ANY'].photoKey),
-          verified: false,
-        },
-      });
-      const body = JSON.stringify(res.body);
-      for (const o of Object.values(owners)) expect(body).not.toContain(o.phone);
-      expect(body).not.toMatch(/phone|\+91/);
-    });
-
-    it('flags verified owners and shows unverified ones too', async () => {
-      await submitIdForReview(ctx, owners['F-ANY']);
-      await ctx.prisma.user.update({ where: { id: owners['F-ANY'].user.id }, data: { verificationStatus: 'APPROVED' } });
-
-      const items = (await search(searchers.FEMALE, searchQuery('ANY')).expect(200)).body.items;
-      const verified = Object.fromEntries(items.map((i: { owner: { name: string; verified: boolean } }) => [i.owner.name, i.owner.verified]));
-      expect(verified).toMatchObject({ 'F-ANY': true, 'F-WOMEN': false });
-    });
-
-    it('never shows the searcher their own trip', async () => {
-      await post(searchers.FEMALE, trip({ lookingFor: 'ANY' })).expect(201);
-      expect(await namesFor(searchers.FEMALE, 'ANY')).not.toContain('Searcher FEMALE');
-      expect(await namesFor(searchers.MALE, 'ANY')).toContain('Searcher FEMALE');
-    });
-
-    it('hides closed trips, ended trips and trips of banned owners', async () => {
-      const closer = await loginWithCompleteProfile(ctx, { name: 'Closer', gender: 'FEMALE' });
-      const closed = (await post(closer, trip()).expect(201)).body;
-      const banned = await loginWithCompleteProfile(ctx, { name: 'Banned Owner', gender: 'FEMALE' });
-      await post(banned, trip()).expect(201);
-      const ended = await loginWithCompleteProfile(ctx, { name: 'Ended Owner', gender: 'FEMALE' });
-      await ctx.prisma.trip.create({
-        data: {
-          ownerId: ended.user.id,
-          sourceCityId: cities.jaipur,
-          destCityId: cities.manali,
-          dateFrom: new Date(`${day(-5)}T00:00:00Z`),
-          dateTo: new Date(`${day(-1)}T00:00:00Z`),
-          mode: 'BUS',
-          lookingFor: 'ANY',
-        },
-      });
-      expect(await namesFor(searchers.MALE, 'ANY')).toEqual(expect.arrayContaining(['Closer', 'Banned Owner']));
-
-      await ctx.http().post(`/trips/${closed.id}/close`).set(bearer(closer.accessToken)).expect(204);
-      await ctx.prisma.user.update({ where: { id: banned.user.id }, data: { bannedAt: new Date() } });
-
-      const names = await namesFor(searchers.MALE, 'ANY');
-      expect(names).not.toContain('Closer');
-      expect(names).not.toContain('Banned Owner');
-      expect(names).not.toContain('Ended Owner');
-      // ... and an ended trip stays hidden even if the search window covers its dates.
-      const past = await search(searchers.MALE, { ...searchQuery('ANY'), dateFrom: day(-10), dateTo: day(-1) }).expect(200);
-      expect(past.body.items).toEqual([]);
-    });
-
-    it('filters by city pair', async () => {
-      const goaTrip = await loginWithCompleteProfile(ctx, { name: 'Goa Owner' });
-      await post(goaTrip, trip({ sourceCityId: cities.delhi, destCityId: cities.goa })).expect(201);
-
-      expect(await namesFor(searchers.MALE, 'ANY')).not.toContain('Goa Owner');
-      const res = await search(searchers.MALE, { ...searchQuery('ANY'), sourceCityId: cities.delhi, destCityId: cities.goa }).expect(200);
-      expect(res.body.items.map((i: { owner: { name: string } }) => i.owner.name)).toEqual(['Goa Owner']);
-      const reversed = await search(searchers.MALE, { ...searchQuery('ANY'), sourceCityId: cities.goa, destCityId: cities.delhi }).expect(200);
-      expect(reversed.body.items).toEqual([]);
-    });
-
-    it('matches overlapping date ranges, edges included', async () => {
-      const owner = await loginWithCompleteProfile(ctx, { name: 'Edge Owner', gender: 'FEMALE' });
-      await post(owner, trip({ sourceCityId: cities.delhi, destCityId: cities.manali, dateFrom: day(20), dateTo: day(25) })).expect(201);
-      const q = (from: number, to: number) => ({ sourceCityId: cities.delhi, destCityId: cities.manali, dateFrom: day(from), dateTo: day(to), lookingFor: 'ANY' });
-      const count = async (from: number, to: number) => (await search(searchers.MALE, q(from, to)).expect(200)).body.items.length;
-
-      expect(await count(15, 20)).toBe(1); // search ends on the trip's first day
-      expect(await count(25, 30)).toBe(1); // search starts on the trip's last day
-      expect(await count(22, 23)).toBe(1); // inside
-      expect(await count(10, 30)).toBe(1); // around
-      expect(await count(15, 19)).toBe(0); // day before
-      expect(await count(26, 30)).toBe(0); // day after
-    });
-
-    it('pages 20 at a time ordered by start date, with hasMore', async () => {
-      const owner = await loginWithCompleteProfile(ctx, { name: 'Many Trips', gender: 'MALE' });
-      await ctx.prisma.trip.createMany({
-        data: Array.from({ length: 25 }, (_, i) => ({
-          ownerId: owner.user.id,
-          sourceCityId: cities.goa,
-          destCityId: cities.manali,
-          dateFrom: new Date(`${day(30 + (24 - i))}T00:00:00Z`), // inserted newest-first on purpose
-          dateTo: new Date(`${day(40 + (24 - i))}T00:00:00Z`),
-          mode: 'CAR' as const,
-          lookingFor: 'ANY' as const,
-        })),
-      });
-      const q = (page?: number) => ({ sourceCityId: cities.goa, destCityId: cities.manali, dateFrom: day(30), dateTo: day(80), ...(page ? { page } : {}) });
-
-      const first = (await search(searchers.FEMALE, q()).expect(200)).body;
-      const second = (await search(searchers.FEMALE, q(2)).expect(200)).body;
-      const third = (await search(searchers.FEMALE, q(3)).expect(200)).body;
-
-      expect(first).toMatchObject({ page: 1, hasMore: true });
-      expect(first.items).toHaveLength(20);
-      expect(second).toMatchObject({ page: 2, hasMore: false });
-      expect(second.items).toHaveLength(5);
-      expect(third).toMatchObject({ page: 3, hasMore: false, items: [] });
-      const starts = [...first.items, ...second.items].map((i: { dateFrom: string }) => i.dateFrom);
-      expect(starts).toEqual([...starts].sort());
-      expect(new Set(starts).size).toBe(25);
-    });
-
-    it('answers 403 without a complete profile, 401 without login, 400 for bad query', async () => {
-      const incomplete = await login(ctx);
-      await search(incomplete, searchQuery('ANY')).expect(403);
-      await ctx.http().get('/trips/search').query(searchQuery('ANY')).expect(401);
-
-      const q = searchQuery('ANY');
-      await search(searchers.MALE, { ...q, sourceCityId: 'abc' }).expect(400);
-      await search(searchers.MALE, { ...q, dateFrom: 'soon' }).expect(400);
-      await search(searchers.MALE, { ...q, lookingFor: 'ALL' }).expect(400);
-      await search(searchers.MALE, { ...q, page: 0 }).expect(400);
-      await search(searchers.MALE, { ...q, page: 1001 }).expect(400);
-      await search(searchers.MALE, { ...q, dateFrom: day(20), dateTo: day(10) }).expect(400);
-      const missingDate: Record<string, string | number> = { ...q };
-      delete missingDate.dateTo;
-      await search(searchers.MALE, missingDate).expect(400);
     });
   });
 });

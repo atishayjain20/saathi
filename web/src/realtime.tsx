@@ -5,7 +5,7 @@ import { useAuth } from './auth'
 
 export interface NotificationItem {
   id: string
-  type: 'REQUEST_RECEIVED' | 'REQUEST_ACCEPTED' | 'MESSAGE'
+  type: 'MATCH' | 'MESSAGE'
   requestId: string
   read: boolean
   createdAt: string

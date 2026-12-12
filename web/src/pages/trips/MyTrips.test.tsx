@@ -35,6 +35,14 @@ describe('My trips', () => {
     expect(within(articles[1]).queryByRole('button', { name: /close trip/i })).not.toBeInTheDocument()
   })
 
+  it('links each open trip to its deck, and a closed trip to nothing', async () => {
+    server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json([trip('t1'), trip('t2', { status: 'CLOSED' })])))
+    renderApp('/trips')
+    const articles = await screen.findAllByRole('article')
+    expect(within(articles[0]).getByRole('link', { name: /find companions/i })).toHaveAttribute('href', '/search?trip=t1')
+    expect(within(articles[1]).queryByRole('link', { name: /find companions/i })).not.toBeInTheDocument()
+  })
+
   it('closes a trip', async () => {
     server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json([trip('t1')])))
     const close = vi.fn()

@@ -27,7 +27,7 @@ export const LOOKING_FOR: { value: LookingFor; label: string }[] = [
 ]
 export const LOOKING_FOR_LABEL = Object.fromEntries(LOOKING_FOR.map((l) => [l.value, l.label])) as Record<LookingFor, string>
 
-export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { PENDING: 'Pending', ACCEPTED: 'Accepted', DECLINED: 'Declined', CANCELLED: 'Cancelled' }
+export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { ACCEPTED: 'Matched', CANCELLED: 'Cancelled' }
 
 export const REPORT_REASONS = [
   { value: 'FAKE_PROFILE', label: 'Fake profile' },

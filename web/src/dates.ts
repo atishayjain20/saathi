@@ -8,6 +8,9 @@ const parts = (date: string) => date.slice(0, 10).split('-').map(Number) // also
 /** Today's date in India (the server counts days in India time too), whatever the browser's time zone. */
 export const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // en-CA prints yyyy-mm-dd
 
+/** A trip people can still match on: not closed and not over (the server counts the last day as open). */
+export const isOpenTrip = (trip: { status: string; dateTo: string }) => trip.status === 'OPEN' && trip.dateTo.slice(0, 10) >= todayIST()
+
 /** `date` plus `days` calendar days. */
 export function addDays(date: string, days: number) {
   const [year, month, day] = parts(date)

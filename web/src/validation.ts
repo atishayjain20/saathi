@@ -54,10 +54,3 @@ export function validateTrip(draft: TripDraft, today: string) {
   if (!errors.dateTo && draft.dateTo && daysBetween(latest, draft.dateTo) > 0) errors.dateTo = 'The end date can be at most a year from today.'
   return errors
 }
-
-/** Searching has the same city and date-order rules, but no past-date or length limit. */
-export function validateSearch(draft: TripDraft) {
-  const errors: TripErrors = {}
-  validateRoute(draft, errors)
-  return errors
-}

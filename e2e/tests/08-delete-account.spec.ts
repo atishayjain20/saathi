@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { acceptRequest, createVerifiedUser, dayFromNow, newName, openPage, postTrip, readOtp, requestOtpInUi, sendRequest } from '../helpers/app'
+import { createVerifiedUser, dayFromNow, matchTrips, newName, openPage, postTrip, readOtp, requestOtpInUi } from '../helpers/app'
 
 // BR-16: the user deletes the account; it is gone, the number starts fresh and the other side's chat closes.
 test('deleting the account signs out, frees the number for a brand new sign-up and closes the other side\'s chat', async ({ admin, browser }) => {
@@ -7,8 +7,8 @@ test('deleting the account signs out, frees the number for a brand new sign-up a
   const leaver = await createVerifiedUser(admin, { name: newName('Dev'), gender: 'MALE' })
   const stayer = await createVerifiedUser(admin, { name: newName('Esha'), gender: 'FEMALE' })
   const trip = await postTrip(leaver, route)
-  const request = await sendRequest(stayer, trip.id)
-  await acceptRequest(leaver, request.id)
+  const stayerTrip = await postTrip(stayer, route)
+  const request = await matchTrips(stayer, stayerTrip.id, leaver, trip.id)
 
   const stayerPage = await openPage(browser, stayer, `/chat/${request.id}`)
   await expect(stayerPage.getByRole('region', { name: 'Conversation' })).toBeVisible()
@@ -50,6 +50,6 @@ test('deleting the account signs out, frees the number for a brand new sign-up a
   await expect(leaverPage.getByLabel('Name')).toHaveValue('')
 
   // The request shows as cancelled for the other side.
-  await stayerPage.goto('/requests?box=outgoing')
+  await stayerPage.goto('/requests')
   await expect(stayerPage.getByRole('article', { name: 'Deleted user', exact: true })).toContainText('Cancelled')
 })

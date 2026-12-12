@@ -48,13 +48,13 @@ export default function Verify() {
     <div>
       <h1 className="text-2xl font-bold">Verify your ID</h1>
       <p className="mt-1 text-stone-700">
-        Verified travellers can send and accept requests. We check each ID by hand, usually within 24 hours.
+        Only verified travellers can like others. We check each ID by hand, usually within 24 hours.
       </p>
 
       {status !== 'NONE' && (
         <div role="status" className="card mt-4">
           {status === 'PENDING' && <p>Your ID is under review. We will finish within 24 hours.</p>}
-          {status === 'APPROVED' && <p>You are verified. You can send and accept requests.</p>}
+          {status === 'APPROVED' && <p>You are verified. You can like travellers.</p>}
           {status === 'REJECTED' && <p>Your ID was rejected. Upload a clearer image or a different ID and try again.</p>}
           {status === 'REJECTED' && user!.rejectionReason && <p className="mt-1 font-medium">{user!.rejectionReason}</p>}
           {user!.idNumberMasked && (

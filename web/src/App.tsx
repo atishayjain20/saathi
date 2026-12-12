@@ -46,7 +46,7 @@ function Layout() {
           {user && (
             <nav aria-label="Main" className="flex flex-wrap items-center">
               <Link to="/home" className={navLink}>Home</Link>
-              {user.profileComplete && <Link to="/requests" className={navLink}>Requests</Link>}
+              {user.profileComplete && <Link to="/requests" className={navLink}>Matches</Link>}
               <Link to="/profile" className={navLink}>Profile</Link>
               <Link to="/verify" className={navLink}>ID check</Link>
               <Link to="/settings" className={navLink}>Settings</Link>

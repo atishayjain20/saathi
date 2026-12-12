@@ -1,5 +1,6 @@
-import { Gender, LookingFor, Prisma } from '@prisma/client';
+import { Gender, LookingFor, Prisma, Trip } from '@prisma/client';
 import { notBlockedWith } from '../blocks/block-filter';
+import { toDate, todayIST } from './dates';
 
 // The two-way gender rule (product doc, section 5). "Other" is only ever allowed by ANY.
 export const lookingForAllows = (lookingFor: LookingFor, gender: Gender) =>
@@ -14,9 +15,32 @@ export const lookingForsAllowing = (gender: Gender) =>
 export const gendersAllowedBy = (lookingFor: LookingFor) =>
   Object.values(Gender).filter((gender) => lookingForAllows(lookingFor, gender));
 
-// Owners a viewer may see trips of: not banned, not deleted, no block in either direction. Search and new requests both use it.
+// Owners a viewer may see trips of: not banned, not deleted, no block in either direction.
 export const ownerVisibleTo = (viewerId: string): Prisma.UserWhereInput => ({
   bannedAt: null,
   deletedAt: null,
   ...notBlockedWith(viewerId),
 });
+
+// Which trips may be shown to, liked by or matched with the owner `me` of `myTrip` (rules 1-4 of the deck rule).
+// The deck and every swipe check use this one function, so they cannot drift. Rule 5 (not swiped yet) is the deck listing's own filter.
+export const deckWhere = (
+  myTrip: Pick<Trip, 'sourceCityId' | 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor'>,
+  me: { id: string; gender: Gender },
+  now = new Date(),
+): Prisma.TripWhereInput => {
+  const today = toDate(todayIST(now));
+  return {
+    sourceCityId: myTrip.sourceCityId,
+    destCityId: myTrip.destCityId,
+    status: 'OPEN',
+    ownerId: { not: me.id },
+    // Dates overlap, and the trip has not ended yet.
+    dateFrom: { lte: myTrip.dateTo },
+    dateTo: { gte: myTrip.dateFrom > today ? myTrip.dateFrom : today },
+    // The trip accepts my gender ...
+    lookingFor: { in: lookingForsAllowing(me.gender) },
+    // ... and my trip's preference accepts the owner's gender.
+    owner: { ...ownerVisibleTo(me.id), gender: { in: gendersAllowedBy(myTrip.lookingFor) } },
+  };
+};

@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateTripDto, SearchTripsDto } from './dto';
+import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
 
 async function errorsFor<T extends object>(cls: new () => T, body: object) {
   const errors = await validate(plainToInstance(cls, body), { whitelist: true, forbidNonWhitelisted: true });
@@ -32,21 +32,24 @@ describe('CreateTripDto', () => {
   });
 });
 
-describe('SearchTripsDto (query strings arrive as text)', () => {
-  const valid = { sourceCityId: '1', destCityId: '2', dateFrom: '2027-01-10', dateTo: '2027-01-12' };
-
-  it('accepts text numbers, and defaults lookingFor and page', async () => {
-    const dto = plainToInstance(SearchTripsDto, valid);
-    expect(await validate(dto)).toEqual([]);
-    expect(dto).toMatchObject({ sourceCityId: 1, destCityId: 2, lookingFor: 'ANY', page: 1 });
+describe('DeckQueryDto', () => {
+  it('takes an optional trip id as the cursor', async () => {
+    expect(await errorsFor(DeckQueryDto, {})).toEqual([]);
+    expect(await errorsFor(DeckQueryDto, { after: '11111111-1111-4111-8111-111111111111' })).toEqual([]);
+    expect(await errorsFor(DeckQueryDto, { after: 'not-a-uuid' })).toEqual(['after']);
+    expect(await errorsFor(DeckQueryDto, { page: '2' })).toEqual(['page']);
   });
+});
 
-  it('rejects a missing city or date, an unknown lookingFor and a page below 1', async () => {
-    expect(await errorsFor(SearchTripsDto, { ...valid, sourceCityId: undefined })).toEqual(['sourceCityId']);
-    expect(await errorsFor(SearchTripsDto, { ...valid, dateTo: undefined })).toEqual(['dateTo']);
-    expect(await errorsFor(SearchTripsDto, { ...valid, lookingFor: 'ALL' })).toEqual(['lookingFor']);
-    expect(await errorsFor(SearchTripsDto, { ...valid, page: '0' })).toEqual(['page']);
-    expect(await errorsFor(SearchTripsDto, { ...valid, page: '1000' })).toEqual([]);
-    expect(await errorsFor(SearchTripsDto, { ...valid, page: '1001' })).toEqual(['page']);
+describe('SwipeDto', () => {
+  const valid = { targetTripId: '11111111-1111-4111-8111-111111111111', action: 'LIKE' };
+
+  it('needs a trip id and LIKE or PASS, nothing else', async () => {
+    expect(await errorsFor(SwipeDto, valid)).toEqual([]);
+    expect(await errorsFor(SwipeDto, { ...valid, action: 'PASS' })).toEqual([]);
+    expect(await errorsFor(SwipeDto, { ...valid, action: 'MAYBE' })).toEqual(['action']);
+    expect(await errorsFor(SwipeDto, { ...valid, targetTripId: 'x' })).toEqual(['targetTripId']);
+    expect(await errorsFor(SwipeDto, { action: 'LIKE' })).toEqual(['targetTripId']);
+    expect(await errorsFor(SwipeDto, { ...valid, ownerId: 'x' })).toEqual(['ownerId']);
   });
 });

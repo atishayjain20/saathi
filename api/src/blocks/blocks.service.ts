@@ -22,7 +22,7 @@ export class BlocksService {
       await tx.block.createMany({ data: [{ blockerId, blockedId }], skipDuplicates: true });
       return tx.request.updateManyAndReturn({
         where: {
-          status: { in: ['PENDING', 'ACCEPTED'] },
+          status: 'ACCEPTED',
           OR: [
             { fromUserId: blockerId, toUserId: blockedId },
             { fromUserId: blockedId, toUserId: blockerId },

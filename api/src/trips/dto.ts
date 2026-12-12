@@ -1,6 +1,6 @@
-import { LookingFor, TripMode } from '@prisma/client';
-import { Transform, Type } from 'class-transformer';
-import { IsEnum, IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import { LookingFor, SwipeAction, TripMode } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import { IsEnum, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { IsDateOnly, Optional, trim } from '../common/validation';
 
 export class CreateTripDto {
@@ -31,31 +31,17 @@ export class CreateTripDto {
   note?: string;
 }
 
-// Query-string values arrive as text, hence the Type conversions.
-export class SearchTripsDto {
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  sourceCityId: number;
+export class DeckQueryDto {
+  // The id of the last card the client holds.
+  @Optional()
+  @IsUUID()
+  after?: string;
+}
 
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  destCityId: number;
+export class SwipeDto {
+  @IsUUID()
+  targetTripId: string;
 
-  @IsDateOnly()
-  dateFrom: string;
-
-  @IsDateOnly()
-  dateTo: string;
-
-  // The searcher's own preference.
-  @IsEnum(LookingFor)
-  lookingFor: LookingFor = LookingFor.ANY;
-
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(1000)
-  page: number = 1;
+  @IsEnum(SwipeAction)
+  action: SwipeAction;
 }

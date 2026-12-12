@@ -143,12 +143,13 @@ export class UsersService {
       await tx.trip.updateMany({ where: { ownerId: userId, status: 'OPEN' }, data: { status: 'CLOSED' } });
       // Free text the person wrote.
       await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
-      await tx.request.updateMany({ where: { fromUserId: userId }, data: { message: null } });
       await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       await tx.notification.deleteMany({ where: { userId } });
+      // Likes and passes are private: none of them, made by or about this person, outlives the account.
+      await tx.swipe.deleteMany({ where: { OR: [{ trip: { ownerId: userId } }, { targetTrip: { ownerId: userId } }] } });
       if (user.phone) await tx.otpCode.deleteMany({ where: { phone: user.phone } });
       return tx.request.updateManyAndReturn({
-        where: { status: { in: ['PENDING', 'ACCEPTED'] }, OR: [{ fromUserId: userId }, { toUserId: userId }] },
+        where: { status: 'ACCEPTED', OR: [{ fromUserId: userId }, { toUserId: userId }] },
         data: { status: 'CANCELLED' },
         select: { id: true, fromUserId: true, toUserId: true },
       });

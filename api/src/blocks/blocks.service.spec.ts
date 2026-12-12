@@ -27,7 +27,7 @@ describe('BlocksService.block', () => {
     await expect(setup({ id: OTHER, deletedAt: new Date() }).service.block(ME, OTHER)).rejects.toMatchObject({ status: 404 });
   });
 
-  it('stores the block once (a repeat is fine) and cancels PENDING and ACCEPTED requests between the two, in one transaction', async () => {
+  it('stores the block once (a repeat is fine) and cancels the ACCEPTED matches between the two, in one transaction', async () => {
     const { service, prisma, realtime } = setup();
 
     await service.block(ME, OTHER);
@@ -37,7 +37,7 @@ describe('BlocksService.block', () => {
     expect(prisma.block.createMany.mock.calls[0][0]).toEqual({ data: [{ blockerId: ME, blockedId: OTHER }], skipDuplicates: true });
     expect(prisma.request.updateManyAndReturn.mock.calls[0][0]).toEqual({
       where: {
-        status: { in: ['PENDING', 'ACCEPTED'] },
+        status: 'ACCEPTED',
         OR: [
           { fromUserId: ME, toUserId: OTHER },
           { fromUserId: OTHER, toUserId: ME },

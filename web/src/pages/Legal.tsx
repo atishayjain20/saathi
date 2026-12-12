@@ -39,14 +39,14 @@ export function Privacy() {
           'Your mobile phone number, to log you in with a one-time code (OTP).',
           'Your profile: name, photo, date of birth, gender, home city, languages and a short bio.',
           'Your ID: the type of ID, the masked ID number (for example XXXX-XXXX-1234) and a picture of the ID. We never store a full ID number. Upload only a masked Aadhaar, not a full one.',
-          'Your trips, the requests you send and receive, and the messages you write in chats.',
+          'Your trips, your likes and skips, your matches, and the messages you write in chats.',
           'Your blocks, your reports about others, and reports about you.',
           'Notifications we show you in the app.',
         ])}
       </Section>
       <Section title="Why we collect it">
         {bullets([
-          'To run Saathi: log you in, show your profile and trips to people who may travel with you, and let you chat after both of you agree.',
+          'To run Saathi: log you in, show your profile and trips to people who may travel with you, and let you chat after you match.',
           'To keep people safe: we check every ID by hand and review reports. Your age is shown to others, not your date of birth.',
           'To follow the law and to answer complaints.',
         ])}
@@ -55,7 +55,7 @@ export function Privacy() {
       <Section title="Who sees what">
         {bullets([
           'Other travellers who match your search can see your photo, name, age, gender, home city, languages, bio and trips. People you have blocked, and people who have blocked you, cannot.',
-          'The person you send a request to sees your request message. Chat messages are seen only by the two people in the chat.',
+          'Nobody is told when you like or skip them. You and another traveller are told only when you both like each other\'s trips. Chat messages are seen only by the two people in the chat.',
           'Your phone number is shown to another person only when you choose to share it, and only to that person in that chat. You can stop sharing at any time. Numbers you have already seen cannot be taken back, so share with care.',
           'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
@@ -64,7 +64,7 @@ export function Privacy() {
       </Section>
       <Section title="How long we keep it">
         <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>
-        <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your chat messages, request notes and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your requests are cancelled.</p>
+        <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your matches end.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
       </Section>
       <Section title="Your rights under the Digital Personal Data Protection Act, 2023">
@@ -100,7 +100,7 @@ export function Terms() {
       <Section title="Your account">
         {bullets([
           'Give true information, and use your own phone number, photo and ID. One person, one account.',
-          'You can post trips and search without verification. To send or accept requests, your ID must be verified. We check IDs by hand and aim to finish within 24 hours.',
+          'You can post trips and browse travellers without verification. To like a traveller, your ID must be verified. We check IDs by hand and aim to finish within 24 hours.',
           'Keep your phone secure. You are responsible for what happens in your account.',
         ])}
       </Section>

@@ -32,7 +32,7 @@ function BlockedUsers() {
   return (
     <section aria-labelledby="blocked-heading">
       <h2 id="blocked-heading" className="text-lg font-semibold">Blocked people</h2>
-      <p className="hint">Blocked people cannot see your trips, requests or messages, and you cannot see theirs.</p>
+      <p className="hint">Blocked people cannot see your trips or messages, and you cannot see theirs.</p>
       <div className="mt-3">
         {loading && <p role="status">Loading…</p>}
         {error && <LoadFailed messages={error} onRetry={retry} />}
@@ -72,7 +72,7 @@ function DeleteAccount() {
   return (
     <section aria-labelledby="delete-heading">
       <h2 id="delete-heading" className="text-lg font-semibold">Delete account</h2>
-      <p className="mt-1">This removes your profile, photo, ID image, ID details and phone number, closes your trips and cancels your requests. It cannot be undone.</p>
+      <p className="mt-1">This removes your profile, photo, ID image, ID details and phone number, closes your trips and ends your matches. It cannot be undone.</p>
       <button type="button" className="btn-secondary mt-3" onClick={() => setOpen(true)}>Delete my account</button>
       {open && (
         <ConfirmDialog
@@ -87,7 +87,7 @@ function DeleteAccount() {
           }}
         >
           <p>Deleting your account removes your profile, photo, ID image and ID details, phone number and notifications.</p>
-          <p className="mt-2">Your chat messages, request notes and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your requests are cancelled.</p>
+          <p className="mt-2">Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your matches end.</p>
           <p className="mt-2">We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
           <p className="mt-2 font-medium">This cannot be undone.</p>
           <label htmlFor="delete-confirm" className="label mt-3">Type DELETE to confirm</label>

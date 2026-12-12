@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { acceptRequest, createVerifiedUser, dayFromNow, fillRoute, newName, openPage, postTrip, sendRequest } from '../helpers/app'
+import { createVerifiedUser, dayFromNow, matchTrips, newName, openDeckList, openPage, postTrip } from '../helpers/app'
 
 // BR-12: after a block neither side sees the other's trips, and the open chat closes.
 // Each test has its own route, so the two do not see each other's trips.
@@ -8,15 +8,17 @@ type Route = { from: string; to: string; dateFrom: string; dateTo: string }
 const searchRoute: Route = { from: 'Pune', to: 'Mahabaleshwar', dateFrom: dayFromNow(70), dateTo: dayFromNow(72) }
 const chatRoute: Route = { from: 'Nashik', to: 'Jodhpur', dateFrom: dayFromNow(74), dateTo: dayFromNow(76) }
 
-// Two verified users, each with a trip on the same route, and an accepted request (open chat) between them.
+// Two verified users, each with two trips on the same route. The first pair of trips is matched (open chat); the second
+// pair is not swiped, so it is still in the other person's deck until the block.
 async function acceptedChat(admin: Page, route: Route) {
   const blocker = await createVerifiedUser(admin, { name: newName('Bela'), gender: 'FEMALE' })
   const blocked = await createVerifiedUser(admin, { name: newName('Kabir'), gender: 'MALE' })
   const blockedTrip = await postTrip(blocked, { ...route, lookingFor: 'ANY' })
-  await postTrip(blocker, { ...route, lookingFor: 'ANY' })
-  const request = await sendRequest(blocker, blockedTrip.id)
-  await acceptRequest(blocked, request.id)
-  return { blocker, blocked, request }
+  const blockerTrip = await postTrip(blocker, { ...route, lookingFor: 'ANY' })
+  const request = await matchTrips(blocker, blockerTrip.id, blocked, blockedTrip.id)
+  const blockerSecondTrip = await postTrip(blocker, { ...route, lookingFor: 'ANY' })
+  const blockedSecondTrip = await postTrip(blocked, { ...route, lookingFor: 'ANY' })
+  return { blocker, blocked, request, blockerSecondTrip, blockedSecondTrip }
 }
 
 async function blockFromChat(page: Page, requestId: string) {
@@ -24,37 +26,35 @@ async function blockFromChat(page: Page, requestId: string) {
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Block' }).click()
   await page.getByRole('button', { name: 'Yes, block' }).click()
-  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Matches' })).toBeVisible()
 }
 
-async function searchFor(page: Page, owner: { name: string }, route: Route) {
-  await page.goto('/search')
-  await fillRoute(page, route)
-  await page.getByRole('button', { name: 'Search' }).click()
-  return page.getByRole('region', { name: 'Search results' }).getByRole('article', { name: owner.name, exact: true })
-}
-
-test('blocking removes both trips from search for both people', async ({ admin, browser }) => {
-  const { blocker, blocked, request } = await acceptedChat(admin, searchRoute)
+test('blocking removes both people from each other\'s deck', async ({ admin, browser }) => {
+  const { blocker, blocked, request, blockerSecondTrip, blockedSecondTrip } = await acceptedChat(admin, searchRoute)
   const blockerPage = await openPage(browser, blocker)
   const blockedPage = await openPage(browser, blocked)
 
-  // Before the block the blocker finds the trip.
-  await expect(await searchFor(blockerPage, blocked, searchRoute)).toBeVisible()
+  // Before the block each finds the other in the deck of their second trip.
+  const blockerDeck = await openDeckList(blockerPage, blockerSecondTrip.id)
+  await expect(blockerDeck.getByRole('heading', { name: blocked.name, exact: true }).first()).toBeVisible()
+  const blockedDeck = await openDeckList(blockedPage, blockedSecondTrip.id)
+  await expect(blockedDeck.getByRole('heading', { name: blocker.name, exact: true }).first()).toBeVisible()
 
   await blockFromChat(blockerPage, request.id)
 
-  // Blocker no longer finds the blocked user's trip, and the blocked user no longer finds the blocker's trip.
-  await searchFor(blockerPage, blocked, searchRoute)
-  await expect(blockerPage.getByText('No travellers found for this route and these dates yet.')).toBeVisible()
-  await searchFor(blockedPage, blocker, searchRoute)
-  await expect(blockedPage.getByText('No travellers found for this route and these dates yet.')).toBeVisible()
+  // After it, neither deck has the other person (an empty deck shows the "no more" message).
+  await openDeckList(blockerPage, blockerSecondTrip.id)
+  await expect(blockerPage.getByText('No more travellers for this trip right now')).toBeVisible()
+  await expect(blockerPage.getByRole('heading', { name: blocked.name, exact: true })).toHaveCount(0)
+  await openDeckList(blockedPage, blockedSecondTrip.id)
+  await expect(blockedPage.getByText('No more travellers for this trip right now')).toBeVisible()
+  await expect(blockedPage.getByRole('heading', { name: blocker.name, exact: true })).toHaveCount(0)
 
-  // The request is gone from both lists, and the blocker can see who is blocked in Settings.
-  await blockerPage.goto('/requests?box=outgoing')
-  await expect(blockerPage.getByText('You have not sent any requests yet.')).toBeVisible()
-  await blockedPage.goto('/requests?box=incoming')
-  await expect(blockedPage.getByText('No incoming requests yet.')).toBeVisible()
+  // The match is gone from both Matches lists, and the blocker can see who is blocked in Settings.
+  await blockerPage.goto('/requests')
+  await expect(blockerPage.getByText('No matches yet.')).toBeVisible()
+  await blockedPage.goto('/requests')
+  await expect(blockedPage.getByText('No matches yet.')).toBeVisible()
   await blockerPage.goto('/settings')
   await expect(blockerPage.getByRole('button', { name: `Unblock ${blocked.name}` })).toBeVisible()
 })

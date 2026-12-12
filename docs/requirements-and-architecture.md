@@ -7,7 +7,7 @@ Version 1.0 · 2026-12-12 · Owners: the two founders.
 
 People who travel alone often want a companion for the journey. Saathi lets a solo traveller find other solo travellers going from the same city to the same destination on the same dates, connect with them safely, and travel together.
 
-**Example:** I am going from Jaipur to Manali on 20 January. I search Jaipur → Manali, 20 January, "women only". I see every verified solo traveller on that route around that date whose own preferences also allow me. I send a request. If she accepts, we chat in the app and can choose to share phone numbers.
+**Example:** I post my trip Jaipur → Manali, 20 January, women only. Saathi shows me, one card at a time, every solo traveller on that route around that date whose own preferences also allow me. I swipe right on the ones I like. If she also swipes right on my trip, it is a match: we chat in the app and can choose to share phone numbers.
 
 **Safety is the core product.** Every feature decision favours the traveller's safety and control over growth.
 
@@ -21,16 +21,16 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 | BR-2 | Users must be 18 or older (date of birth captured at sign-up). |
 | BR-3 | Profile: name, photo, date of birth, gender (Male, Female, Other / prefer not to say), home city, languages, short bio. |
 | BR-4 | Government ID upload: masked Aadhaar, driving licence, passport or voter ID. Founders approve or reject it by hand in the admin panel, within 24 hours. |
-| BR-5 | Unverified users can browse and post trips but cannot send or accept requests. |
+| BR-5 | Unverified users can post trips and browse their cards but cannot like a trip. |
 | BR-6 | Post a trip: source city, destination city, date range, travel mode (bus, train, car, bike, flight, other), looking-for gender (Any, Women only, Men only), optional note. |
-| BR-7 | Search trips by source, destination, date and gender preference. |
+| BR-7 | For one of your own open trips, see matching trips of other travellers as swipe cards (default) or a list. Swipe right to like, left to skip. A skip hides that trip for you only, and you can undo the last skip. No one is told about a like or a skip. There is no search without your own trip. |
 | BR-8 | **Two-way gender filter:** a trip appears only if the searcher's preference allows the trip owner **and** the trip owner's preference allows the searcher. Users with gender "Other" match only "Any" preferences. |
-| BR-9 | Send a request on a trip; the owner accepts or declines. One open request per person per trip. |
-| BR-10 | In-app chat unlocks only after acceptance. |
+| BR-9 | A match forms when two verified travellers have liked each other's matching trips. At most 20 likes per day. Ending a match is final for that pair of trips. |
+| BR-10 | In-app chat unlocks only for a match. Either person can end it. |
 | BR-11 | Phone sharing per connection: each person can tap "Share my number" and can stop sharing at any time. Numbers are never shown otherwise. |
 | BR-12 | Block a user: neither side sees the other's trips, requests or messages again. |
 | BR-13 | Report a user (reason plus text). Founders review reports within 24 hours and can ban users. A banned phone number cannot sign up again. |
-| BR-14 | Notifications inside the app for new requests, acceptances and messages. |
+| BR-14 | Notifications inside the app for new matches and messages. |
 | BR-15 | Admin panel: ID verification queue, reports queue, ban or unban, audit log. |
 | BR-16 | Legal: privacy policy, terms, 18+ confirmation, account deletion, grievance officer contact. |
 | BR-17 | Language: English. Market: India. Price: free. |
@@ -96,17 +96,21 @@ Phone browser (PWA)
 - `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, bannedAt, deletedAt
 - `City`: fixed list of Indian cities
 - `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, mode, lookingFor, note, status (OPEN, CLOSED)
-- `Request`: trip, fromUser, toUser, status (PENDING, ACCEPTED, DECLINED, CANCELLED), phoneSharedByFrom, phoneSharedByTo
+- `Swipe`: trip, target trip, action (LIKE, PASS)
+- `Request` (a match): trip, fromUser, toUser, status (ACCEPTED, CANCELLED), phoneSharedByFrom, phoneSharedByTo
 - `Message`: request, sender, body, createdAt
 - `Block`, `Report`, `OtpCode`, `RefreshToken`, `BannedPhone`, `AuditLog`, `Notification`
 
-### Matching rule (search)
+### Matching rule (deck)
 
-A trip T is shown to searcher S when all of these hold:
+A trip T is shown to the owner S of trip M when all of these hold:
 1. Same source city and destination city.
-2. T's date range overlaps the searched date range.
-3. T's looking-for allows S's gender, and S's chosen preference allows T's owner's gender ("Other" matches only "Any").
+2. T's date range overlaps M's.
+3. T's looking-for allows S's gender, and M's looking-for allows T's owner's gender ("Other" matches only "Any").
 4. Neither has blocked the other; the owner is not banned or deleted; T is open; T is not S's own trip.
+5. S has not liked or skipped T from M.
+
+A match needs both likes, both owners verified, and rules 1-4 true in both directions at the moment of the second like. Full design: `docs/swipe-matching-design.md`.
 
 All rules are enforced in the API service layer and covered by tests.
 

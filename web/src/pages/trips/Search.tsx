@@ -1,205 +1,275 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, errorMessages, type City, type Gender, type LookingFor, type TripMode } from '../../api'
-import { Avatar, Card, LoadFailed, Menu, nameOrFallback } from '../../components'
-import { addDays, formatDateRange, todayIST } from '../../dates'
-import { GENDER_LABEL, LOOKING_FOR, MODE_LABEL } from '../../labels'
+import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
+import { ConfirmDialog, Dialog, LoadFailed, nameOrFallback } from '../../components'
+import { formatDate, isOpenTrip } from '../../dates'
 import ReportDialog from '../../ReportDialog'
-import { validateSearch } from '../../validation'
-import SendRequestDialog from '../requests/SendRequestDialog'
-import { emptyRoute, focusFirstInvalid, RouteFields, type Route } from './RouteFields'
+import { useApiData } from '../../useApiData'
+import { DeckCard, DeckRow, SwipeButtons, type Action } from './SwipeCard'
 
-interface Result {
-  id: string
-  sourceCity: City
-  destCity: City
-  dateFrom: string
-  dateTo: string
-  mode: TripMode
-  lookingFor: LookingFor
-  note: string | null
-  owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; photoUrl: string | null; verified: boolean }
-}
-interface Page {
-  items: Result[]
-  page: number
-  hasMore: boolean
+/** Ask for the next page when this few cards are left. */
+const LOW_WATER = 3
+const FLY_OFF_MS = 200
+const NO_LONGER_AVAILABLE = 'That traveller is no longer available.'
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+interface Problem {
+  messages: string[]
+  verify?: boolean
 }
 
-// The search lives in the URL query so it survives a reload. City names are kept next to the ids
-// so the form can show them again without another request.
-const cityToParams = (prefix: string, city: City) => ({ [`${prefix}Id`]: String(city.id), [`${prefix}Name`]: city.name, [`${prefix}State`]: city.state })
+function Deck({ tripId }: { tripId: string }) {
+  const [items, setItems] = useState<DeckItem[]>([])
+  const [hasMore, setHasMore] = useState(true)
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string[] | null>(null)
+  const [view, setView] = useState<'cards' | 'list'>('cards')
+  /** Skips made in this visit that Undo can still bring back. */
+  const [skips, setSkips] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [leaving, setLeaving] = useState<{ id: string; action: Action } | null>(null)
+  /** Goes up each time a card or row goes away, so focus can move on. */
+  const [focusTick, setFocusTick] = useState(0)
+  const [announcement, setAnnouncement] = useState('')
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [match, setMatch] = useState<{ name: string; requestId: string } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'report' | 'block'; owner: DeckItem['owner'] } | null>(null)
+  const cursor = useRef<string | undefined>(undefined)
+  const fetching = useRef(false)
+  const mounted = useRef(false)
+  const area = useRef<HTMLDivElement>(null)
 
-function routeToParams(route: Route) {
-  return new URLSearchParams({
-    ...cityToParams('sourceCity', route.source!),
-    ...cityToParams('destCity', route.dest!),
-    dateFrom: route.dateFrom,
-    dateTo: route.dateTo,
-    lookingFor: route.lookingFor,
-  })
-}
-
-function cityFromParams(params: URLSearchParams, prefix: string): City | null {
-  const id = Number(params.get(`${prefix}Id`))
-  const name = params.get(`${prefix}Name`)
-  return id > 0 && name ? { id, name, state: params.get(`${prefix}State`) ?? '' } : null
-}
-
-function routeFromParams(params: URLSearchParams): Route | null {
-  const source = cityFromParams(params, 'sourceCity')
-  const dest = cityFromParams(params, 'destCity')
-  const dateFrom = params.get('dateFrom')
-  const dateTo = params.get('dateTo')
-  const lookingFor = LOOKING_FOR.find((l) => l.value === params.get('lookingFor'))?.value
-  return source && dest && dateFrom && dateTo && lookingFor ? { source, dest, dateFrom, dateTo, lookingFor } : null
-}
-
-const searchPath = (route: Route, page: number) =>
-  `/trips/search?${new URLSearchParams({
-    sourceCityId: String(route.source!.id),
-    destCityId: String(route.dest!.id),
-    dateFrom: route.dateFrom,
-    dateTo: route.dateTo,
-    lookingFor: route.lookingFor,
-    page: String(page),
-  })}`
-
-function ResultCard({ trip }: { trip: Result }) {
-  const [dialog, setDialog] = useState<'request' | 'report' | null>(null)
-  const [sent, setSent] = useState(false)
-  const sentNote = useRef<HTMLParagraphElement>(null)
-  const name = nameOrFallback(trip.owner.name)
-
-  // The Send request button disappears once sent, so focus moves to the confirmation instead of being lost.
   useEffect(() => {
-    if (sent) sentNote.current?.focus()
-  }, [sent])
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
-  return (
-    <Card title={name}>
-      <div className="flex gap-3">
-        <Avatar url={trip.owner.photoUrl} name={trip.owner.name} />
-        <div className="grow">
-          <h2 className="text-lg font-semibold">{name}</h2>
-          {trip.owner.verified && <p className="inline-block rounded-full bg-teal-100 px-2 text-sm font-medium text-teal-900">Verified</p>}
-          <p>{trip.owner.age}, {GENDER_LABEL[trip.owner.gender]}</p>
-          {trip.owner.homeCity && <p>{trip.owner.homeCity.name}, {trip.owner.homeCity.state}</p>}
+  async function loadMore() {
+    if (fetching.current) return
+    fetching.current = true
+    try {
+      const page = await api<DeckPage>(`/trips/${tripId}/deck${cursor.current ? `?after=${cursor.current}` : ''}`)
+      if (!mounted.current) return
+      cursor.current = page.items.at(-1)?.id
+      setItems((now) => [...now, ...page.items.filter((item) => !now.some((held) => held.id === item.id))])
+      setHasMore(page.hasMore && page.items.length > 0)
+      setLoaded(true)
+    } catch (error) {
+      if (mounted.current) setLoadError(errorMessages(error))
+    } finally {
+      fetching.current = false
+    }
+  }
+
+  useEffect(() => {
+    if (!loadError && (!loaded || (hasMore && items.length <= LOW_WATER))) void loadMore()
+  })
+
+  // After a card or row goes away (or the match screen closes), focus moves to the next one, or to the "no more" message.
+  useEffect(() => {
+    if (focusTick === 0 || match || busy) return
+    area.current?.querySelector<HTMLElement>('[data-deck-item]')?.focus()
+  }, [focusTick, match, busy])
+
+  function remove(keep: (item: DeckItem) => boolean) {
+    setItems((now) => now.filter(keep))
+    setFocusTick((n) => n + 1)
+  }
+
+  async function swipe(item: DeckItem, action: Action) {
+    const name = nameOrFallback(item.owner.name)
+    const flyOff = view === 'cards' && !reducedMotion()
+    setBusy(true)
+    setProblem(null)
+    if (flyOff) setLeaving({ id: item.id, action })
+    try {
+      const [result] = await Promise.all([
+        api<SwipeResult>(`/trips/${tripId}/swipes`, { method: 'POST', body: { targetTripId: item.id, action } }),
+        flyOff && new Promise((resolve) => setTimeout(resolve, FLY_OFF_MS)),
+      ])
+      remove((held) => held.id !== item.id)
+      if (action === 'PASS') setSkips((n) => n + 1)
+      if (result.matched) {
+        setMatch({ name, requestId: result.requestId })
+        setAnnouncement(`It's a match with ${name}`)
+      } else {
+        setAnnouncement(`${action === 'LIKE' ? 'Liked' : 'Skipped'} ${name}`)
+      }
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 0
+      if (status === 404 || status === 409) {
+        remove((held) => held.id !== item.id)
+        setProblem({ messages: [NO_LONGER_AVAILABLE] })
+      } else if (status === 403 && action === 'LIKE') {
+        setProblem({ messages: ['Verify your ID to like travellers'], verify: true })
+      } else if (status === 429) {
+        setProblem({ messages: errorMessages(error).map((message) => `${message}. Try again tomorrow.`) })
+      } else {
+        setProblem({ messages: errorMessages(error) })
+      }
+    } finally {
+      setLeaving(null)
+      setBusy(false)
+    }
+  }
+
+  async function undo() {
+    setBusy(true)
+    setProblem(null)
+    try {
+      const { item } = await api<{ item: DeckItem | null }>(`/trips/${tripId}/swipes/undo`, { method: 'POST' })
+      setSkips((n) => n - 1)
+      if (item) {
+        setItems((now) => [item, ...now.filter((held) => held.id !== item.id)])
+        setAnnouncement(`Brought back ${nameOrFallback(item.owner.name)}`)
+        setFocusTick((n) => n + 1)
+      } else {
+        setProblem({ messages: [NO_LONGER_AVAILABLE] })
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) setSkips(0)
+      setProblem({ messages: errorMessages(error) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handlers = (item: DeckItem) => ({
+    onSwipe: (action: Action) => swipe(item, action),
+    onReport: () => setDialog({ kind: 'report', owner: item.owner }),
+    onBlock: () => setDialog({ kind: 'block', owner: item.owner }),
+  })
+  const undoButton = skips > 0 && (
+    <button type="button" className="btn-secondary" disabled={busy} onClick={undo}>Undo skip</button>
+  )
+  const toggle = (value: 'cards' | 'list', label: string) => (
+    <button
+      type="button"
+      aria-pressed={view === value}
+      onClick={() => setView(value)}
+      className={`inline-flex min-h-11 items-center rounded-lg border px-4 font-medium ${view === value ? 'border-teal-800 bg-teal-800 text-white' : 'border-stone-400 bg-white text-stone-900'}`}
+    >
+      {label}
+    </button>
+  )
+  const top = items[0]
+
+  let body
+  if (items.length > 0) {
+    body =
+      view === 'cards' ? (
+        <div className="mx-auto max-w-sm">
+          <DeckCard key={top.id} item={top} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
+          {/* Sticky, so Skip and Like stay on screen however tall the card is. */}
+          <div className="sticky bottom-0 mt-2 flex items-center justify-center gap-4 bg-stone-50 py-3">
+            <SwipeButtons name={nameOrFallback(top.owner.name)} disabled={busy} onSwipe={(action) => swipe(top, action)} />
+            {undoButton}
+          </div>
         </div>
-        <Menu items={[{ label: 'Report', onSelect: () => setDialog('report') }]} />
-      </div>
-      {trip.owner.languages.length > 0 && <p className="mt-2">Speaks {trip.owner.languages.join(', ')}</p>}
-      <p className="mt-2 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
-      <p>{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</p>
-      {trip.note && <p className="mt-1">{trip.note}</p>}
-      {sent ? (
-        <p ref={sentNote} tabIndex={-1} className="mt-3 font-medium text-teal-800">Request sent</p>
       ) : (
-        <button type="button" className="btn mt-3 w-full" onClick={() => setDialog('request')}>Send request</button>
+        <>
+          <ul aria-label="Travellers" className="space-y-4">
+            {items.map((item) => <DeckRow key={item.id} item={item} disabled={busy} {...handlers(item)} />)}
+          </ul>
+          {undoButton && <div className="mt-3">{undoButton}</div>}
+        </>
+      )
+  } else if (loadError) {
+    body = <LoadFailed messages={loadError} onRetry={() => setLoadError(null)} />
+  } else if (!loaded || hasMore) {
+    body = <p role="status">Loading…</p>
+  } else {
+    body = (
+      <div tabIndex={-1} data-deck-item className="card text-center">
+        <p className="font-medium">No more travellers for this trip right now</p>
+        <p className="mt-1">Check back later, as new trips are posted.</p>
+        {undoButton && <div className="mt-3">{undoButton}</div>}
+      </div>
+    )
+  }
+
+  const blocking = dialog?.kind === 'block' ? dialog.owner : null
+  return (
+    <div ref={area}>
+      <div role="group" aria-label="View" className="mt-3 flex gap-2">
+        {toggle('cards', 'Cards')}
+        {toggle('list', 'List')}
+      </div>
+      <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
+      {problem && (
+        <div role="alert" className="error">
+          {problem.messages.map((message) => <p key={message}>{message}</p>)}
+          {problem.verify && <Link to="/verify" className="underline">Verify now</Link>}
+        </div>
       )}
-      {dialog === 'request' && (
-        <SendRequestDialog tripId={trip.id} ownerName={trip.owner.name} onClose={() => setDialog(null)} onSent={() => { setSent(true); setDialog(null) }} />
+      <div className="mt-4">{body}</div>
+
+      {match && (
+        <Dialog title="It's a match!" onClose={() => setMatch(null)}>
+          <p>You and {match.name} both liked each other's trips. You can chat now.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to={`/chat/${match.requestId}`} className="btn">Start chatting</Link>
+            <button type="button" className="btn-secondary" onClick={() => setMatch(null)}>Keep swiping</button>
+          </div>
+        </Dialog>
       )}
-      {dialog === 'report' && <ReportDialog userId={trip.owner.id} name={trip.owner.name} onClose={() => setDialog(null)} />}
-    </Card>
+      {dialog?.kind === 'report' && <ReportDialog userId={dialog.owner.id} name={dialog.owner.name} onClose={() => setDialog(null)} />}
+      {blocking && (
+        <ConfirmDialog
+          title={`Block ${nameOrFallback(blocking.name)}?`}
+          confirmLabel="Yes, block"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api('/blocks', { method: 'POST', body: { userId: blocking.id } })
+            remove((held) => held.owner.id !== blocking.id)
+            setAnnouncement(`Blocked ${nameOrFallback(blocking.name)}`)
+            setDialog(null)
+          }}
+        >
+          <p>You and {nameOrFallback(blocking.name)} will not see each other's trips or messages. You can unblock in Settings.</p>
+        </ConfirmDialog>
+      )}
+    </div>
   )
 }
 
 export default function Search() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const query = searchParams.toString()
-  const applied = routeFromParams(searchParams)
-  const [route, setRoute] = useState(applied ?? emptyRoute)
-  // Back/Forward changes the URL without touching the form, so refill the form whenever the query changes.
-  const [formQuery, setFormQuery] = useState(query)
-  if (formQuery !== query) {
-    setFormQuery(query)
-    setRoute(applied ?? emptyRoute)
+  const { data, error, loading, retry } = useApiData<Trip[]>('/trips/mine')
+  const [params, setParams] = useSearchParams()
+
+  let content
+  if (loading) {
+    content = <p role="status">Loading…</p>
+  } else if (error) {
+    content = <LoadFailed messages={error} onRetry={retry} />
+  } else {
+    const open = data!.filter(isOpenTrip)
+    const current = open.find((trip) => trip.id === params.get('trip')) ?? open[0]
+    content = current ? (
+      <>
+        <label htmlFor="trip" className="label">Your trip</label>
+        <select id="trip" className="field" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
+          {open.map((trip) => (
+            <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom)}</option>
+          ))}
+        </select>
+        <Deck key={current.id} tripId={current.id} />
+      </>
+    ) : (
+      <div className="card">
+        <p className="font-medium">Post your trip to start matching</p>
+        <p className="mt-1">Travellers are matched on trips: the same route and overlapping dates.</p>
+        <Link to="/trips/new" className="btn mt-3">Post a trip</Link>
+      </div>
+    )
   }
-  const [submitted, setSubmitted] = useState(false)
-  // `forQuery` says which search these results belong to; while it differs from the URL we are loading.
-  const [results, setResults] = useState<(Page & { forQuery: string; error?: string[] }) | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [moreError, setMoreError] = useState<string[]>([])
-
-  useEffect(() => {
-    const searched = routeFromParams(new URLSearchParams(query))
-    if (!searched) return
-    let stale = false
-    api<Page>(searchPath(searched, 1))
-      .then((page) => !stale && setResults({ ...page, forQuery: query }))
-      .catch((error) => !stale && setResults({ items: [], page: 1, hasMore: false, forQuery: query, error: errorMessages(error) }))
-    return () => {
-      stale = true
-    }
-  }, [query, attempt])
-
-  const problems = validateSearch({ sourceCityId: route.source?.id ?? null, destCityId: route.dest?.id ?? null, dateFrom: route.dateFrom, dateTo: route.dateTo })
-  const errors = submitted ? problems : {}
-
-  function search(event: FormEvent) {
-    event.preventDefault()
-    setSubmitted(true)
-    if (Object.keys(problems).length > 0) {
-      focusFirstInvalid(problems)
-      return
-    }
-    setSearchParams(routeToParams(route))
-  }
-
-  async function loadMore() {
-    const startedFor = query
-    setLoadingMore(true)
-    setMoreError([])
-    try {
-      const next = await api<Page>(searchPath(applied!, results!.page + 1))
-      // If the search changed while this page was loading, the page belongs to the old search: drop it.
-      setResults((now) => (now?.forQuery === startedFor ? { ...next, items: [...now.items, ...next.items], forQuery: startedFor } : now))
-    } catch (error) {
-      setMoreError(errorMessages(error))
-    }
-    setLoadingMore(false)
-  }
-
-  const current = applied && results?.forQuery === query ? results : null
 
   return (
     <div>
       <h1 className="text-2xl font-bold">Find travellers</h1>
-      <form onSubmit={search} noValidate className="mt-4 space-y-5">
-        <RouteFields route={route} onChange={setRoute} errors={errors} maxDate={addDays(todayIST(), 365)} />
-        <button type="submit" className="btn w-full">Search</button>
-      </form>
-
-      {applied && (
-        <section aria-label="Search results" className="mt-6">
-          {!current && <p role="status">Searching…</p>}
-          {current?.error && <LoadFailed messages={current.error} onRetry={() => { setResults(null); setAttempt((n) => n + 1) }} />}
-          {current && !current.error && current.items.length === 0 && (
-            <div className="card">
-              <p>No travellers found for this route and these dates yet.</p>
-              <p className="mt-1">Post your own trip so others going your way can find you.</p>
-              <Link to="/trips/new" className="btn mt-3 w-full">Post a trip</Link>
-            </div>
-          )}
-          {current && current.items.length > 0 && (
-            <ul className="space-y-4">
-              {current.items.map((trip) => (
-                <li key={trip.id}>
-                  <ResultCard trip={trip} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {moreError.length > 0 && <div role="alert" className="error mt-3">{moreError.map((message) => <p key={message}>{message}</p>)}</div>}
-          {current?.hasMore && (
-            <button type="button" className="btn-secondary mt-4 w-full" disabled={loadingMore} onClick={loadMore}>
-              {loadingMore ? 'Loading…' : 'Load more'}
-            </button>
-          )}
-        </section>
-      )}
+      <div className="mt-4">{content}</div>
     </div>
   )
 }

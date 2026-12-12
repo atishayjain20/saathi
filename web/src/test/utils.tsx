@@ -115,11 +115,10 @@ export function dateInDays(days: number) {
   return new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }
 
-/** A request as GET /requests returns it. */
+/** A match as GET /requests returns it. */
 export const requestItem = (id: string, over: Record<string, unknown> = {}, otherUser: Record<string, unknown> = {}) => ({
   id,
-  status: 'PENDING',
-  message: 'Can I join your trip?',
+  status: 'ACCEPTED',
   createdAt: '2027-01-05T10:00:00.000Z',
   trip: {
     id: 't1',
@@ -131,6 +130,45 @@ export const requestItem = (id: string, over: Record<string, unknown> = {}, othe
   },
   otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: `${API}/photos/o1.jpg`, verified: true, ...otherUser },
   unreadCount: 0,
+  ...over,
+})
+
+/** One of my own trips as GET /trips/mine returns it. Dates are in the future so the trip counts as open. */
+export const myTrip = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+  dateFrom: dateInDays(30),
+  dateTo: dateInDays(34),
+  mode: 'BUS',
+  lookingFor: 'ANY',
+  note: null,
+  status: 'OPEN',
+  ...over,
+})
+
+/** A card as GET /trips/:id/deck returns it. */
+export const deckItem = (id: string, over: Record<string, unknown> = {}, owner: Record<string, unknown> = {}) => ({
+  id,
+  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+  dateFrom: '2027-01-20',
+  dateTo: '2027-01-24',
+  mode: 'BUS',
+  lookingFor: 'ANY',
+  note: null,
+  owner: {
+    id: `owner-${id}`,
+    name: 'Meera Nair',
+    age: 29,
+    gender: 'FEMALE',
+    homeCity: { id: 3, name: 'Pune', state: 'Maharashtra' },
+    languages: ['English', 'Hindi'],
+    bio: 'Love hill stations and chai.',
+    photoUrl: `${API}/photos/${id}.jpg`,
+    verified: true,
+    ...owner,
+  },
   ...over,
 })
 
