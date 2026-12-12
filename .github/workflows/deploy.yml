@@ -1,0 +1,122 @@
+# On every push to main: CI, then API image to GHCR, deploy to the Oracle VM (with automatic rollback), then the website.
+# Secrets (names only, set in GitHub -> Settings -> Secrets and variables -> Actions):
+#   VM_HOST, VM_USER, VM_SSH_KEY, VM_SSH_KNOWN_HOSTS, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+# Variables: API_URL (https://api.<domain>, built into the website), CF_PAGES_PROJECT
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a second push waits instead of cutting the first one off.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  api-image:
+    if: github.ref == 'refs/heads/main'
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name (GHCR needs lowercase)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/saathi-api" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v7
+        with:
+          context: api
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          # Links the package to this repository, so the workflow's own token may pull it later.
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-api:
+    if: github.ref == 'refs/heads/main'
+    needs: api-image
+    runs-on: ubuntu-24.04
+    # Create a GitHub Environment named "production" to add required reviewers (optional).
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VM_SSH_KNOWN_HOSTS }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+        run: |
+          install -m 700 -d .ssh
+          printf '%s\n' "$SSH_KEY" > .ssh/id_deploy
+          chmod 600 .ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > .ssh/known_hosts
+          # The VM's host key must match the pinned one; a changed key stops the deploy.
+          printf 'Host vm\n  HostName %s\n  User %s\n  IdentityFile %s/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile %s/.ssh/known_hosts\n' \
+            "$VM_HOST" "$VM_USER" "$PWD" "$PWD" > .ssh/config
+      - name: Copy deploy files to the VM (never the .env.production, which lives on the VM only)
+        run: tar -C deploy --exclude=./test -cf - . | ssh -F .ssh/config vm 'mkdir -p ~/saathi && tar -C ~/saathi -xf -'
+      - name: Let the VM pull the private image for this run only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GH_TOKEN" | ssh -F .ssh/config vm "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+      - name: Deploy (backup, migrate, start, health check, automatic rollback)
+        run: ssh -F .ssh/config vm "cd ~/saathi && ./deploy.sh '${{ needs.api-image.outputs.tag }}'"
+      - name: Remove the registry login from the VM
+        if: always()
+        run: ssh -F .ssh/config vm 'docker logout ghcr.io'
+
+  # After the API, so the website never calls an endpoint that is not live yet. Skipped if the API deploy fails.
+  deploy-web:
+    if: github.ref == 'refs/heads/main'
+    needs: deploy-api
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Build with the production API address
+        working-directory: web
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: |
+          test -n "$VITE_API_URL" || { echo "Set the repository variable API_URL (https://api.<domain>)"; exit 1; }
+          npm run build
+      - name: Publish to Cloudflare Pages
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+        run: npx --yes wrangler@4 pages deploy dist --project-name "$CF_PAGES_PROJECT" --branch main --commit-dirty=true

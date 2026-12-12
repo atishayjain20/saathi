@@ -1,0 +1,29 @@
+{
+	# Let's Encrypt sends certificate expiry warnings here.
+	email {$ACME_EMAIL}
+	# Only TCP 80/443 are open on the VM, so do not advertise HTTP/3 (UDP).
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	log
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Photos and ID images go straight to R2 through presigned links, so API bodies are small.
+	request_body {
+		max_size 1MB
+	}
+
+	# Plain reverse_proxy also carries the WebSocket upgrade for Socket.IO (/socket.io/, namespace /chat).
+	reverse_proxy api:3000
+}

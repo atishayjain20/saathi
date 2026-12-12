@@ -1,0 +1,25 @@
+# Local test only (see test/smoke.sh): adds a throwaway MinIO in place of R2 and lets the API boot with SMS_PROVIDER=console,
+# which production mode refuses. Never used on the VM.
+services:
+  api:
+    environment:
+      NODE_ENV: development
+    depends_on:
+      minio:
+        condition: service_healthy
+  backup:
+    depends_on:
+      minio:
+        condition: service_healthy
+  # Docker Hub's minio/minio image was removed; this is the frozen copy the dev compose file also uses.
+  minio:
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY}
+      MINIO_DEFAULT_BUCKETS: ${S3_BUCKET},${BACKUP_S3_BUCKET}
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

@@ -1,0 +1,3 @@
+# Live values and state: they exist only on the VM.
+.env.production
+.deployed.env

@@ -1,0 +1,122 @@
+# Production stack for the Oracle VM: Caddy (HTTPS) -> API -> Postgres, plus a nightly backup to R2.
+# Run it only through deploy.sh. Secrets come from .env.production on the VM (see .env.production.example).
+# Not "saathi": that is the project name of the local dev compose file, and its volumes must never be shared.
+name: saathi-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: saathi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: saathi
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saathi -d saathi"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    logging: *logging
+    # No "ports": only containers on this stack's network can reach the database.
+
+  # One-shot: applies pending migrations and the (repeatable) city seed, then exits.
+  migrate:
+    image: ${API_IMAGE:?set API_IMAGE in .env.production}:${API_TAG:?run through deploy.sh}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://saathi:${POSTGRES_PASSWORD}@postgres:5432/saathi
+    command: ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node prisma/seed.ts"]
+    logging: *logging
+
+  api:
+    image: ${API_IMAGE}:${API_TAG}
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: postgresql://saathi:${POSTGRES_PASSWORD}@postgres:5432/saathi
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.production}
+      PHONE_HASH_SECRET: ${PHONE_HASH_SECRET:?set PHONE_HASH_SECRET in .env.production}
+      WEB_ORIGIN: ${WEB_ORIGIN:?set WEB_ORIGIN in .env.production}
+      SMS_PROVIDER: ${SMS_PROVIDER:?set SMS_PROVIDER in .env.production}
+      ADMIN_PHONES: ${ADMIN_PHONES:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT in .env.production}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env.production}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env.production}
+      S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET in .env.production}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    # No "ports": Caddy reaches it as api:3000 on the stack's network.
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env.production}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env.production}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Keeps the HTTPS certificates across restarts (Let's Encrypt rate-limits new certificates).
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+  # Nightly pg_dump to R2, copies older than 7 days deleted. Also runs once at start, so bad R2 values show up at once.
+  backup:
+    build: ./backup
+    image: saathi-backup:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:?set BACKUP_S3_ENDPOINT in .env.production}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:?set BACKUP_S3_BUCKET in .env.production}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:?set BACKUP_S3_ACCESS_KEY_ID in .env.production}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:?set BACKUP_S3_SECRET_ACCESS_KEY in .env.production}
+      BACKUP_TIME_UTC: ${BACKUP_TIME_UTC:-20:30}
+    healthcheck:
+      # Unhealthy when the last successful backup is older than 26 hours.
+      test: ["CMD", "backup.sh", "check"]
+      interval: 15m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
