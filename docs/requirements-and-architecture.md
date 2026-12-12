@@ -67,7 +67,7 @@ Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), p
 ```
 Phone browser (PWA)
    │  HTTPS
-   ├──► Cloudflare Pages ─ static React website
+   ├──► GitHub Pages ─ static React website
    │
    └──► Oracle Cloud Always-Free VM (India region), Docker Compose
           ├─ Caddy (HTTPS, reverse proxy)
@@ -89,7 +89,7 @@ Phone browser (PWA)
 | Files | Cloudflare R2 (S3-compatible), pre-signed upload and view links |
 | Website | React, TypeScript, Vite, Tailwind CSS, PWA |
 | Tests | Jest (unit), Supertest + real Postgres in Docker (API), Playwright (end-to-end) |
-| CI/CD | GitHub Actions: lint, test, build, then deploy the API image to the VM and the website to Cloudflare Pages |
+| CI/CD | GitHub Actions: lint, test, build, then deploy the API image to the VM and the website to GitHub Pages |
 
 ### Main data model
 
@@ -124,12 +124,12 @@ All rules are enforced in the API service layer and covered by tests.
 | 4 | Trips: post, search with the matching rule |
 | 5 | Requests, chat, phone sharing, in-app notifications |
 | 6 | Block, report, legal pages, account deletion |
-| 7 | End-to-end tests; deploy to Oracle VM and Cloudflare Pages |
+| 7 | End-to-end tests; deploy to Oracle VM and GitHub Pages |
 | 8 | Before public launch (founders): MSG91 + DLT registration, name and domain, legal text review, grievance officer |
 
 ## 7. What the founders must provide
 
-- Oracle Cloud account (India region), Cloudflare account, GitHub account: created by a founder with their own card. These cannot be created on your behalf.
+- Oracle Cloud account (India region), Cloudflare account (R2 storage), GitHub account: created by a founder with their own card. These cannot be created on your behalf.
 - MSG91 account and DLT registration before public launch.
 - Final name, domain, and the legal text review.
 

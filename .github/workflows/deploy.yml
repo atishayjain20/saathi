@@ -1,7 +1,10 @@
-# On every push to main: CI, then API image to GHCR, deploy to the Oracle VM (with automatic rollback), then the website.
+# On every push to main: CI, then (only when the VM secrets exist) API image to GHCR and deploy to the Oracle VM
+# (with automatic rollback), then the website on GitHub Pages.
 # Secrets (names only, set in GitHub -> Settings -> Secrets and variables -> Actions):
-#   VM_HOST, VM_USER, VM_SSH_KEY, VM_SSH_KNOWN_HOSTS, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
-# Variables: API_URL (https://api.<domain>, built into the website), CF_PAGES_PROJECT
+#   VM_HOST, VM_USER, VM_SSH_KEY, VM_SSH_KNOWN_HOSTS. Without VM_HOST the two API jobs are skipped, not failed.
+# Variable: API_URL (https://api.<ip-with-dashes>.sslip.io or your own domain, built into the website). Without it the
+#   website still publishes but cannot reach the API.
+# Settings -> Pages -> Source must be "GitHub Actions".
 name: Deploy
 
 on:
@@ -21,9 +24,21 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # Secrets cannot be read in a job-level "if", so this job turns "VM_HOST is set" into an output the API jobs can test.
+  vm-configured:
+    runs-on: ubuntu-24.04
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+        run: |
+          if [ -n "$VM_HOST" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "enabled=false" >> "$GITHUB_OUTPUT"; echo "VM_HOST is not set: skipping the API image and the VM deploy."; fi
+
   api-image:
-    if: github.ref == 'refs/heads/main'
-    needs: ci
+    if: github.ref == 'refs/heads/main' && needs.vm-configured.outputs.enabled == 'true'
+    needs: [ci, vm-configured]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -91,12 +106,24 @@ jobs:
         if: always()
         run: ssh -F .ssh/config vm 'docker logout ghcr.io'
 
-  # After the API, so the website never calls an endpoint that is not live yet. Skipped if the API deploy fails.
-  deploy-web:
-    if: github.ref == 'refs/heads/main'
-    needs: deploy-api
+  # After the API, so the website never calls an endpoint that is not live yet. Runs only when CI passed and either the API
+  # deploy succeeded or the VM is deliberately not configured yet (vm-configured succeeded with enabled=false). A failed
+  # vm-configured, api-image or deploy-api job (a skipped deploy-api after a failed image build included) blocks it.
+  # The site is served from https://<owner>.github.io/<repository>/.
+  pages:
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.ci.result == 'success' &&
+      (needs.deploy-api.result == 'success' ||
+      (needs.vm-configured.result == 'success' && needs.vm-configured.outputs.enabled == 'false'))
+    needs: [ci, vm-configured, deploy-api]
     runs-on: ubuntu-24.04
-    environment: production
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -104,19 +131,23 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - id: pages
+        uses: actions/configure-pages@v6
       - run: npm ci
         working-directory: web
-      - name: Build with the production API address
+      - name: Build for the Pages address
         working-directory: web
         env:
-          VITE_API_URL: ${{ vars.API_URL }}
+          # base_path is "/<repository>" for a project site and "" for <owner>.github.io or a custom domain.
+          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
+          # No API_URL yet: point at a name that never resolves, so the site shows "Could not reach Saathi" instead of calling localhost.
+          VITE_API_URL: ${{ vars.API_URL || 'https://api.invalid' }}
         run: |
-          test -n "$VITE_API_URL" || { echo "Set the repository variable API_URL (https://api.<domain>)"; exit 1; }
           npm run build
-      - name: Publish to Cloudflare Pages
-        working-directory: web
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
-        run: npx --yes wrangler@4 pages deploy dist --project-name "$CF_PAGES_PROJECT" --branch main --commit-dirty=true
+          # GitHub Pages answers unknown paths (a deep link such as /<repository>/search) with 404.html; the app boots from it.
+          cp dist/index.html dist/404.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

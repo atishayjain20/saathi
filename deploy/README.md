@@ -1,12 +1,13 @@
-# Going live: Oracle VM + Cloudflare
+# Going live: Oracle VM + GitHub Pages + Cloudflare R2
 
 This is the founders' checklist. Everything else (Docker, Caddy, backups, CI/CD) is already in this repository.
 Each step says who does it and how to check it worked. Do the steps in order.
 
 ```
 Phone browser
-  |-- https://<domain>         Cloudflare Pages   (the website)
-  |-- https://api.<domain>     Oracle VM: Caddy -> API -> Postgres   (+ nightly backup)
+  |-- https://<github-user>.github.io/saathi/        GitHub Pages   (the website)
+  |-- https://api.<ip-with-dashes>.sslip.io          Oracle VM: Caddy -> API -> Postgres   (+ nightly backup)
+        (a real domain later: https://api.<domain>)
                                    |-- Cloudflare R2  bucket 1: photos and ID images (private)
                                    |-- Cloudflare R2  bucket 2: database backups (private, kept 7 days)
 ```
@@ -31,8 +32,14 @@ Phone browser
    `MSG91 refused the SMS` gives the HTTP status and MSG91's reason (it never contains the code or the key).
    The first real send has not been tested against MSG91 (no account existed when this was built): test it once with your own
    phone before launch, and confirm the template variable name matches `MSG91_OTP_VAR`.
-2. **Domain names.** This guide uses `example.com`. Pick one website address (for example `saathi.example`) and use it
-   everywhere exactly the same: `WEB_ORIGIN` allows one origin only.
+2. **Addresses.** No domain is needed to start.
+   - Website: `https://<github-user>.github.io/<repository>/` (GitHub Pages). Its origin is `https://<github-user>.github.io`,
+     with no path. `WEB_ORIGIN` and the R2 CORS rule use that origin.
+   - API: the VM's public IP with dashes, as a free [sslip.io](https://sslip.io) name: IP `203.0.113.7` becomes
+     `api.203-0-113-7.sslip.io`. Caddy gets a Let's Encrypt certificate for it. This guide writes it as `<api-host>`.
+   - Limits of sslip.io: it shares Let's Encrypt's weekly certificate limit with everyone who uses it (Caddy then falls back
+     to ZeroSSL by itself, but a bad week can delay the first certificate), and the name changes if the IP changes (keep the
+     reserved IP from step 1). Move to a real domain before a public launch: it needs only config changes (step 2).
 
 ## 1. Create the Oracle VM (founder, Oracle account)
 
@@ -56,13 +63,18 @@ Phone browser
    ```
 7. Check: `docker run --rm hello-world` works. Ampere is arm64, which is what the pipeline builds.
 
-## 2. DNS on Cloudflare (founder, Cloudflare account)
+## 2. API address (founder)
 
-1. Add your domain to Cloudflare and point the registrar's nameservers to Cloudflare.
-2. DNS record: **A** `api` -> the VM's public IP. **Proxy status: DNS only (grey cloud).** Caddy gets its own Let's Encrypt
-   certificate and needs to see the real client; do not turn the orange proxy on for this record.
-3. The website record is created in step 6 (Pages custom domain).
-4. Check: `dig +short api.example.com` prints the VM IP.
+Without a domain (the default):
+1. Take the VM's reserved public IP from step 1 and replace dots with dashes: `203.0.113.7` -> `api.203-0-113-7.sslip.io`.
+2. Check: `dig +short api.203-0-113-7.sslip.io` prints the VM IP. Use this name as `<api-host>` below.
+
+With a real domain later (config only, no code change):
+1. Add an **A** record `api` -> the VM's IP. If the domain is on Cloudflare, set **Proxy status: DNS only (grey cloud)**: Caddy gets
+   its own certificate and needs to see the real client.
+2. Change `API_DOMAIN` in `.env.production` on the VM (step 5) and redeploy (`./deploy.sh $(sed -n 's/^API_TAG=//p' .deployed.env)`).
+3. Change the `API_URL` variable in GitHub (step 4) and run the **Deploy** workflow again, so the website is rebuilt with it.
+4. If the website also moves to the domain, change `WEB_ORIGIN` and the R2 CORS origin (step 3.4) to it.
 
 ## 3. R2 buckets, tokens and CORS (founder, Cloudflare account)
 
@@ -73,51 +85,57 @@ Use **two private buckets and two tokens**, so a leaked key for one cannot touch
    (specify the bucket, not "all buckets"). Note each Access Key ID and Secret. The secret is shown once.
 3. Note your account's S3 address: `https://<cloudflare-account-id>.r2.cloudflarestorage.com`.
 4. CORS on **`saathi-private` only** (bucket Settings, CORS policy). The browser uploads photos and ID images straight to
-   R2 with a presigned link, from the website's origin:
+   R2 with a presigned link, from the website's origin (GitHub Pages: the origin has no path):
    ```json
    [
      {
-       "AllowedOrigins": ["https://saathi.example"],
+       "AllowedOrigins": ["https://atishayjain20.github.io"],
        "AllowedMethods": ["PUT", "GET", "HEAD"],
        "AllowedHeaders": ["content-type"],
        "MaxAgeSeconds": 3600
      }
    ]
    ```
-   Use your real website origin, no trailing slash.
+   Use your real website origin (`https://<github-user>.github.io`), no path, no trailing slash.
 5. **Required:** on `saathi-backups`, add an object lifecycle rule "delete objects after 7 days" (prefix `db/`). The Privacy
    Policy promises backups are kept for up to 7 days; the backup container deletes old copies itself, but if the VM is down
    it cannot, and this rule still does.
 
-## 4. GitHub repository and secrets (founder, GitHub account)
+## 4. GitHub repository, Pages and secrets (founder, GitHub account)
 
-1. Create a **private** repository and push this code to `main`:
+1. Create a **public** repository (`saathi` gives the website address `https://<github-user>.github.io/saathi/`; any name works,
+   the workflow reads it from the repository). Do not push yet.
+2. **Before the first push**, Settings, Pages, Build and deployment, **Source: GitHub Actions**. (Or: `gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow`.)
+   If you push first, the Pages job fails with "Get Pages site failed"; set the source and re-run the failed job.
+3. Push this code to `main`:
    ```
    git remote add origin git@github.com:<owner>/saathi.git
    git push -u origin main
    ```
-   The first push starts the Deploy workflow. It fails at the VM step until steps 5 and 6 are done. That is fine.
-2. Settings, Secrets and variables, Actions. **Secrets:**
+   The first push runs the Deploy workflow: CI, then the website. With no VM secrets yet, the API image and VM deploy jobs are
+   **skipped** (grey), not failed. The website goes live but cannot reach the API ("Could not reach Saathi...") until step 7.
+4. Settings, Secrets and variables, Actions. **Secrets** (add these when the VM exists; setting `VM_HOST` switches the API jobs on):
 
    | Secret | What it is |
    |---|---|
-   | `VM_HOST` | the VM's public IP or `api.<domain>` |
+   | `VM_HOST` | the VM's public IP or `<api-host>` |
    | `VM_USER` | `ubuntu` |
    | `VM_SSH_KEY` | a private key made only for deployments (`ssh-keygen -t ed25519 -f deploy_key`); its `.pub` goes in the VM's `~/.ssh/authorized_keys` |
    | `VM_SSH_KNOWN_HOSTS` | output of `ssh-keyscan -t ed25519 <VM_HOST>`, run from a network you trust. Pins the VM's identity |
-   | `CLOUDFLARE_API_TOKEN` | Cloudflare token with **Account > Cloudflare Pages > Edit** only |
-   | `CLOUDFLARE_ACCOUNT_ID` | the account ID (Cloudflare dashboard, right sidebar) |
 
-   **Variables** (not secret):
+   **Variable** (not secret):
 
    | Variable | Value |
    |---|---|
-   | `API_URL` | `https://api.<domain>` (built into the website) |
-   | `CF_PAGES_PROJECT` | `saathi` (the Pages project name from step 6) |
-3. Settings, Environments, `production`: under **Deployment branches and tags** choose **Selected branches** and allow only `main`.
-   Optionally also add the founders as **required reviewers**, so every deploy waits for a click.
+   | `API_URL` | `https://<api-host>`, no trailing slash (built into the website). Change it later and re-run **Deploy** |
 
-No database or API secret is stored in GitHub. Those live only in `.env.production` on the VM.
+   Set `VM_HOST` last, after the other three secrets, `.env.production` (step 5) and `API_URL`.
+5. Settings, Environments, `production` (created by the first API deploy): under **Deployment branches and tags** choose
+   **Selected branches** and allow only `main`. Optionally add the founders as **required reviewers**, so every API deploy waits for a click.
+   The `github-pages` environment (created by the first website deploy) already allows `main` only.
+
+No database or API secret is stored in GitHub. Those live only in `.env.production` on the VM. The repository is public, so never
+commit a real `.env.production`, key or token (`.gitignore` already skips `.env`).
 
 ## 5. Prepare the VM (founder)
 
@@ -136,7 +154,9 @@ Fill in every `CHANGE-ME`. The file explains each value. The important ones:
 - `API_IMAGE` = `ghcr.io/<github-owner-in-lowercase>/saathi-api`
 - `POSTGRES_PASSWORD`, `JWT_SECRET`, `PHONE_HASH_SECRET`: from `openssl rand -hex 32`.
   **Save `PHONE_HASH_SECRET` in your password manager. If it is ever lost or changed, banned phone numbers become unbanned.**
-- `WEB_ORIGIN`: the website address, `https://...`, no trailing slash.
+- `API_DOMAIN`: `<api-host>` (step 2), the same name as in the `API_URL` variable.
+- `WEB_ORIGIN`: `https://<github-user>.github.io`, the website's origin: no path, no trailing slash. A wrong value shows in the
+  browser as a CORS error and the website can neither log in nor chat.
 - **Admin phones: `ADMIN_PHONES`** in this same file: comma-separated `+91` numbers. Whoever logs in with one of them is an admin.
   To change the list: edit the file, then redeploy the running version (`./deploy.sh $(sed -n 's/^API_TAG=//p' .deployed.env)`).
 - `S3_*` = the `saathi-private` token, `BACKUP_S3_*` = the `saathi-backups` token.
@@ -146,23 +166,22 @@ A shortcut for the commands below (put it in `~/.bashrc`, then `source ~/.bashrc
 dc() { (cd ~/saathi && touch .deployed.env && tag=$(sed -n 's/^API_TAG=//p' .deployed.env) && API_TAG="${tag:-none}" docker compose --env-file .env.production --env-file .deployed.env -f docker-compose.prod.yml "$@"); }
 ```
 
-## 6. Website on Cloudflare Pages (founder)
+## 6. Website on GitHub Pages (founder)
 
-1. Cloudflare, Workers & Pages, Create, Pages, **Direct Upload**, project name `saathi` (same as `CF_PAGES_PROJECT`).
-   Upload any small file to create it; the pipeline replaces it.
-2. Project, Custom domains, add `saathi.example` (your website origin). Cloudflare creates the DNS record.
-3. Make the other form (`www.` or the bare domain) redirect to the one you chose (Cloudflare, Rules, Redirect Rules).
-   `WEB_ORIGIN` allows one origin only; the `*.pages.dev` preview address cannot call the API.
+Nothing to upload: the **Deploy** workflow builds `web/` and publishes it (Settings, Pages, Source: GitHub Actions, step 4.2).
+The address is shown in the Pages settings and in the `pages` job: `https://<github-user>.github.io/<repository>/`.
+To use your own domain later: Settings, Pages, Custom domain, then follow step 2 (the last item).
 
 ## 7. First deploy
 
-1. GitHub, Actions, **Deploy**, Run workflow (or push to `main`). Watch: CI, build image, deploy API, deploy website.
+1. Add the VM secrets and the `API_URL` variable (step 4), then GitHub, Actions, **Deploy**, Run workflow (or push to `main`).
+   Watch: CI, build image, deploy API, website. The website is rebuilt each time, so it picks up `API_URL`.
 2. The API step runs, on the VM: backup of the current database, `prisma migrate deploy`, start, health check.
    The first run also waits up to 3 minutes for Caddy to get the HTTPS certificate. A failed health check
    rolls back to the previous image automatically (on the very first deploy there is nothing to roll back to; fix and rerun).
 3. **Until the MSG91 values are in `.env.production`** the API container stops at boot with `MSG91_AUTH_KEY` /
    `MSG91_OTP_TEMPLATE_ID` errors (section 0), so the health check fails, the Deploy workflow is red at the API step, and the
-   website step is skipped (it only runs after a healthy API). Postgres, Caddy and the backup still start. Fill in the values
+   website step is skipped (once the VM secrets exist, it only runs after a healthy API). Postgres, Caddy and the backup still start. Fill in the values
    and run the deploy again.
 
 ## 8. Verify
@@ -170,12 +189,13 @@ dc() { (cd ~/saathi && touch .deployed.env && tag=$(sed -n 's/^API_TAG=//p' .dep
 On the VM, from `~/saathi`:
 ```
 dc ps                                    # postgres, api, backup: "healthy"; caddy: "Up"; migrate: exited (0)
-curl -fsS https://api.<domain>/health    # {"status":"ok"}
-curl -sI https://api.<domain>/health | grep -i strict-transport      # HSTS present
+curl -fsS https://<api-host>/health    # {"status":"ok"}
+curl -sI https://<api-host>/health | grep -i strict-transport      # HSTS present
+curl -sI -H 'Origin: https://<github-user>.github.io' https://<api-host>/health | grep -i access-control-allow-origin   # the same origin, no path
 dc logs backup | tail                    # "uploaded db/saathi-....dump": the first backup ran at start
 ss -ltn | grep -E ':5432|:3000'          # prints nothing: Postgres and the API are not open to the internet
 ```
-Then open `https://saathi.example`, sign up, and upload a photo. Also ask a friend on a phone to sign up: that is the first real MSG91 SMS.
+Then open `https://<github-user>.github.io/<repository>/`, sign up, and upload a photo. Also ask a friend on a phone to sign up: that is the first real MSG91 SMS.
 
 ## 9. Go-live check: signed uploads on Cloudflare R2 (from the architecture doc, section 8)
 
@@ -198,7 +218,7 @@ It starts its own one-off container and does not start the API server, so it wor
 - A backup runs at start and every night at 20:30 UTC (02:00 India). It uploads `db/saathi-<time>.dump` to `saathi-backups`
   and deletes copies older than 7 days (the Privacy Policy says "up to 7 days"). A backup is also taken before every deploy.
 - The backup container shows as **unhealthy** (`dc ps`) if no backup succeeded in the last 26 hours. Check `dc logs backup`.
-  Setting up a free uptime monitor (for example UptimeRobot) on `https://api.<domain>/health` is a good idea; it does not see a failed backup, so also look at `dc ps` once a week.
+  Setting up a free uptime monitor (for example UptimeRobot) on `https://<api-host>/health` is a good idea; it does not see a failed backup, so also look at `dc ps` once a week.
 - **Restore test (do it once before launch, and again after any change to backups):**
   ```
   ./restore.sh                 # latest backup into a scratch database, prints row counts (restored | live), drops it
@@ -217,7 +237,7 @@ It starts its own one-off container and does not start the API server, so it wor
 | Deploy health check fails | Automatic. `deploy.sh` puts the previous image back, the workflow shows red. Read the log. |
 | A bad release got through | On the VM: `./deploy.sh <previous-sha>` (the old tag is in the Actions run list, or `docker images`). The image must still exist on the VM or in GHCR (then log in to GHCR first). Or revert the commit on `main`: the pipeline redeploys. |
 | A bad database migration | The image rollback does **not** undo a migration. Keep migrations additive (add columns and tables, remove old ones in a later release). If data is damaged: `./restore.sh --live latest` (the backup taken just before the deploy is the newest). |
-| Website | Cloudflare, Workers & Pages, `saathi`, Deployments, pick the previous one, **Rollback**. Or revert the commit. |
+| Website | Revert the commit on `main`: the pipeline republishes. Or Actions, an earlier green **Deploy** run, **Re-run** only the `pages` job (it rebuilds that commit). Never "Re-run all jobs": that would also redeploy that run's old API image onto the current database. |
 | Stop everything | `dc down` (keeps data; `dc down -v` deletes the database, never do that without a backup). |
 
 Clean old images now and then: `docker image prune -a --filter until=720h`.
@@ -238,3 +258,17 @@ project or any real cloud account.
 - One VM, one database: 99.5% uptime depends on the VM staying up. A restore from backup takes minutes, but anything after the last backup (up to 24 hours) is lost.
 - Rejected or never-attached uploads stay in R2 until a cleanup job exists (architecture doc, section 8).
 - GitHub Actions are pinned to major versions, not commit hashes.
+- **Website security headers.** GitHub Pages cannot send custom response headers. The website's Content-Security-Policy is set
+  with a `<meta>` tag instead (`web/vite.config.ts`), which browsers apply except for these parts, now lost:
+  `frame-ancestors` (anyone can embed the site in a frame: clickjacking), `X-Frame-Options`, `report-uri` / `report-to` /
+  `sandbox` (ignored in a meta tag), `X-Content-Type-Options: nosniff`, `Permissions-Policy`, `Cross-Origin-Opener-Policy` and
+  other `Cross-Origin-*` headers, and `Strict-Transport-Security` (a check of a `github.io` site on 2026-12-13 showed none of these
+  headers sent; keep Settings, Pages, **Enforce HTTPS** on).
+  `Referrer-Policy` is kept through a `<meta name="referrer">` tag. The API's own headers (Caddy, helmet) are unchanged.
+  Moving the website behind a host or CDN that sets headers (for example a custom domain on Cloudflare) restores them.
+- **Shared website origin.** Every Pages site of one GitHub account shares the origin `https://<github-user>.github.io`, and the
+  login (refresh) token sits in that origin's localStorage. Do not publish other sites under the same account's `github.io`
+  unless you trust all of their code; a custom domain for the website removes this.
+- A deep link opened for the first time (before the service worker is installed) is answered by GitHub with HTTP 404 and the
+  `404.html` copy of the app, which then shows the right page. Users see a normal page; search engines would see a 404.
+- The website's CSP allows R2 photo links only on `*.r2.cloudflarestorage.com`; a custom R2 domain needs `web/vite.config.ts` updated.
