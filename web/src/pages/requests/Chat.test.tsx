@@ -314,6 +314,7 @@ describe('Chat', () => {
     )
     renderApp('/chat/r1')
     await screen.findByRole('heading', { name: 'Meera Nair' })
+    await act(async () => {}) // let the conversation's effects subscribe before the message is pushed
     await serverSends('message', { requestId: 'r1', message: chatMessage('m7', 'Early bird') })
     expect(await screen.findByText('Hello Asha')).toBeInTheDocument()
     expect(screen.getByText('Early bird')).toBeInTheDocument()
@@ -343,11 +344,83 @@ describe('Chat', () => {
     })
   })
 
-  it('shows an error with Try again when the request cannot be loaded', async () => {
-    server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: 404, message: 'Request not found' }, { status: 404 })))
+  it('shows an error with Try again when the request cannot be loaded for a server reason', async () => {
+    server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: 500, message: 'Something broke' }, { status: 500 })))
     renderApp('/chat/r1')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Request not found')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke')
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+  })
+
+  it.each([404, 403])('on a %i when opening (blocked, deleted or not yours) says the chat is no longer available, with no Try again', async (status) => {
+    server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: status, message: 'Request not found' }, { status })))
+    renderApp('/chat/r1')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This chat is no longer available.')
+    expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: /requests/i })).toHaveAttribute('href', '/requests')
+  })
+
+  describe('open chat when the request disappears for this person (the other one blocked them)', () => {
+    it.each([404, 403])('closes the chat on a live update answered with %i: no box, no share control, no old messages', async (status) => {
+      serveChat()
+      await openChat()
+      await screen.findByLabelText('Message')
+      server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: status, message: 'Request not found' }, { status })))
+      await serverSends('request-updated', { requestId: 'r1', status: 'CANCELLED' })
+      expect(await screen.findByText('This chat is closed.')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: 'Share my phone number' })).not.toBeInTheDocument()
+      expect(screen.queryByText('Hello Asha')).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+    })
+
+    it('closes the chat the same way after a reconnect', async () => {
+      serveChat()
+      await openChat()
+      await screen.findByLabelText('Message')
+      const socket = await connectedSocket()
+      await act(async () => socket.serverConnects())
+      server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: 404, message: 'Request not found' }, { status: 404 })))
+      await act(async () => socket.connectionDrops())
+      await act(async () => socket.serverConnects())
+      expect(await screen.findByText('This chat is closed.')).toBeInTheDocument()
+    })
+
+    it('keeps the chat on screen when the reload fails for a network or server reason', async () => {
+      serveChat()
+      await openChat()
+      await screen.findByLabelText('Message')
+      const answered = vi.fn()
+      server.use(http.get(`${API}/requests/r1`, () => (answered(), new HttpResponse(null, { status: 503 }))))
+      await serverSends('request-updated', { requestId: 'r1', status: 'ACCEPTED' })
+      await vi.waitFor(() => expect(answered).toHaveBeenCalledTimes(1))
+      await act(async () => {}) // let the failed reload settle
+      expect(screen.getByLabelText('Message')).toBeInTheDocument()
+      expect(screen.queryByText('This chat is closed.')).not.toBeInTheDocument()
+    })
+
+    it('does not crash or change the screen when the first load was a 404 and a reconnect reload is a 404 too', async () => {
+      server.use(http.get(`${API}/requests/r1`, () => HttpResponse.json({ statusCode: 404, message: 'Request not found' }, { status: 404 })))
+      renderApp('/chat/r1')
+      expect(await screen.findByText('This chat is no longer available.')).toBeInTheDocument()
+      const socket = await connectedSocket()
+      await act(async () => socket.serverConnects())
+      await act(async () => socket.connectionDrops())
+      await act(async () => socket.serverConnects())
+      await act(async () => {})
+      expect(screen.getByText('This chat is no longer available.')).toBeInTheDocument()
+    })
+
+    it('does not crash when the first load failed with a 500 and a live update then answers 404: Try again stays', async () => {
+      const calls = vi.fn()
+      server.use(http.get(`${API}/requests/r1`, () => (calls(), calls.mock.calls.length === 1 ? HttpResponse.json({ statusCode: 500, message: 'Something broke' }, { status: 500 }) : HttpResponse.json({ statusCode: 404, message: 'Request not found' }, { status: 404 }))))
+      renderApp('/chat/r1')
+      expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument()
+      await serverSends('request-updated', { requestId: 'r1', status: 'CANCELLED' })
+      await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(2))
+      await act(async () => {})
+      expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent('Something broke')
+    })
   })
 
   it('shows an error when the messages cannot be loaded', async () => {

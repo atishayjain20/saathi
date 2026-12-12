@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
+import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
 import { ConfirmDialog, ErrorList, LoadFailed, Menu, otherUserName, UserSummary } from '../../components'
 import { formatDateRange, formatDateTime } from '../../dates'
@@ -318,13 +318,26 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
 export default function Chat() {
   const { requestId } = useParams()
   const path = `/requests/${requestId}`
-  const { data, error, loading, setData, retry } = useApiData<RequestDetail>(path)
-  const reload = () => api<RequestDetail>(path).then(setData, () => {})
+  const { data, error, errorStatus, loading, setData, retry } = useApiData<RequestDetail>(path)
+  // 404/403: the request is no longer ours to see (the other person blocked or deleted us), so show the chat as closed.
+  // Any other failure, or no request on screen yet, keeps the current screen.
+  const reload = () =>
+    api<RequestDetail>(path).then(setData, (e) => {
+      if (data && e instanceof ApiError && (e.status === 404 || e.status === 403)) setData({ ...data, status: 'CANCELLED' })
+    })
   // Also fires when the other person starts or stops sharing their number.
   useSocketEvent('request-updated', (update) => update.requestId === requestId && reload())
   useSocketEvent('reconnected', reload)
 
   if (loading) return <p role="status">Loading…</p>
+  if (errorStatus === 404 || errorStatus === 403) {
+    return (
+      <div>
+        <p role="alert" className="card">This chat is no longer available.</p>
+        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-teal-800 underline">← Requests</Link>
+      </div>
+    )
+  }
   if (error) return <LoadFailed messages={error} onRetry={retry} />
   return <ChatView request={data!} onChange={setData} />
 }
