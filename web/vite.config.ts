@@ -15,8 +15,8 @@ export default defineConfig({
         name: 'Saathi',
         short_name: 'Saathi',
         description: 'Find a verified solo travel companion on your route.',
-        theme_color: '#0f766e',
-        background_color: '#f5f5f4',
+        theme_color: '#c2410c',
+        background_color: '#fff7f0',
         display: 'standalone',
         start_url: '/',
         icons: [

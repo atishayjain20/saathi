@@ -16,12 +16,12 @@ export function LoadFailed({ messages, onRetry }: { messages: string[]; onRetry:
   )
 }
 
-export function Avatar({ url, name }: { url: string | null; name: string | null }) {
+export function Avatar({ url, name, className = 'size-16' }: { url: string | null; name: string | null; className?: string }) {
   const shown = nameOrFallback(name)
   return url ? (
-    <img src={url} alt={`Photo of ${shown}`} className="size-16 shrink-0 rounded-full bg-stone-200 object-cover" />
+    <img src={url} alt={`Photo of ${shown}`} className={`${className} shrink-0 rounded-full bg-stone-200 object-cover`} />
   ) : (
-    <div aria-hidden="true" className="flex size-16 shrink-0 items-center justify-center rounded-full bg-stone-200 text-xl font-semibold text-stone-700">
+    <div aria-hidden="true" className={`${className} photo-fallback shrink-0 rounded-full text-xl`}>
       {shown.charAt(0)}
     </div>
   )
@@ -92,7 +92,7 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
       <Avatar url={user.photoUrl} name={otherUserName(user)} />
       <div>
         <Heading className="text-lg font-semibold">{otherUserName(user)}</Heading>
-        {user.verified && <p className="inline-block rounded-full bg-teal-100 px-2 text-sm font-medium text-teal-900">Verified</p>}
+        {user.verified && <p className="inline-block rounded-full bg-brand-100 px-2 text-sm font-medium text-brand-900">Verified</p>}
         {user.age !== null && user.gender !== null && <p>{user.age}, {GENDER_LABEL[user.gender]}</p>}
       </div>
     </div>
@@ -101,8 +101,8 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
 
-/** A modal sheet (bottom sheet on a phone). Escape closes it, Tab stays inside, and focus returns to where it was. */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** A modal sheet (bottom sheet on a phone). Escape closes it, Tab stays inside, and focus returns to where it was. The "celebrate" variant fills the screen. */
+export function Dialog({ title, onClose, children, variant }: { title: string; onClose: () => void; children: ReactNode; variant?: 'celebrate' }) {
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef(document.activeElement)
@@ -137,10 +137,17 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     }
   }, [])
 
+  const celebrate = variant === 'celebrate'
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-4 sm:rounded-xl">
-        <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+    <div className={celebrate ? 'fixed inset-0 z-50 flex items-center justify-center bg-linear-to-b from-brand-800 to-accent p-6 motion-safe:animate-fade-in' : 'fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4'}>
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={celebrate ? 'max-h-full w-full max-w-md overflow-y-auto text-center text-white' : 'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-4 sm:rounded-xl'}
+      >
+        <h2 id={titleId} className={celebrate ? 'text-4xl font-extrabold' : 'text-lg font-semibold'}>{title}</h2>
         <div className="mt-3">{children}</div>
       </div>
     </div>

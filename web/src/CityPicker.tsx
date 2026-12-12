@@ -96,7 +96,7 @@ export default function CityPicker({ id, value, onChange, describedBy, invalid }
             aria-selected={index === active}
             // mousedown fires before the input's blur, which would close the list first
             onMouseDown={(e) => { e.preventDefault(); pick(city) }}
-            className={`flex min-h-11 cursor-pointer items-center px-3 ${index === active ? 'bg-teal-50' : ''}`}
+            className={`flex min-h-11 cursor-pointer items-center px-3 ${index === active ? 'bg-brand-50' : ''}`}
           >
             {city.name}, {city.state}
           </li>

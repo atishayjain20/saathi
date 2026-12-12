@@ -1,4 +1,4 @@
-import { Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth'
 import { RealtimeProvider, useRealtime } from './realtime'
 import Landing from './pages/Landing'
@@ -28,26 +28,53 @@ function NotificationsBell({ className }: { className: string }) {
         <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
         <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
       </svg>
-      {unread > 0 && <span aria-hidden="true" className="ml-1 rounded-full bg-teal-800 px-1.5 text-sm text-white">{unread}</span>}
+      {unread > 0 && <span aria-hidden="true" className="ml-1 rounded-full bg-brand-800 px-1.5 text-sm text-white">{unread}</span>}
     </Link>
+  )
+}
+
+const TAB_ICONS = {
+  home: <path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" />,
+  find: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5" /></>,
+  matches: <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+  profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
+}
+
+function Tab({ to, label, icon }: { to: string; label: string; icon: keyof typeof TAB_ICONS }) {
+  return (
+    <li className="contents">
+      <NavLink
+        to={to}
+        className={({ isActive }) =>
+          `flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold sm:min-h-11 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3 sm:text-sm ${isActive ? 'text-brand-800 sm:bg-brand-100' : 'text-stone-700 hover:text-brand-800'}`
+        }
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>
+        {label}
+      </NavLink>
+    </li>
   )
 }
 
 function Layout() {
   const { user, signOut } = useAuth()
-  const navLink = 'inline-flex min-h-11 items-center px-2 font-medium text-teal-800 underline-offset-4 hover:underline'
+  const navLink = 'inline-flex min-h-11 items-center px-1 text-sm font-medium text-brand-800 underline-offset-4 sm:px-2 hover:underline'
   return (
     <>
       <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-x-2 px-4">
-          <Link to="/" className="inline-flex min-h-11 items-center text-xl font-bold text-teal-800">
+        <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-x-2 px-4 sm:max-w-4xl">
+          <Link to="/" className="inline-flex min-h-11 items-center bg-linear-to-r from-brand-700 to-accent bg-clip-text text-xl font-extrabold sm:text-2xl tracking-tight text-transparent">
             Saathi
           </Link>
           {user && (
-            <nav aria-label="Main" className="flex flex-wrap items-center">
-              <Link to="/home" className={navLink}>Home</Link>
-              {user.profileComplete && <Link to="/requests" className={navLink}>Matches</Link>}
-              <Link to="/profile" className={navLink}>Profile</Link>
+            <nav aria-label="Main" className="flex items-center sm:flex-wrap">
+              {/* A bottom tab bar on a phone, a row in the header from sm up. */}
+              <ul className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-stone-200 bg-white sm:static sm:flex sm:border-0">
+                <Tab to="/home" label="Home" icon="home" />
+                {user.profileComplete && <Tab to="/search" label="Find" icon="find" />}
+                {user.profileComplete && <Tab to="/requests" label="Matches" icon="matches" />}
+                <Tab to="/profile" label="Profile" icon="profile" />
+              </ul>
               <Link to="/verify" className={navLink}>ID check</Link>
               <Link to="/settings" className={navLink}>Settings</Link>
               {user.profileComplete && <NotificationsBell className={navLink} />}
@@ -57,10 +84,11 @@ function Layout() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-xl px-4 py-6">
+      <main className="mx-auto max-w-xl overflow-x-clip px-4 py-4 sm:py-6">
         <Outlet />
       </main>
-      <footer className="border-t border-stone-200">
+      {/* On a phone the fixed tab bar sits over the bottom 57px of the page, so a signed-in footer needs room above it. */}
+      <footer className={`border-t border-stone-200 ${user ? 'pb-16 sm:pb-0' : ''}`}>
         <nav aria-label="Legal" className="mx-auto flex max-w-xl gap-4 px-4">
           <Link to="/privacy" className="inline-flex min-h-11 items-center text-stone-700 underline">Privacy Policy</Link>
           <Link to="/terms" className="inline-flex min-h-11 items-center text-stone-700 underline">Terms</Link>

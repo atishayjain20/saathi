@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
-import { ConfirmDialog, Dialog, LoadFailed, nameOrFallback } from '../../components'
+import { useAuth } from '../../auth'
+import { Avatar, ConfirmDialog, Dialog, LoadFailed, nameOrFallback } from '../../components'
 import { formatDate, isOpenTrip } from '../../dates'
 import ReportDialog from '../../ReportDialog'
 import { useApiData } from '../../useApiData'
-import { DeckCard, DeckRow, SwipeButtons, type Action } from './SwipeCard'
+import { DeckCard, DeckRow, Photo, SwipeButtons, type Action } from './SwipeCard'
 
 /** Ask for the next page when this few cards are left. */
 const LOW_WATER = 3
@@ -18,12 +19,11 @@ interface Problem {
   verify?: boolean
 }
 
-function Deck({ tripId }: { tripId: string }) {
+function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
   const [items, setItems] = useState<DeckItem[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string[] | null>(null)
-  const [view, setView] = useState<'cards' | 'list'>('cards')
   /** Skips made in this visit that Undo can still bring back. */
   const [skips, setSkips] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -32,7 +32,8 @@ function Deck({ tripId }: { tripId: string }) {
   const [focusTick, setFocusTick] = useState(0)
   const [announcement, setAnnouncement] = useState('')
   const [problem, setProblem] = useState<Problem | null>(null)
-  const [match, setMatch] = useState<{ name: string; requestId: string } | null>(null)
+  const { user } = useAuth()
+  const [match, setMatch] = useState<{ name: string; photoUrl: string | null; requestId: string } | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'report' | 'block'; owner: DeckItem['owner'] } | null>(null)
   const cursor = useRef<string | undefined>(undefined)
   const fetching = useRef(false)
@@ -92,7 +93,7 @@ function Deck({ tripId }: { tripId: string }) {
       remove((held) => held.id !== item.id)
       if (action === 'PASS') setSkips((n) => n + 1)
       if (result.matched) {
-        setMatch({ name, requestId: result.requestId })
+        setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId })
         setAnnouncement(`It's a match with ${name}`)
       } else {
         setAnnouncement(`${action === 'LIKE' ? 'Liked' : 'Skipped'} ${name}`)
@@ -144,14 +145,9 @@ function Deck({ tripId }: { tripId: string }) {
   const undoButton = skips > 0 && (
     <button type="button" className="btn-secondary" disabled={busy} onClick={undo}>Undo skip</button>
   )
-  const toggle = (value: 'cards' | 'list', label: string) => (
-    <button
-      type="button"
-      aria-pressed={view === value}
-      onClick={() => setView(value)}
-      className={`inline-flex min-h-11 items-center rounded-lg border px-4 font-medium ${view === value ? 'border-teal-800 bg-teal-800 text-white' : 'border-stone-400 bg-white text-stone-900'}`}
-    >
-      {label}
+  const undoRound = skips > 0 && (
+    <button type="button" aria-label="Undo skip" disabled={busy} onClick={undo} className="inline-flex size-12 items-center justify-center rounded-full border border-stone-200 bg-white text-ink shadow-fab transition-transform duration-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>
     </button>
   )
   const top = items[0]
@@ -161,11 +157,19 @@ function Deck({ tripId }: { tripId: string }) {
     body =
       view === 'cards' ? (
         <div className="mx-auto max-w-sm">
-          <DeckCard key={top.id} item={top} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
+          <div className="relative">
+            {items[1] && (
+              // The next card, only previewed: loading its photo now makes the swap instant.
+              <div aria-hidden="true" inert className="absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-3xl shadow-card">
+                <Photo item={items[1]} />
+              </div>
+            )}
+            <DeckCard key={top.id} item={top} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
+          </div>
           {/* Sticky, so Skip and Like stay on screen however tall the card is. */}
-          <div className="sticky bottom-0 mt-2 flex items-center justify-center gap-4 bg-stone-50 py-3">
+          <div className="sticky bottom-16 z-10 mt-3 flex items-center justify-center gap-4 bg-linear-to-t from-canvas via-canvas to-transparent py-2 sm:bottom-0">
             <SwipeButtons name={nameOrFallback(top.owner.name)} disabled={busy} onSwipe={(action) => swipe(top, action)} />
-            {undoButton}
+            {undoRound}
           </div>
         </div>
       ) : (
@@ -193,10 +197,6 @@ function Deck({ tripId }: { tripId: string }) {
   const blocking = dialog?.kind === 'block' ? dialog.owner : null
   return (
     <div ref={area}>
-      <div role="group" aria-label="View" className="mt-3 flex gap-2">
-        {toggle('cards', 'Cards')}
-        {toggle('list', 'List')}
-      </div>
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
       {problem && (
         <div role="alert" className="error">
@@ -204,14 +204,18 @@ function Deck({ tripId }: { tripId: string }) {
           {problem.verify && <Link to="/verify" className="underline">Verify now</Link>}
         </div>
       )}
-      <div className="mt-4">{body}</div>
+      <div className="mt-3">{body}</div>
 
       {match && (
-        <Dialog title="It's a match!" onClose={() => setMatch(null)}>
-          <p>You and {match.name} both liked each other's trips. You can chat now.</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Link to={`/chat/${match.requestId}`} className="btn">Start chatting</Link>
-            <button type="button" className="btn-secondary" onClick={() => setMatch(null)}>Keep swiping</button>
+        <Dialog title="It's a match!" variant="celebrate" onClose={() => setMatch(null)}>
+          <div className="flex justify-center -space-x-4 motion-safe:animate-pop">
+            <Avatar url={user!.photoUrl} name={user!.name} className="size-28 ring-4 ring-white" />
+            <Avatar url={match.photoUrl} name={match.name} className="size-28 ring-4 ring-white" />
+          </div>
+          <p className="mt-4">You and {match.name} both liked each other's trips. You can chat now.</p>
+          <div className="mt-6 flex flex-col gap-3">
+            <Link to={`/chat/${match.requestId}`} className="btn bg-white text-brand-900 hover:bg-brand-100">Start chatting</Link>
+            <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-full border-2 border-white px-5 py-2 font-semibold text-white hover:bg-white/10" onClick={() => setMatch(null)}>Keep swiping</button>
           </div>
         </Dialog>
       )}
@@ -238,6 +242,7 @@ function Deck({ tripId }: { tripId: string }) {
 export default function Search() {
   const { data, error, loading, retry } = useApiData<Trip[]>('/trips/mine')
   const [params, setParams] = useSearchParams()
+  const [view, setView] = useState<'cards' | 'list'>('cards')
 
   let content
   if (loading) {
@@ -249,13 +254,30 @@ export default function Search() {
     const current = open.find((trip) => trip.id === params.get('trip')) ?? open[0]
     content = current ? (
       <>
-        <label htmlFor="trip" className="label">Your trip</label>
-        <select id="trip" className="field" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
-          {open.map((trip) => (
-            <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom)}</option>
-          ))}
-        </select>
-        <Deck key={current.id} tripId={current.id} />
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 grow">
+            <label htmlFor="trip" className="label sr-only sm:not-sr-only">Your trip</label>
+            <select id="trip" className="field" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
+              {open.map((trip) => (
+                <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom)}</option>
+              ))}
+            </select>
+          </div>
+          <div role="group" aria-label="View" className="flex gap-2">
+            {(['cards', 'list'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={view === value}
+                onClick={() => setView(value)}
+                className={`inline-flex min-h-11 items-center rounded-full border px-3 font-medium sm:px-4 ${view === value ? 'border-brand-800 bg-brand-800 text-white' : 'border-stone-400 bg-white text-stone-900'}`}
+              >
+                {value === 'cards' ? 'Cards' : 'List'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <Deck key={current.id} tripId={current.id} view={view} />
       </>
     ) : (
       <div className="card">
@@ -268,8 +290,8 @@ export default function Search() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Find travellers</h1>
-      <div className="mt-4">{content}</div>
+      <h1 className="sr-only text-2xl font-bold sm:not-sr-only">Find travellers</h1>
+      <div className="sm:mt-4">{content}</div>
     </div>
   )
 }

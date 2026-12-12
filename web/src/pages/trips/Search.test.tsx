@@ -109,6 +109,7 @@ describe('Find travellers (deck)', () => {
       const card = await topCard('Unnamed user')
       expect(card).not.toHaveTextContent('Verified')
       expect(card).not.toHaveTextContent(/speaks/i)
+      expect(card).not.toHaveTextContent(/^about|about unnamed/i)
     })
 
     it('shows one card at a time, with Skip and Like buttons named after the person, always visible', async () => {
@@ -118,6 +119,29 @@ describe('Find travellers (deck)', () => {
       expect(screen.getAllByRole('article')).toHaveLength(1)
       expect(screen.getByRole('button', { name: 'Skip Meera Nair' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Like Meera Nair' })).toBeEnabled()
+    })
+  })
+
+  describe('the card behind', () => {
+    it('peeks the next traveller behind the top card, hidden from assistive tech', async () => {
+      serveDeck()
+      renderApp('/search')
+      await topCard()
+      const peek = document.querySelector('[aria-hidden="true"][inert]')!
+      expect(peek).not.toBeNull()
+      expect(peek.querySelector('img')).toHaveAttribute('src', `${API}/photos/d2.jpg`)
+    })
+
+    it('shows the match screen with the match\'s photo next to your own', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: true, requestId: 'r9' }, { status: 201 })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      const dialog = await screen.findByRole('dialog', { name: "It's a match!" })
+      expect(within(dialog).getByRole('img', { name: 'Photo of Meera Nair' })).toHaveAttribute('src', `${API}/photos/d1.jpg`)
+      expect(within(dialog).getByRole('img', { name: 'Photo of Asha Rao' })).toHaveAttribute('src', completeUser.photoUrl)
     })
   })
 
@@ -478,6 +502,22 @@ describe('Find travellers (deck)', () => {
       expect(card.style.transform).toMatch(/rotate\(/)
       fireEvent.pointerCancel(card, { pointerId: 1 })
       expect(card.style.transform).not.toContain('translateX(60px)')
+    })
+
+    it('shows a LIKE stamp that fades in with a rightward drag, and SKIP at full strength at -100px', async () => {
+      serveDeck()
+      renderApp('/search')
+      const card = await topCard()
+      const stamp = (label: string) => within(card).getByText(label)
+      fireEvent.pointerDown(card, { clientX: 200, clientY: 300, pointerId: 1, button: 0 })
+      fireEvent.pointerMove(card, { clientX: 250, clientY: 300, pointerId: 1 })
+      expect(stamp('LIKE')).toHaveAttribute('aria-hidden', 'true')
+      expect(stamp('LIKE').style.opacity).toBe('0.5')
+      expect(stamp('SKIP').style.opacity).toBe('0')
+      fireEvent.pointerMove(card, { clientX: 100, clientY: 300, pointerId: 1 })
+      expect(stamp('SKIP').style.opacity).toBe('1')
+      expect(stamp('LIKE').style.opacity).toBe('0')
+      fireEvent.pointerCancel(card, { pointerId: 1 })
     })
 
     const stubMotion = (reduce: boolean) =>

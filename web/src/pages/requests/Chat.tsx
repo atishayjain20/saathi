@@ -65,7 +65,7 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
     <section aria-label="Phone numbers" className="card mt-4 space-y-3">
       <div>
         <label className="flex min-h-11 items-center gap-3 font-medium">
-          <input type="checkbox" className="size-6 shrink-0 accent-teal-700" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
+          <input type="checkbox" className="size-6 shrink-0 accent-brand-700" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
           Share my phone number
         </label>
         <p id="share-hint" className="hint">Only {name} can see it. You can turn this off at any time.</p>
@@ -73,7 +73,7 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
       <ErrorList messages={errors} />
       {request.otherPhone ? (
         <div>
-          <p>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-teal-800 underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></p>
+          <p>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-brand-800 underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></p>
           <button type="button" className="btn-secondary mt-2" onClick={copy}>Copy number</button>
           {copyNote && <p role="status" className="hint">{copyNote}</p>}
         </div>
@@ -210,7 +210,7 @@ function Messages({ request }: { request: RequestDetail }) {
             {messages.map((m) => {
               const mine = m.senderId === user!.id
               return (
-                <li key={m.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ml-auto bg-teal-100' : 'bg-stone-100'}`}>
+                <li key={m.id} className={`max-w-[85%] rounded-xl px-3 py-2 ${mine ? 'ml-auto bg-brand-100' : 'bg-stone-100'}`}>
                   <p className="text-sm font-medium">{mine ? 'You' : otherName}</p>
                   {m.deleted || m.body === null ? (
                     <p className="italic text-stone-600">Message deleted</p>
@@ -262,7 +262,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
 
   return (
     <div>
-      <Link to="/requests" className="inline-flex min-h-11 items-center font-medium text-teal-800 underline-offset-4 hover:underline">← Requests</Link>
+      <Link to="/requests" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline-offset-4 hover:underline">← Requests</Link>
       <div className="mb-4 flex items-start justify-between gap-2">
         <UserSummary user={otherUser} heading="h1" />
         <Menu items={items} />
@@ -334,7 +334,7 @@ export default function Chat() {
     return (
       <div>
         <p role="alert" className="card">This chat is no longer available.</p>
-        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-teal-800 underline">← Requests</Link>
+        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand-800 underline">← Requests</Link>
       </div>
     )
   }

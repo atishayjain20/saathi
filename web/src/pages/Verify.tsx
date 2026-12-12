@@ -73,7 +73,7 @@ export default function Verify() {
             {idType === 'AADHAAR_MASKED' && (
               <p className="hint">
                 Use the masked Aadhaar, which hides the first 8 digits.
-                <a href={UIDAI_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center font-medium text-teal-800 underline">
+                <a href={UIDAI_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center font-medium text-brand-800 underline">
                   Download it from UIDAI
                 </a>
               </p>

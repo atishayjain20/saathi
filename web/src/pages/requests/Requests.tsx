@@ -13,17 +13,23 @@ function MatchCard({ item }: { item: RequestItem }) {
   const { trip } = item
   return (
     <Card title={otherUserName(item.otherUser)}>
-      <UserSummary user={item.otherUser} />
-      <p className="mt-3 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
-      <p>{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</p>
-      {item.status === 'CANCELLED' ? (
-        <p className="mt-2 font-medium">Cancelled</p>
-      ) : (
-        <Link to={`/chat/${item.id}`} className="btn mt-3 gap-2">
-          Open chat
-          {item.unreadCount > 0 && <span className="rounded-full bg-white px-2 text-sm text-teal-900">{item.unreadCount} new</span>}
-        </Link>
-      )}
+      <div className="relative flex items-center gap-3">
+        <div className="min-w-0 grow">
+          <UserSummary user={item.otherUser} />
+          <p className="mt-2 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
+          <p>{formatDateRange(trip.dateFrom, trip.dateTo)}, {MODE_LABEL[trip.mode]}</p>
+        </div>
+        {item.status === 'CANCELLED' ? (
+          <p className="font-medium text-stone-700">Cancelled</p>
+        ) : (
+          // The ::after stretches the link over the whole row, so a tap anywhere opens the chat.
+          <Link to={`/chat/${item.id}`} className="flex shrink-0 items-center gap-2 text-brand-800 after:absolute after:inset-0">
+            <span className="sr-only">Open chat</span>
+            {item.unreadCount > 0 && <span className="rounded-full bg-brand-800 px-2 text-sm font-semibold text-white">{item.unreadCount} new</span>}
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+          </Link>
+        )}
+      </div>
     </Card>
   )
 }

@@ -103,7 +103,7 @@ export default function Profile() {
   const describedBy = (field: Field, hintId?: string) =>
     [hintId, errors[field] && `${field}-error`].filter(Boolean).join(' ') || undefined
   const chip = (on: boolean) =>
-    `min-h-11 rounded-full border px-4 text-base disabled:border-stone-300 disabled:bg-stone-100 disabled:text-stone-600 ${on ? 'border-teal-800 bg-teal-800 text-white' : 'border-stone-500 bg-white text-stone-900'}`
+    `min-h-11 rounded-full border px-4 text-base disabled:border-stone-300 disabled:bg-stone-100 disabled:text-stone-600 ${on ? 'border-brand-800 bg-brand-800 text-white' : 'border-stone-500 bg-white text-stone-900'}`
 
   return (
     <div>
@@ -127,7 +127,7 @@ export default function Profile() {
           <div className="space-y-2">
             {GENDERS.map(({ value, label }) => (
               <label key={value} htmlFor={`gender-${value}`} className="card flex min-h-11 items-center gap-3 py-2">
-                <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-teal-700" checked={gender === value} onChange={() => setGender(value)} />
+                <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-brand-700" checked={gender === value} onChange={() => setGender(value)} />
                 {label}
               </label>
             ))}

@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
@@ -100,6 +100,26 @@ describe('admin area and navigation', () => {
     signedInAs(adminUser)
     renderApp('/home')
     expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin/verifications')
+  })
+
+  it('has a Main nav with Home, Find, Matches and Profile tabs, and marks the current one', async () => {
+    signedInAs(completeUser)
+    renderApp('/requests')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    for (const [name, href] of [['Home', '/home'], ['Find', '/search'], ['Matches', '/requests'], ['Profile', '/profile']]) {
+      expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('leaves Find and Matches out of the Main nav until the profile is complete', async () => {
+    signedInAs(newUser)
+    renderApp('/profile')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(within(nav).getByRole('link', { name: 'Profile' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Find' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Matches' })).not.toBeInTheDocument()
   })
 
   it('does not show the Admin link to normal users, and sends them away from /admin pages', async () => {

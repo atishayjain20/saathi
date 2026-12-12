@@ -107,8 +107,8 @@ export default function Settings() {
       <section aria-labelledby="legal-heading">
         <h2 id="legal-heading" className="text-lg font-semibold">Legal</h2>
         <p className="mt-2 flex flex-wrap gap-x-4">
-          <Link to="/privacy" className="inline-flex min-h-11 items-center font-medium text-teal-800 underline">Privacy Policy</Link>
-          <Link to="/terms" className="inline-flex min-h-11 items-center font-medium text-teal-800 underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline">Privacy Policy</Link>
+          <Link to="/terms" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline">Terms</Link>
         </p>
       </section>
     </div>
