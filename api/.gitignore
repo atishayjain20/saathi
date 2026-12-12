@@ -2,3 +2,6 @@ node_modules
 dist
 .env
 *.tsbuildinfo
+
+# Free-licence stock portraits for the local demo seed only; never commit or ship them.
+prisma/demo-photos/
