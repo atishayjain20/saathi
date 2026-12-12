@@ -1,3 +1,5 @@
+import { addDays, daysBetween } from './dates'
+
 /** 10 digits, first digit 6-9 (the +91 prefix is added separately). */
 export const isValidIndianMobile = (digits: string) => /^[6-9]\d{9}$/.test(digits)
 
@@ -18,3 +20,44 @@ export function latestAdultDob(today = new Date()) {
 /** Only ever keep the last 4 letters/digits of an ID number: we never collect more. */
 export const sanitizeLast4 = (value: string) =>
   value.replace(/[^a-z0-9]/gi, '').slice(0, 4).toUpperCase()
+
+export interface TripDraft {
+  sourceCityId: number | null
+  destCityId: number | null
+  dateFrom: string
+  dateTo: string
+}
+export type TripErrors = Partial<Record<'source' | 'dest' | 'dateFrom' | 'dateTo', string>>
+
+const MAX_TRIP_DAYS = 30
+const MAX_DAYS_AHEAD = 365
+
+function validateRoute({ sourceCityId, destCityId, dateFrom, dateTo }: TripDraft, errors: TripErrors) {
+  if (sourceCityId === null) errors.source = 'Pick the city you are leaving from.'
+  if (destCityId === null) errors.dest = 'Pick the city you are going to.'
+  else if (destCityId === sourceCityId) errors.dest = 'The two cities must be different.'
+  if (!dateFrom) errors.dateFrom = 'Enter the start date.'
+  if (!dateTo) errors.dateTo = 'Enter the end date.'
+  else if (dateFrom && daysBetween(dateFrom, dateTo) < 0) errors.dateTo = 'The end date cannot be before the start date.'
+}
+
+/** Rules for posting a trip. `today` is the user's local date (yyyy-mm-dd). */
+export function validateTrip(draft: TripDraft, today: string) {
+  const errors: TripErrors = {}
+  validateRoute(draft, errors)
+  if (draft.dateFrom && daysBetween(today, draft.dateFrom) < 0) errors.dateFrom = 'The start date cannot be in the past.'
+  if (!errors.dateTo && draft.dateFrom && draft.dateTo && daysBetween(draft.dateFrom, draft.dateTo) > MAX_TRIP_DAYS) {
+    errors.dateTo = `A trip can last at most ${MAX_TRIP_DAYS} days.`
+  }
+  const latest = addDays(today, MAX_DAYS_AHEAD)
+  if (draft.dateFrom && daysBetween(latest, draft.dateFrom) > 0) errors.dateFrom = 'The start date can be at most a year from today.'
+  if (!errors.dateTo && draft.dateTo && daysBetween(latest, draft.dateTo) > 0) errors.dateTo = 'The end date can be at most a year from today.'
+  return errors
+}
+
+/** Searching has the same city and date-order rules, but no past-date or length limit. */
+export function validateSearch(draft: TripDraft) {
+  const errors: TripErrors = {}
+  validateRoute(draft, errors)
+  return errors
+}

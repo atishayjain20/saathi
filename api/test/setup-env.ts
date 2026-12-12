@@ -6,6 +6,7 @@ Object.assign(process.env, {
   JWT_SECRET: 'e2e-jwt-secret-e2e-jwt-secret-e2e-jwt-secret',
   WEB_ORIGIN: 'http://localhost:5173',
   SMS_PROVIDER: 'console',
+  ADMIN_PHONES: '+919999999999,+919999999998',
   S3_ENDPOINT: 'http://localhost:9000',
   S3_REGION: 'us-east-1',
   S3_ACCESS_KEY_ID: 'saathi',

@@ -1,0 +1,34 @@
+// Date-only values are yyyy-mm-dd strings. They are never taken from a local Date via toISOString() or
+// `new Date('yyyy-mm-dd')`, which work in UTC and shift the day for users in India (UTC+5:30).
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+const parts = (date: string) => date.slice(0, 10).split('-').map(Number) // also accepts "2027-01-20T00:00:00.000Z"
+
+/** Today's date in India (the server counts days in India time too), whatever the browser's time zone. */
+export const todayIST = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // en-CA prints yyyy-mm-dd
+
+/** `date` plus `days` calendar days. */
+export function addDays(date: string, days: number) {
+  const [year, month, day] = parts(date)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+/** "2027-01-20" -> "20 Jan 2027". */
+export function formatDate(date: string) {
+  const [year, month, day] = parts(date)
+  return `${day} ${MONTHS[month - 1]} ${year}`
+}
+
+/** Whole days from `from` to `to`; Date.UTC avoids daylight-saving surprises. */
+export function daysBetween(from: string, to: string) {
+  const [fromYear, fromMonth, fromDay] = parts(from)
+  const [toYear, toMonth, toDay] = parts(to)
+  return Math.round((Date.UTC(toYear, toMonth - 1, toDay) - Date.UTC(fromYear, fromMonth - 1, fromDay)) / 86_400_000)
+}
+
+export const formatDateRange = (from: string, to: string) => `${formatDate(from)} to ${formatDate(to)}`
+
+/** For timestamps such as "submitted at": local date and time. */
+export const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })

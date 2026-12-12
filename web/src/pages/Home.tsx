@@ -23,12 +23,9 @@ export default function Home() {
         )}
       </div>
       <div className="grid gap-3">
-        {['Post a trip', 'Find travellers'].map((label) => (
-          <button key={label} type="button" disabled className="btn flex-col">
-            {label}
-            <span className="text-sm font-normal">Coming soon</span>
-          </button>
-        ))}
+        <Link to="/trips/new" className="btn">Post a trip</Link>
+        <Link to="/search" className="btn">Find travellers</Link>
+        <Link to="/trips" className="btn-secondary">My trips</Link>
       </div>
     </div>
   )

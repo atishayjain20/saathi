@@ -4,6 +4,8 @@ const REFRESH_TOKEN_KEY = 'saathi.refreshToken'
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER'
 export type VerificationStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED'
 export type IdType = 'AADHAAR_MASKED' | 'DRIVING_LICENCE' | 'PASSPORT' | 'VOTER_ID'
+export type TripMode = 'BUS' | 'TRAIN' | 'CAR' | 'BIKE' | 'FLIGHT' | 'OTHER'
+export type LookingFor = 'ANY' | 'WOMEN' | 'MEN'
 export interface City {
   id: number
   name: string
@@ -22,8 +24,20 @@ export interface User {
   verificationStatus: VerificationStatus
   idType: IdType | null
   idNumberMasked: string | null
+  rejectionReason: string | null
   profileComplete: boolean
   role: 'USER' | 'ADMIN'
+}
+export interface Trip {
+  id: string
+  sourceCity: City
+  destCity: City
+  dateFrom: string
+  dateTo: string
+  mode: TripMode
+  lookingFor: LookingFor
+  note: string | null
+  status: 'OPEN' | 'CLOSED'
 }
 export interface Tokens {
   accessToken: string
@@ -34,6 +48,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public messages: string[],
+    /** Machine-readable reason from the server, e.g. ACCOUNT_SUSPENDED. */
+    public code?: string,
   ) {
     super(messages.join(' '))
   }
@@ -42,7 +58,7 @@ export class ApiError extends Error {
 // Trade-off: the access token lives only in memory (XSS cannot read it after a reload);
 // the refresh token sits in localStorage so a reload keeps the user logged in, at the cost of XSS exposure.
 let accessToken: string | null = null
-let onSessionExpired: () => void = () => {}
+let onSessionExpired: (message?: string) => void = () => {}
 
 export const getRefreshToken = () => localStorage.getItem(REFRESH_TOKEN_KEY)
 export function saveTokens(tokens: Tokens) {
@@ -54,7 +70,7 @@ export function clearTokens() {
   localStorage.removeItem(REFRESH_TOKEN_KEY)
 }
 /** Called when a refresh fails, so the UI can drop the user back to /login. */
-export const setOnSessionExpired = (callback: () => void) => {
+export const setOnSessionExpired = (callback: (message?: string) => void) => {
   onSessionExpired = callback
 }
 
@@ -75,7 +91,10 @@ async function send(path: string, method: string, body?: unknown) {
   }
 }
 
-type RefreshResult = 'refreshed' | 'rejected' | 'unavailable'
+const SUSPENDED = 'Your account has been suspended'
+const SUSPENDED_CODE = 'ACCOUNT_SUSPENDED'
+
+type RefreshResult = 'refreshed' | 'rejected' | 'suspended' | 'unavailable'
 
 async function refreshOnce(): Promise<RefreshResult> {
   // Read the token only now: another tab may have rotated it while we waited for the lock,
@@ -89,6 +108,7 @@ async function refreshOnce(): Promise<RefreshResult> {
       return 'refreshed'
     }
     // Only a 401/403 means the session is really over; a 5xx must not log the user out.
+    if (response.status === 403 && (await toApiError(response)).code === SUSPENDED_CODE) return 'suspended'
     return response.status === 401 || response.status === 403 ? 'rejected' : 'unavailable'
   } catch {
     return 'unavailable'
@@ -109,7 +129,7 @@ async function toApiError(response: Response) {
   const data = await response.json().catch(() => null)
   const message = data?.message
   const messages = Array.isArray(message) ? message : message ? [String(message)] : []
-  return new ApiError(response.status, messages)
+  return new ApiError(response.status, messages, data?.code)
 }
 
 export async function api<T = void>(
@@ -126,13 +146,25 @@ export async function api<T = void>(
       response = await send(path, method, options.body)
     } else if (refreshed === 'unavailable') {
       throw new ApiError(0, [UNREACHABLE])
+    } else if (refreshed === 'suspended') {
+      clearTokens()
+      onSessionExpired(SUSPENDED)
+      throw new ApiError(403, [SUSPENDED], SUSPENDED_CODE)
     } else {
       clearTokens()
       onSessionExpired()
     }
   }
 
-  if (!response.ok) throw await toApiError(response)
+  if (!response.ok) {
+    const error = await toApiError(response)
+    // Only this code means a ban; other 403s (e.g. "Complete your profile first") are ordinary errors.
+    if (error.status === 403 && error.code === SUSPENDED_CODE) {
+      clearTokens()
+      onSessionExpired(SUSPENDED)
+    }
+    throw error
+  }
   return response.status === 204 ? (undefined as T) : response.json()
 }
 

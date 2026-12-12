@@ -45,7 +45,10 @@ describe('OtpService.request', () => {
     const { prisma, sms, service } = setup();
     prisma.bannedPhone.findUnique.mockResolvedValue({ phone: '+919876543210' });
 
-    await expect(service.request('+919876543210')).rejects.toBeInstanceOf(ForbiddenException);
+    const error = await service.request('+919876543210').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(error.getResponse()).toEqual({ statusCode: 403, message: 'Your account has been suspended', error: 'Forbidden', code: 'ACCOUNT_SUSPENDED' });
     expect(sms.sendOtp).not.toHaveBeenCalled();
     expect(prisma.otpCode.create).not.toHaveBeenCalled();
   });

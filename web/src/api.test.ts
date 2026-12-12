@@ -171,4 +171,49 @@ describe('api fetch wrapper', () => {
       expect(sentToken).toBe('rotated-by-other-tab')
     })
   })
+
+  describe('403 responses', () => {
+    const suspended = { statusCode: 403, message: 'Account suspended', code: 'ACCOUNT_SUSPENDED' }
+
+    it('logs out with a message only when the body says ACCOUNT_SUSPENDED', async () => {
+      saveTokens({ accessToken: 'a', refreshToken: 'r' })
+      const expired = vi.fn()
+      setOnSessionExpired(expired)
+      server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json(suspended, { status: 403 })))
+      await expect(api('/trips/mine')).rejects.toMatchObject({ status: 403 })
+      expect(expired).toHaveBeenCalledWith('Your account has been suspended')
+      expect(getRefreshToken()).toBeNull()
+    })
+
+    it('treats any other 403 as a normal error and keeps the session', async () => {
+      saveTokens({ accessToken: 'a', refreshToken: 'r' })
+      const expired = vi.fn()
+      setOnSessionExpired(expired)
+      server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json({ statusCode: 403, message: 'Complete your profile first' }, { status: 403 })))
+      await expect(api('/trips/mine')).rejects.toMatchObject({ status: 403, messages: ['Complete your profile first'] })
+      expect(expired).not.toHaveBeenCalled()
+      expect(getRefreshToken()).toBe('r')
+    })
+
+    it('logs out with the message when the refresh itself answers ACCOUNT_SUSPENDED', async () => {
+      saveTokens({ accessToken: 'expired', refreshToken: 'r' })
+      const expired = vi.fn()
+      setOnSessionExpired(expired)
+      server.use(
+        http.get(`${API}/me`, () => HttpResponse.json({ message: 'x' }, { status: 401 })),
+        http.post(`${API}/auth/refresh`, () => HttpResponse.json(suspended, { status: 403 })),
+      )
+      await api('/me').catch(() => {})
+      expect(expired).toHaveBeenCalledWith('Your account has been suspended')
+      expect(getRefreshToken()).toBeNull()
+    })
+
+    it('also applies to the OTP endpoints', async () => {
+      const expired = vi.fn()
+      setOnSessionExpired(expired)
+      server.use(http.post(`${API}/auth/otp/request`, () => HttpResponse.json(suspended, { status: 403 })))
+      await expect(api('/auth/otp/request', { method: 'POST', body: {} })).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_SUSPENDED' })
+      expect(expired).toHaveBeenCalledWith('Your account has been suspended')
+    })
+  })
 })

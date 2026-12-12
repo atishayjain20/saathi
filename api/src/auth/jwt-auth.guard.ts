@@ -1,6 +1,8 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { UsersService } from '../users/users.service';
+import { ADMIN_ONLY_KEY } from './admin-only.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
 @Injectable()
@@ -8,6 +10,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly reflector: Reflector,
+    private readonly users: UsersService,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -17,12 +20,18 @@ export class JwtAuthGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const [scheme, token] = (request.headers.authorization ?? '').split(' ');
     if (scheme !== 'Bearer' || !token) throw new UnauthorizedException();
+    let userId: string;
     try {
-      const payload = await this.jwt.verifyAsync(token);
-      request.user = { id: payload.sub, role: payload.role };
+      userId = (await this.jwt.verifyAsync(token)).sub;
     } catch {
       throw new UnauthorizedException();
     }
+
+    // Role and ban status come from the database, not from the token.
+    const user = await this.users.loadActiveUser(userId);
+    const adminOnly = this.reflector.getAllAndOverride<boolean>(ADMIN_ONLY_KEY, [context.getHandler(), context.getClass()]);
+    if (adminOnly && user.role !== 'ADMIN') throw new ForbiddenException();
+    request.user = user;
     return true;
   }
 }

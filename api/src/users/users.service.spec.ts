@@ -24,6 +24,8 @@ function setup(userOverrides = {}) {
     idNumberMasked: null,
     idImageKey: null,
     idImageEtag: null,
+    rejectionReason: null,
+    bannedAt: null,
     ...userOverrides,
   };
   const prisma = {
@@ -37,7 +39,8 @@ function setup(userOverrides = {}) {
     assertImageUploaded: jest.fn().mockResolvedValue('"new-etag"'),
     createViewUrl: jest.fn().mockResolvedValue(null),
   };
-  const service = new UsersService(prisma as never, storage as never);
+  const config = { get: (name: string) => (name === 'ADMIN_PHONES' ? '+919999999999, +919888888888' : undefined) };
+  const service = new UsersService(prisma as never, storage as never, config as never);
   const sentData = () => prisma.user.update.mock.calls[0][0].data;
   return { service, prisma, storage, sentData };
 }
@@ -67,9 +70,75 @@ describe('UsersService.updateMe re-check rule', () => {
   });
 
   it('leaves an APPROVED user APPROVED when other fields change or values are re-sent unchanged', async () => {
-    const { service, sentData } = setup({ verificationStatus: 'APPROVED' });
+    const { service, sentData, storage } = setup({ verificationStatus: 'APPROVED' });
+    storage.assertImageUploaded.mockResolvedValue('"old"'); // same file, same ETag
     await service.updateMe(USER_ID, { bio: 'new bio', languages: ['Hindi'], homeCityId: 1, name: 'Asha Rao', dob: '1995-04-10', gender: 'FEMALE' as const, photoKey: OLD_PHOTO });
     expect(sentData().verificationStatus).toBeUndefined();
+  });
+});
+
+describe('UsersService.updateMe: a swapped photo file counts as a new photo', () => {
+  it('sends an APPROVED user back to PENDING when the same photoKey now has a different ETag', async () => {
+    const { service, storage, sentData } = setup({ verificationStatus: 'APPROVED' });
+    storage.assertImageUploaded.mockResolvedValue('"swapped"');
+
+    await service.updateMe(USER_ID, { photoKey: OLD_PHOTO });
+
+    expect(sentData()).toMatchObject({ verificationStatus: 'PENDING', photoEtag: '"swapped"' });
+  });
+});
+
+describe('UsersService.loadActiveUser (runs on every authenticated request)', () => {
+  const row = (overrides = {}) => ({ id: USER_ID, phone: '+919876543210', role: 'USER', bannedAt: null, ...overrides });
+
+  it('returns id and role of an active user', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row());
+    await expect(service.loadActiveUser(USER_ID)).resolves.toEqual({ id: USER_ID, role: 'USER' });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 for a user that no longer exists', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(null);
+    await expect(service.loadActiveUser(USER_ID)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('answers 403 for a banned user', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ bannedAt: new Date() }));
+    const error = await service.loadActiveUser(USER_ID).catch((e) => e);
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toEqual({ statusCode: 403, message: 'Your account has been suspended', error: 'Forbidden', code: 'ACCOUNT_SUSPENDED' });
+  });
+
+  it('makes a phone listed in ADMIN_PHONES an ADMIN', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ phone: '+919888888888' }));
+    await expect(service.loadActiveUser(USER_ID)).resolves.toEqual({ id: USER_ID, role: 'ADMIN' });
+    expect(prisma.user.update.mock.calls[0][0]).toMatchObject({ where: { id: USER_ID }, data: { role: 'ADMIN' } });
+  });
+
+  it('takes ADMIN away from a phone that was removed from ADMIN_PHONES', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findUnique.mockResolvedValue(row({ role: 'ADMIN' }));
+    await expect(service.loadActiveUser(USER_ID)).resolves.toEqual({ id: USER_ID, role: 'USER' });
+    expect(prisma.user.update.mock.calls[0][0].data).toEqual({ role: 'USER' });
+  });
+});
+
+describe('UsersService ID verification and rejection reason', () => {
+  const idImageKey = `ids/${USER_ID}/44444444-4444-4444-8444-444444444444.jpg`;
+
+  it('stamps idSubmittedAt and clears an earlier rejection reason on a new submission', async () => {
+    const { service, sentData } = setup({ verificationStatus: 'REJECTED', rejectionReason: 'blurry' });
+    await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey });
+    expect(sentData()).toMatchObject({ idSubmittedAt: expect.any(Date), rejectionReason: null });
+  });
+
+  it('shows rejectionReason in the user view', async () => {
+    const { service } = setup({ verificationStatus: 'REJECTED', rejectionReason: 'ID photo is blurry' });
+    await expect(service.getMe(USER_ID)).resolves.toMatchObject({ verificationStatus: 'REJECTED', rejectionReason: 'ID photo is blurry' });
   });
 });
 

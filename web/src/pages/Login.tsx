@@ -6,13 +6,18 @@ import { isValidIndianMobile } from '../validation'
 
 const RESEND_AFTER_SECONDS = 30
 
+// A suspended account is announced once, by the notice at the top of the page (see auth.tsx).
+const isSuspended = (error: unknown) => error instanceof ApiError && error.code === 'ACCOUNT_SUSPENDED'
+
 function requestOtpMessage(error: unknown) {
+  if (isSuspended(error)) return ''
   if (error instanceof ApiError && error.status === 429) return 'Too many requests. Please wait a few minutes and try again.'
   if (error instanceof ApiError && error.status === 403) return "This number can't be used on Saathi."
   return 'We could not send the OTP. Check your connection and try again.'
 }
 
 function verifyOtpMessage(error: unknown) {
+  if (isSuspended(error)) return ''
   if (error instanceof ApiError && error.status === 401) return 'That code is wrong or has expired. Check it or request a new one.'
   if (error instanceof ApiError && error.status === 429) return 'Too many attempts. Please wait a few minutes and try again.'
   if (error instanceof ApiError && error.status === 403) return "This number can't be used on Saathi."
@@ -20,7 +25,7 @@ function verifyOtpMessage(error: unknown) {
 }
 
 export default function Login() {
-  const { user, ready, signIn } = useAuth()
+  const { user, ready, notice, signIn } = useAuth()
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [digits, setDigits] = useState('')
   const [code, setCode] = useState('')
@@ -81,6 +86,7 @@ export default function Login() {
   return (
     <div>
       <h1 className="text-2xl font-bold">Log in</h1>
+      {notice && <p role="alert" className="error mt-2">{notice}</p>}
       {step === 'phone' ? (
         <form onSubmit={sendOtp} noValidate className="mt-4 space-y-4">
           <div>

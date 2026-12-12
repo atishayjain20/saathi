@@ -32,11 +32,56 @@ enum IdType {
   VOTER_ID
 }
 
+enum TripMode {
+  BUS
+  TRAIN
+  CAR
+  BIKE
+  FLIGHT
+  OTHER
+}
+
+enum LookingFor {
+  ANY
+  WOMEN
+  MEN
+}
+
+enum TripStatus {
+  OPEN
+  CLOSED
+}
+
+enum ReportReason {
+  FAKE_PROFILE
+  HARASSMENT
+  SAFETY
+  SPAM
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  DISMISSED
+  ACTIONED
+}
+
+enum AuditAction {
+  ID_IMAGE_VIEWED
+  ID_APPROVED
+  ID_REJECTED
+  USER_BANNED
+  USER_UNBANNED
+  REPORT_RESOLVED
+}
+
 model City {
-  id    Int    @id @default(autoincrement())
-  name  String
-  state String
-  users User[]
+  id        Int    @id @default(autoincrement())
+  name      String
+  state     String
+  users     User[]
+  tripsFrom Trip[] @relation("TripSource")
+  tripsTo   Trip[] @relation("TripDest")
 
   @@unique([name, state])
 }
@@ -60,9 +105,17 @@ model User {
   idNumberMasked     String?
   idImageKey         String?
   idImageEtag        String?
+  idSubmittedAt      DateTime?
+  // Shown to the user when the founders reject their ID.
+  rejectionReason    String?
+  bannedAt           DateTime?
+  banReason          String?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   refreshTokens      RefreshToken[]
+  trips              Trip[]
+  reportsMade        Report[]           @relation("ReportsMade")
+  reportsReceived    Report[]           @relation("ReportsReceived")
 }
 
 model OtpCode {
@@ -94,4 +147,53 @@ model BannedPhone {
   phone    String   @id
   reason   String?
   bannedAt DateTime @default(now())
+}
+
+model Trip {
+  id           String     @id @default(uuid())
+  ownerId      String
+  owner        User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sourceCityId Int
+  sourceCity   City       @relation("TripSource", fields: [sourceCityId], references: [id])
+  destCityId   Int
+  destCity     City       @relation("TripDest", fields: [destCityId], references: [id])
+  dateFrom     DateTime   @db.Date
+  dateTo       DateTime   @db.Date
+  mode         TripMode
+  lookingFor   LookingFor
+  note         String?
+  status       TripStatus @default(OPEN)
+  createdAt    DateTime   @default(now())
+
+  @@index([sourceCityId, destCityId, status])
+  @@index([ownerId])
+}
+
+model Report {
+  id             String       @id @default(uuid())
+  reporterId     String
+  reporter       User         @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: Cascade)
+  reportedUserId String
+  reported       User         @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: Cascade)
+  reason         ReportReason
+  details        String?
+  status         ReportStatus @default(OPEN)
+  resolutionNote String?
+  resolvedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([status, createdAt])
+  @@index([reporterId, createdAt])
+}
+
+// No foreign keys on purpose: the log must outlive a deleted account.
+model AuditLog {
+  id           String      @id @default(uuid())
+  adminId      String
+  action       AuditAction
+  targetUserId String?
+  details      Json?
+  createdAt    DateTime    @default(now())
+
+  @@index([createdAt])
 }

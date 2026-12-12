@@ -13,8 +13,9 @@ export class AuthService {
 
   async verifyOtp(phone: string, code: string) {
     await this.otp.verify(phone, code);
-    const { user, isNewUser } = await this.users.findOrCreateByPhone(phone);
+    const found = await this.users.findOrCreateByPhone(phone);
+    const user = { ...found.user, role: await this.users.syncAdminRole(found.user) };
     const tokens = await this.tokens.issue(user);
-    return { ...tokens, user: await this.users.toView(user), isNewUser };
+    return { ...tokens, user: await this.users.toView(user), isNewUser: found.isNewUser };
   }
 }

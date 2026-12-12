@@ -1,0 +1,392 @@
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { AdminService } from './admin.service';
+
+const ADMIN_ID = 'admin-1';
+const USER_ID = 'user-1';
+
+const userRow = (overrides = {}) => ({
+  id: USER_ID,
+  phone: '+919876543210',
+  role: 'USER',
+  name: 'Asha Rao',
+  dob: new Date('1995-04-10T00:00:00Z'),
+  gender: 'FEMALE',
+  homeCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+  photoKey: 'photos/u/x.jpg',
+  photoEtag: '"p"',
+  verificationStatus: 'PENDING',
+  idType: 'PASSPORT',
+  idNumberMasked: 'XXXX-XXXX-1234',
+  idImageKey: 'ids/u/y.jpg',
+  idImageEtag: '"i"',
+  idSubmittedAt: new Date('2026-12-10T08:00:00Z'),
+  updatedAt: new Date('2026-12-11T09:30:00.123Z'),
+  bannedAt: null,
+  banReason: null,
+  ...overrides,
+});
+
+function setup(user: object | null = userRow()) {
+  const prisma = {
+    user: {
+      findUnique: jest.fn().mockResolvedValue(user),
+      findMany: jest.fn().mockResolvedValue(user ? [user] : []),
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    bannedPhone: { upsert: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    auditLog: {
+      create: jest.fn().mockResolvedValue({}),
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue({ id: 'view-1' }),
+    },
+    report: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    $transaction: jest.fn(),
+  };
+  prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
+  const storage = {
+    createViewUrl: jest.fn().mockResolvedValue('https://photo'),
+    createAdminViewUrl: jest.fn().mockResolvedValue('https://id-image'),
+    assertIdImageUnchanged: jest.fn().mockResolvedValue(undefined),
+  };
+  return { prisma, storage, service: new AdminService(prisma as never, storage as never) };
+}
+
+const audit = (prisma: ReturnType<typeof setup>['prisma']) => prisma.auditLog.create.mock.calls.map((c) => c[0].data);
+
+describe('AdminService.listVerifications', () => {
+  it('lists the oldest submissions first, 50 at most, in the agreed shape', async () => {
+    const { service, prisma } = setup();
+
+    const items = await service.listVerifications(ADMIN_ID, 'PENDING');
+
+    const args = prisma.user.findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ verificationStatus: 'PENDING', id: { not: ADMIN_ID } }); // never the admin's own ID
+    expect(args.orderBy).toEqual({ idSubmittedAt: 'asc' });
+    expect(args.take).toBe(50);
+    expect(items).toEqual([
+      {
+        userId: USER_ID,
+        name: 'Asha Rao',
+        dob: '1995-04-10',
+        age: expect.any(Number),
+        gender: 'FEMALE',
+        homeCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+        photoUrl: 'https://photo',
+        idType: 'PASSPORT',
+        idNumberMasked: 'XXXX-XXXX-1234',
+        submittedAt: '2026-12-10T08:00:00.000Z',
+        updatedAt: '2026-12-11T09:30:00.123Z',
+      },
+    ]);
+    expect(JSON.stringify(items)).not.toMatch(/phone|idImage/);
+  });
+});
+
+describe('AdminService.idImageUrl', () => {
+  it('returns a 60-second link and writes an audit entry', async () => {
+    const { service, prisma, storage } = setup();
+
+    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).resolves.toEqual({ url: 'https://id-image' });
+
+    expect(storage.createAdminViewUrl).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
+    expect(audit(prisma)).toEqual([expect.objectContaining({ adminId: ADMIN_ID, action: 'ID_IMAGE_VIEWED', targetUserId: USER_ID })]);
+  });
+
+  it('writes no audit entry and passes the 409 through when the image changed', async () => {
+    const { service, prisma, storage } = setup();
+    storage.createAdminViewUrl.mockRejectedValue(new ConflictException('ID image changed, ask user to re-upload'));
+
+    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown user or a user without an ID image', async () => {
+    await expect(setup(null).service.idImageUrl(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(setup(userRow({ idImageKey: null })).service.idImageUrl(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.approve and reject', () => {
+  const seen = '2026-12-11T09:30:00.123Z';
+
+  it('approves with a conditional write tied to what the admin saw, and audits it', async () => {
+    const { service, prisma, storage } = setup();
+
+    await service.approve(ADMIN_ID, USER_ID, seen);
+
+    expect(storage.assertIdImageUnchanged).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
+    expect(prisma.user.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: USER_ID, verificationStatus: 'PENDING', updatedAt: new Date(seen) },
+      data: { verificationStatus: 'APPROVED', rejectionReason: null },
+    });
+    expect(audit(prisma)[0]).toMatchObject({ action: 'ID_APPROVED', targetUserId: USER_ID, adminId: ADMIN_ID });
+  });
+
+  it('requires this admin to have viewed the ID since it was submitted', async () => {
+    const { service, prisma } = setup();
+    prisma.auditLog.findFirst.mockResolvedValue(null);
+
+    await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toMatchObject({ status: 409, message: 'View the ID before approving' });
+
+    expect(prisma.auditLog.findFirst.mock.calls[0][0].where).toEqual({
+      adminId: ADMIN_ID,
+      targetUserId: USER_ID,
+      action: 'ID_IMAGE_VIEWED',
+      createdAt: { gte: new Date('2026-12-10T08:00:00Z') },
+    });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 and writes nothing when the stored ID image changed since the admin looked', async () => {
+    const { service, prisma, storage } = setup();
+    storage.assertIdImageUnchanged.mockRejectedValue(new ConflictException('ID image changed, ask user to re-upload'));
+
+    await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 "Profile changed" and audits nothing when the user changed after the admin loaded the queue', async () => {
+    const { service, prisma } = setup();
+    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toMatchObject({
+      status: 409,
+      message: 'Profile changed, reload and check again',
+    });
+    await expect(service.reject(ADMIN_ID, USER_ID, 'blurry', seen)).rejects.toMatchObject({ status: 409 });
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects with a reason using the same conditional write, and audits it', async () => {
+    const { service, prisma } = setup();
+
+    await service.reject(ADMIN_ID, USER_ID, 'ID photo is blurry', seen);
+
+    expect(prisma.user.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: USER_ID, verificationStatus: 'PENDING', updatedAt: new Date(seen) },
+      data: { verificationStatus: 'REJECTED', rejectionReason: 'ID photo is blurry' },
+    });
+    expect(audit(prisma)[0]).toMatchObject({ action: 'ID_REJECTED', details: { reason: 'ID photo is blurry' } });
+  });
+
+  it('answers 403 when an admin approves or rejects their own ID', async () => {
+    const { service, prisma } = setup(userRow({ id: ADMIN_ID }));
+    await expect(service.approve(ADMIN_ID, ADMIN_ID, seen)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.reject(ADMIN_ID, ADMIN_ID, 'because', seen)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['NONE', 'APPROVED', 'REJECTED'])('answers 409 when the status is %s, and changes nothing', async (status) => {
+    const { service, prisma } = setup(userRow({ verificationStatus: status }));
+    await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.reject(ADMIN_ID, USER_ID, 'because', seen)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown user', async () => {
+    await expect(setup(null).service.approve(ADMIN_ID, USER_ID, seen)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.ban and unban', () => {
+  it('bans: marks the user, blocks the phone, revokes every refresh token, and audits', async () => {
+    const { service, prisma } = setup();
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.user.update.mock.calls[0][0]).toMatchObject({
+      where: { id: USER_ID },
+      data: { bannedAt: expect.any(Date), banReason: 'Harassment' },
+    });
+    expect(prisma.bannedPhone.upsert.mock.calls[0][0]).toMatchObject({
+      where: { phone: '+919876543210' },
+      create: { phone: '+919876543210', reason: 'Harassment' },
+    });
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(audit(prisma)[0]).toMatchObject({ action: 'USER_BANNED', targetUserId: USER_ID, details: { reason: 'Harassment' } });
+  });
+
+  it('refuses to ban an admin', async () => {
+    const { service, prisma } = setup(userRow({ role: 'ADMIN' }));
+    await expect(service.ban(ADMIN_ID, USER_ID, 'because')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when banning an unknown user', async () => {
+    await expect(setup(null).service.ban(ADMIN_ID, USER_ID, 'because')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('unbans: clears the mark and the reason, removes the banned phone, and audits', async () => {
+    const { service, prisma } = setup(userRow({ bannedAt: new Date() }));
+
+    await service.unban(ADMIN_ID, USER_ID);
+
+    expect(prisma.user.update.mock.calls[0][0]).toMatchObject({ where: { id: USER_ID }, data: { bannedAt: null, banReason: null } });
+    expect(prisma.bannedPhone.deleteMany).toHaveBeenCalledWith({ where: { phone: '+919876543210' } });
+    expect(audit(prisma)[0]).toMatchObject({ action: 'USER_UNBANNED', targetUserId: USER_ID });
+  });
+
+  it('answers 409 and audits nothing when the user is not banned; 404 for an unknown user', async () => {
+    const { service, prisma } = setup(userRow({ bannedAt: null }));
+    await expect(service.unban(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    await expect(setup(null).service.unban(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.listBanned', () => {
+  it('lists banned users newest ban first, 100 at most, with the stored reason', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findMany.mockResolvedValue([userRow({ bannedAt: new Date('2026-12-12T01:00:00Z'), banReason: 'Harassment reports' })]);
+
+    const items = await service.listBanned();
+
+    const args = prisma.user.findMany.mock.calls[0][0];
+    expect(args).toMatchObject({ where: { bannedAt: { not: null } }, orderBy: { bannedAt: 'desc' }, take: 100 });
+    expect(items).toEqual([
+      { id: USER_ID, name: 'Asha Rao', photoUrl: 'https://photo', bannedAt: '2026-12-12T01:00:00.000Z', banReason: 'Harassment reports' },
+    ]);
+    expect(JSON.stringify(items)).not.toMatch(/phone|\+91/);
+  });
+});
+
+describe('AdminService.listReports and resolveReport', () => {
+  const report = (overrides = {}) => ({
+    id: 'report-1',
+    reportedUserId: USER_ID,
+    status: 'OPEN',
+    ...overrides,
+  });
+
+  it('lists reports with reporter and reported summaries, oldest first', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findMany.mockResolvedValue([
+      {
+        id: 'report-1',
+        reason: 'SPAM',
+        details: 'ads',
+        createdAt: new Date('2026-12-11T00:00:00Z'),
+        reporter: { id: 'r1', name: 'Rita' },
+        reported: userRow({ bannedAt: null }),
+      },
+    ]);
+
+    const items = await service.listReports('OPEN');
+
+    expect(prisma.report.findMany.mock.calls[0][0]).toMatchObject({ where: { status: 'OPEN' }, orderBy: { createdAt: 'asc' }, take: 50 });
+    expect(items).toEqual([
+      {
+        id: 'report-1',
+        reason: 'SPAM',
+        details: 'ads',
+        createdAt: '2026-12-11T00:00:00.000Z',
+        reporter: { id: 'r1', name: 'Rita' },
+        reported: { id: USER_ID, name: 'Asha Rao', photoUrl: 'https://photo', verificationStatus: 'PENDING', bannedAt: null },
+      },
+    ]);
+  });
+
+  it('DISMISS claims the OPEN report with a conditional update, without banning', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findUnique.mockResolvedValue(report());
+
+    await service.resolveReport(ADMIN_ID, 'report-1', { action: 'DISMISS', note: 'no evidence' });
+
+    expect(prisma.report.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: 'report-1', status: 'OPEN' },
+      data: { status: 'DISMISSED', resolutionNote: 'no evidence', resolvedAt: expect.any(Date) },
+    });
+    expect(prisma.bannedPhone.upsert).not.toHaveBeenCalled();
+    expect(audit(prisma)[0]).toMatchObject({ action: 'REPORT_RESOLVED', targetUserId: USER_ID, details: { reportId: 'report-1', action: 'DISMISS' } });
+  });
+
+  it('BAN bans the reported user and marks the report ACTIONED', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findUnique.mockResolvedValue(report());
+
+    await service.resolveReport(ADMIN_ID, 'report-1', { action: 'BAN' });
+
+    expect(prisma.bannedPhone.upsert).toHaveBeenCalled();
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
+    expect(prisma.report.updateMany.mock.calls[0][0].data.status).toBe('ACTIONED');
+    expect(audit(prisma).map((a: { action: string }) => a.action)).toEqual(['USER_BANNED', 'REPORT_RESOLVED']);
+  });
+
+  it('answers 409 and does nothing else when another admin resolved the report first (0 rows updated)', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findUnique.mockResolvedValue(report());
+    prisma.report.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.resolveReport(ADMIN_ID, 'report-1', { action: 'BAN' })).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.bannedPhone.upsert).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown report', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findUnique.mockResolvedValue(null);
+    await expect(service.resolveReport(ADMIN_ID, 'nope', { action: 'BAN' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.auditLog', () => {
+  const entry = (overrides = {}) => ({
+    id: 'a1',
+    adminId: ADMIN_ID,
+    action: 'ID_APPROVED',
+    targetUserId: USER_ID,
+    details: null,
+    createdAt: new Date('2026-12-12T00:00:00Z'),
+    ...overrides,
+  });
+
+  it('returns the newest entries first with the requested limit, plus admin and target names', async () => {
+    const { service, prisma } = setup();
+    prisma.auditLog.findMany.mockResolvedValue([entry()]);
+    prisma.user.findMany.mockResolvedValue([
+      { id: ADMIN_ID, name: 'Founder One' },
+      { id: USER_ID, name: 'Asha Rao' },
+    ]);
+
+    const entries = await service.auditLog(25);
+
+    expect(prisma.auditLog.findMany.mock.calls[0][0]).toMatchObject({ orderBy: { createdAt: 'desc' }, take: 25 });
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findMany.mock.calls[0][0].where.id.in.sort()).toEqual([ADMIN_ID, USER_ID].sort());
+    expect(entries[0]).toEqual({
+      id: 'a1',
+      adminId: ADMIN_ID,
+      admin: { id: ADMIN_ID, name: 'Founder One' },
+      action: 'ID_APPROVED',
+      targetUserId: USER_ID,
+      target: { id: USER_ID, name: 'Asha Rao' },
+      details: null,
+      createdAt: '2026-12-12T00:00:00.000Z',
+    });
+  });
+
+  it('gives a null name when the admin or target row is gone, and a null target when there is none', async () => {
+    const { service, prisma } = setup();
+    prisma.auditLog.findMany.mockResolvedValue([entry(), entry({ id: 'a2', targetUserId: null })]);
+    prisma.user.findMany.mockResolvedValue([]);
+
+    const [withTarget, withoutTarget] = await service.auditLog(100);
+
+    expect(withTarget.admin).toEqual({ id: ADMIN_ID, name: null });
+    expect(withTarget.target).toEqual({ id: USER_ID, name: null });
+    expect(withoutTarget.target).toBeNull();
+  });
+});

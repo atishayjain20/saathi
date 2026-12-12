@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createHash } from 'node:crypto';
 import { TokenService } from './token.service';
@@ -51,7 +51,7 @@ describe('TokenService.refresh', () => {
     userId: 'user-1',
     expiresAt: new Date(Date.now() + DAY),
     revokedAt: null,
-    user: { id: 'user-1', role: 'USER' },
+    user: { id: 'user-1', role: 'USER', bannedAt: null },
     ...overrides,
   });
 
@@ -83,6 +83,18 @@ describe('TokenService.refresh', () => {
     prisma.refreshToken.findUnique.mockResolvedValue(storedToken({ expiresAt: new Date(Date.now() - 1) }));
 
     await expect(service.refresh('raw-token')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 for a banned user and rotates nothing', async () => {
+    const { prisma, service } = setup();
+    prisma.refreshToken.findUnique.mockResolvedValue(storedToken({ user: { id: 'user-1', role: 'USER', bannedAt: new Date() } }));
+
+    const error = await service.refresh('raw-token').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(error.getResponse()).toEqual({ statusCode: 403, message: 'Your account has been suspended', error: 'Forbidden', code: 'ACCOUNT_SUSPENDED' });
+    expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
     expect(prisma.refreshToken.create).not.toHaveBeenCalled();
   });
 

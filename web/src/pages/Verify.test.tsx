@@ -73,6 +73,13 @@ describe('ID verification', () => {
     expect(screen.getByLabelText(/last 4 characters/i)).toHaveValue('1234')
   })
 
+  it('shows why the ID was rejected and still offers the form to submit again', async () => {
+    signedInAs({ ...completeUser, verificationStatus: 'REJECTED', rejectionReason: 'The photo is blurry' })
+    renderApp('/verify')
+    expect(await screen.findByText('The photo is blurry')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /submit for verification/i })).toBeInTheDocument()
+  })
+
   describe('failed submit', () => {
     it('focuses the first invalid field', async () => {
       signedInAs(completeUser)

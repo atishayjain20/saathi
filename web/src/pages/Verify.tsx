@@ -2,14 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { api, errorMessages, type IdType, type User } from '../api'
 import { useAuth } from '../auth'
 import { uploadImage, validateImageFile } from '../image'
+import { ID_TYPES } from '../labels'
 import { sanitizeLast4 } from '../validation'
 
-const ID_TYPES: { value: IdType; label: string }[] = [
-  { value: 'AADHAAR_MASKED', label: 'Masked Aadhaar' },
-  { value: 'DRIVING_LICENCE', label: 'Driving licence' },
-  { value: 'PASSPORT', label: 'Passport' },
-  { value: 'VOTER_ID', label: 'Voter ID' },
-]
 const UIDAI_URL = 'https://myaadhaar.uidai.gov.in/'
 
 export default function Verify() {
@@ -61,6 +56,7 @@ export default function Verify() {
           {status === 'PENDING' && <p>Your ID is under review. We will finish within 24 hours.</p>}
           {status === 'APPROVED' && <p>You are verified. You can send and accept requests.</p>}
           {status === 'REJECTED' && <p>Your ID was rejected. Upload a clearer image or a different ID and try again.</p>}
+          {status === 'REJECTED' && user!.rejectionReason && <p className="mt-1 font-medium">{user!.rejectionReason}</p>}
           {user!.idNumberMasked && (
             <p className="mt-1 text-sm text-stone-600">{idLabel}: {user!.idNumberMasked}</p>
           )}

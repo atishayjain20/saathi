@@ -1,5 +1,5 @@
 import { plainToInstance } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsString, IsUrl, MinLength, validateSync } from 'class-validator';
+import { IsIn, IsNotEmpty, IsString, IsUrl, Matches, MinLength, ValidateIf, validateSync } from 'class-validator';
 
 class EnvVars {
   @IsIn(['development', 'test', 'production'])
@@ -20,6 +20,11 @@ class EnvVars {
 
   @IsIn(['console'])
   SMS_PROVIDER: string;
+
+  // Comma-separated +91 numbers. Whoever logs in with one of these is an admin.
+  @ValidateIf((env) => env.ADMIN_PHONES)
+  @Matches(/^\+91[6-9]\d{9}(\s*,\s*\+91[6-9]\d{9})*$/, { message: 'ADMIN_PHONES must be comma-separated +91 numbers' })
+  ADMIN_PHONES?: string;
 
   @IsUrl({ require_tld: false })
   S3_ENDPOINT: string;

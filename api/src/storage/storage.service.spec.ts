@@ -67,7 +67,61 @@ describe('StorageService.assertImageUploaded', () => {
   });
 });
 
+describe('StorageService.createAdminViewUrl', () => {
+  it('returns a link that expires in 60 seconds when the file is still the one that was attached', async () => {
+    const { service, send } = setup();
+    send.mockResolvedValue(head());
+
+    const url = await service.createAdminViewUrl('ids/u/x.jpg', '"abc"');
+
+    expect(new URL(url).searchParams.get('X-Amz-Expires')).toBe('60');
+    expect(new URL(url).searchParams.get('response-cache-control')).toBe('no-store');
+  });
+
+  it('answers 409 when the file changed or is gone', async () => {
+    const { service, send } = setup();
+    send.mockResolvedValue(head({ ETag: '"different"' }));
+    await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'ID image changed, ask user to re-upload' });
+
+    send.mockRejectedValue(notFound());
+    await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('answers 503 when storage is down', async () => {
+    const { service, send } = setup();
+    send.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('StorageService.assertIdImageUnchanged', () => {
+  it('passes when the stored file still has the attached ETag', async () => {
+    const { service, send } = setup();
+    send.mockResolvedValue(head());
+    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).resolves.toBeUndefined();
+  });
+
+  it('answers 409 when the file changed, has no recorded ETag, or is gone; 503 when storage is down', async () => {
+    const { service, send } = setup();
+    send.mockResolvedValue(head({ ETag: '"different"' }));
+    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'ID image changed, ask user to re-upload' });
+    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', null)).rejects.toMatchObject({ status: 409 });
+
+    send.mockRejectedValue(notFound());
+    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409 });
+
+    send.mockRejectedValue(new Error('connect ECONNREFUSED'));
+    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
 describe('StorageService.createViewUrl', () => {
+  it('returns null for a missing key without calling storage', async () => {
+    const { service, send } = setup();
+    await expect(service.createViewUrl(null, '"abc"')).resolves.toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('returns a link that forces the verified image content type', async () => {
     const { service, send } = setup();
     send.mockResolvedValue(head({ ContentType: 'image/png' }));

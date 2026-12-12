@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Role } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountSuspendedException } from './account-suspended.exception';
 
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -29,6 +30,7 @@ export class TokenService {
       include: { user: true },
     });
     if (!stored || stored.expiresAt <= new Date()) throw invalidRefreshToken();
+    if (stored.user.bannedAt) throw new AccountSuspendedException();
 
     // Revoking is the rotation step. If it was already revoked, or a parallel request
     // revoked it first, someone is replaying a used token: end every session of this user.

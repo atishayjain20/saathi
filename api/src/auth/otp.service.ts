@@ -1,7 +1,8 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountSuspendedException } from './account-suspended.exception';
 import { SmsSender } from './sms-sender';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -73,7 +74,7 @@ export class OtpService {
 
   private async assertNotBanned(phone: string) {
     const banned = await this.prisma.bannedPhone.findUnique({ where: { phone } });
-    if (banned) throw new ForbiddenException('This phone number cannot be used.');
+    if (banned) throw new AccountSuspendedException();
   }
 
   // Keyed hash: a leaked table alone cannot be brute-forced over the 1,000,000 possible codes.

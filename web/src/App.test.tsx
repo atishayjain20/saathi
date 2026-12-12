@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
-import { API, completeUser, newUser, renderApp, signedInAs } from './test/utils'
+import { adminUser, API, completeUser, newUser, renderApp, signedInAs } from './test/utils'
 
 describe('route guards', () => {
   it('sends a visitor who is not logged in to /login', async () => {
@@ -92,5 +92,48 @@ describe('log out', () => {
     expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
     expect(localStorage.getItem('saathi.refreshToken')).toBeNull()
     await vi.waitFor(() => expect(logoutBody).toEqual({ refreshToken: 'old-refresh' }))
+  })
+})
+
+describe('admin area and navigation', () => {
+  it('shows the Admin link only to admins', async () => {
+    signedInAs(adminUser)
+    renderApp('/home')
+    expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin/verifications')
+  })
+
+  it('does not show the Admin link to normal users, and sends them away from /admin pages', async () => {
+    signedInAs(completeUser)
+    renderApp('/admin/reports')
+    expect(await screen.findByText(/hi, asha/i)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument()
+  })
+
+  it('sends a logged-out visitor from /admin/audit-log to /login', async () => {
+    renderApp('/admin/audit-log')
+    expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
+  })
+})
+
+describe('suspended account', () => {
+  it('logs out with a clear message when the refresh answers 403 ACCOUNT_SUSPENDED', async () => {
+    localStorage.setItem('saathi.refreshToken', 'stored')
+    server.use(
+      http.get(`${API}/me`, () => HttpResponse.json({ message: 'x' }, { status: 401 })),
+      http.post(`${API}/auth/refresh`, () => HttpResponse.json({ statusCode: 403, message: 'Account suspended', code: 'ACCOUNT_SUSPENDED' }, { status: 403 })),
+    )
+    renderApp('/home')
+    expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Your account has been suspended')
+  })
+})
+
+describe('home', () => {
+  it('links to posting a trip, finding travellers and my trips', async () => {
+    signedInAs(completeUser)
+    renderApp('/home')
+    expect(await screen.findByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
+    expect(screen.getByRole('link', { name: /find travellers/i })).toHaveAttribute('href', '/search')
+    expect(screen.getByRole('link', { name: /my trips/i })).toHaveAttribute('href', '/trips')
   })
 })

@@ -7,6 +7,8 @@ interface Auth {
   ready: boolean
   /** A stored session exists but the server could not be reached, so we do not know if it is still valid. */
   unreachable: boolean
+  /** Why the user was signed out against their will, shown on the login page. */
+  notice: string | null
   retry: () => void
   signIn: (tokens: Tokens, user: User) => void
   signOut: () => void
@@ -19,6 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [ready, setReady] = useState(!getRefreshToken())
   const [unreachable, setUnreachable] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
 
   // No access token after a reload: /me gets a 401, the wrapper refreshes, then retries.
   const loadSession = useCallback(() => {
@@ -32,7 +35,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    setOnSessionExpired(() => setUser(null))
+    setOnSessionExpired((message) => {
+      setUser(null)
+      setNotice(message ?? null)
+    })
     if (getRefreshToken()) loadSession()
   }, [loadSession])
 
@@ -44,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback((tokens: Tokens, signedInUser: User) => {
     saveTokens(tokens)
+    setNotice(null)
     setUser(signedInUser)
   }, [])
 
@@ -56,8 +63,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, ready, unreachable, retry, signIn, signOut, setUser }),
-    [user, ready, unreachable, retry, signIn, signOut],
+    () => ({ user, ready, unreachable, notice, retry, signIn, signOut, setUser }),
+    [user, ready, unreachable, notice, retry, signIn, signOut],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

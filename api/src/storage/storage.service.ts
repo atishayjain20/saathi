@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const UPLOAD_URL_SECONDS = 5 * 60;
 const VIEW_URL_SECONDS = 10 * 60;
+const ADMIN_VIEW_URL_SECONDS = 60;
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
 
 export type UploadFolder = 'photos' | 'ids';
@@ -56,7 +57,8 @@ export class StorageService {
 
   // Returns null when the file is gone or is not the file that was attached (its ETag changed),
   // and when storage is down: no link is the safe answer for a profile photo.
-  async createViewUrl(key: string, attachedEtag: string | null) {
+  async createViewUrl(key: string | null, attachedEtag: string | null) {
+    if (!key) return null;
     try {
       const head = await this.s3.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
       if (!attachedEtag || head.ETag !== attachedEtag) return null;
@@ -69,6 +71,35 @@ export class StorageService {
       if (!isNotFound(error)) this.logger.error(`Could not check ${key}: ${error}`);
       return null;
     }
+  }
+
+  // For admins viewing an ID image: 60 seconds, never cached, and only if the file is still the one the user submitted.
+  async createAdminViewUrl(key: string, attachedEtag: string | null) {
+    const head = await this.headUnchanged(key, attachedEtag);
+    return getSignedUrl(
+      this.s3,
+      new GetObjectCommand({ Bucket: this.bucket, Key: key, ResponseContentType: head.ContentType, ResponseCacheControl: 'no-store' }),
+      { expiresIn: ADMIN_VIEW_URL_SECONDS },
+    );
+  }
+
+  // Approving an ID is only valid if the stored file is still the one the user submitted.
+  async assertIdImageUnchanged(key: string, attachedEtag: string | null) {
+    await this.headUnchanged(key, attachedEtag);
+  }
+
+  private async headUnchanged(key: string, attachedEtag: string | null) {
+    const changed = () => new ConflictException('ID image changed, ask user to re-upload');
+    let head;
+    try {
+      head = await this.s3.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+    } catch (error) {
+      if (isNotFound(error)) throw changed();
+      this.logger.error(`Could not check ${key}: ${error}`);
+      throw new ServiceUnavailableException('Storage is unavailable, try again');
+    }
+    if (!attachedEtag || head.ETag !== attachedEtag) throw changed();
+    return head;
   }
 
   // Run when a key is attached to a profile. Returns the ETag to store, so a later swap of the file is detectable.

@@ -14,15 +14,10 @@ import {
   MaxLength,
   Min,
   registerDecorator,
-  ValidateIf,
 } from 'class-validator';
 import { IMAGE_CONTENT_TYPES, ImageContentType, MAX_IMAGE_BYTES } from '../storage/storage.service';
+import { Optional, trim } from '../common/validation';
 import { isAtLeast18 } from './age';
-
-// Absent fields are skipped; an explicit null is still a validation error (it would erase profile data).
-const Optional = () => ValidateIf((_object, value) => value !== undefined);
-
-const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 function IsAdult() {
   return (target: object, propertyName: string) =>

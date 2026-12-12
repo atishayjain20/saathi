@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
-import { StorageService } from '../storage/storage.service';
+import { StorageModule } from '../storage/storage.module';
 import { MeController } from './me.controller';
 import { UsersService } from './users.service';
 
 @Module({
+  imports: [StorageModule],
   controllers: [MeController],
-  providers: [UsersService, StorageService],
+  providers: [UsersService],
   exports: [UsersService],
 })
 export class UsersModule {}

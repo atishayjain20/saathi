@@ -1,0 +1,27 @@
+import { addDays, daysBetween, formatDate, todayIST } from './dates'
+
+describe('dates', () => {
+  it('formats a date-only value as "20 Jan 2027", ignoring any time part', () => {
+    expect(formatDate('2027-01-20')).toBe('20 Jan 2027')
+    expect(formatDate('2027-09-05T00:00:00.000Z')).toBe('5 Sep 2027')
+  })
+
+  it('uses the India calendar day for "today", whatever the browser time zone', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2027-01-01T19:00:00Z')) // 00:30 on 2 Jan in India, still 1 Jan in UTC
+    expect(todayIST()).toBe('2027-01-02')
+    vi.setSystemTime(new Date('2027-01-01T18:00:00Z')) // 23:30 on 1 Jan in India
+    expect(todayIST()).toBe('2027-01-01')
+  })
+
+  it('adds days to a date-only value', () => {
+    expect(addDays('2027-01-20', 365)).toBe('2028-01-20')
+    expect(addDays('2027-12-31', 1)).toBe('2028-01-01')
+  })
+
+  it('counts days between two date-only values', () => {
+    expect(daysBetween('2027-01-20', '2027-01-20')).toBe(0)
+    expect(daysBetween('2027-01-20', '2027-02-19')).toBe(30)
+    expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2)
+  })
+})

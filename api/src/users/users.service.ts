@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { City, User, VerificationStatus } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { City, Role, User, VerificationStatus } from '@prisma/client';
+import { AccountSuspendedException } from '../auth/account-suspended.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService, UploadFolder } from '../storage/storage.service';
 import { IdVerificationDto, UpdateMeDto, UploadUrlDto } from './dto';
@@ -9,10 +11,38 @@ type UserWithCity = User & { homeCity: City | null };
 
 @Injectable()
 export class UsersService {
+  private readonly adminPhones: Set<string>;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.adminPhones = new Set(
+      (config.get<string>('ADMIN_PHONES') ?? '')
+        .split(',')
+        .map((phone) => phone.trim())
+        .filter(Boolean),
+    );
+  }
+
+  // Runs on every authenticated request: the token alone is not enough, a banned or deleted user must be refused at once.
+  async loadActiveUser(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, phone: true, role: true, bannedAt: true },
+    });
+    if (!user) throw new UnauthorizedException();
+    if (user.bannedAt) throw new AccountSuspendedException();
+    return { id: user.id, role: await this.syncAdminRole(user) };
+  }
+
+  // ADMIN_PHONES is the only source of admins: listed phones gain the role, removed phones lose it.
+  async syncAdminRole(user: { id: string; phone: string; role: Role }) {
+    const role = this.adminPhones.has(user.phone) ? Role.ADMIN : Role.USER;
+    if (role !== user.role) await this.prisma.user.update({ where: { id: user.id }, data: { role } });
+    return role;
+  }
 
   async findOrCreateByPhone(phone: string) {
     const existing = await this.prisma.user.findUnique({ where: { phone }, include: { homeCity: true } });
@@ -39,7 +69,7 @@ export class UsersService {
       (dto.name !== undefined && dto.name !== current.name) ||
       (dto.dob !== undefined && dto.dob !== current.dob?.toISOString().slice(0, 10)) ||
       (dto.gender !== undefined && dto.gender !== current.gender) ||
-      (dto.photoKey !== undefined && dto.photoKey !== current.photoKey);
+      (dto.photoKey !== undefined && (dto.photoKey !== current.photoKey || photoEtag !== current.photoEtag));
     const inCheckOrChecked: VerificationStatus[] = [VerificationStatus.PENDING, VerificationStatus.APPROVED];
 
     const user = await this.prisma.user.update({
@@ -81,6 +111,8 @@ export class UsersService {
         idNumberMasked: maskIdLast4(dto.idLast4),
         idImageKey: dto.idImageKey,
         idImageEtag,
+        idSubmittedAt: new Date(),
+        rejectionReason: null,
       },
       include: { homeCity: true },
     });
@@ -97,10 +129,11 @@ export class UsersService {
       homeCity: user.homeCity ? { id: user.homeCity.id, name: user.homeCity.name, state: user.homeCity.state } : null,
       languages: user.languages,
       bio: user.bio,
-      photoUrl: user.photoKey ? await this.storage.createViewUrl(user.photoKey, user.photoEtag) : null,
+      photoUrl: await this.storage.createViewUrl(user.photoKey, user.photoEtag),
       verificationStatus: user.verificationStatus,
       idType: user.idType,
       idNumberMasked: user.idNumberMasked,
+      rejectionReason: user.rejectionReason,
       profileComplete: isProfileComplete(user),
       role: user.role,
     };

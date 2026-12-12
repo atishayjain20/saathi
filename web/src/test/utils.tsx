@@ -22,6 +22,7 @@ export const newUser: User = {
   verificationStatus: 'NONE',
   idType: null,
   idNumberMasked: null,
+  rejectionReason: null,
   profileComplete: false,
   role: 'USER',
 }
@@ -36,6 +37,8 @@ export const completeUser: User = {
   photoUrl: 'http://localhost:3000/photo.jpg',
   profileComplete: true,
 }
+
+export const adminUser: User = { ...completeUser, id: 'admin1', name: 'Founder One', role: 'ADMIN' }
 
 /** Pretend a returning visitor: a stored refresh token that works and a /me response. */
 export function signedInAs(user: User) {
@@ -89,4 +92,24 @@ export function mockStorage(uploadUrlPath: string, key: string) {
     }),
   )
   return sent
+}
+
+const CITIES = [
+  { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+  { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+]
+
+/** /cities?q= that matches names starting with the query. */
+export function mockCities() {
+  server.use(
+    http.get(`${API}/cities`, ({ request }) => {
+      const q = (new URL(request.url).searchParams.get('q') ?? '').toLowerCase()
+      return HttpResponse.json(CITIES.filter((c) => c.name.toLowerCase().startsWith(q)))
+    }),
+  )
+}
+
+/** India calendar date `days` from today, as yyyy-mm-dd (the app's "today" is India time). */
+export function dateInDays(days: number) {
+  return new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }

@@ -50,6 +50,19 @@ describe('Login', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
+  it('shows only the suspended message when the number belongs to a suspended account', async () => {
+    server.use(
+      http.post(`${API}/auth/otp/request`, () =>
+        HttpResponse.json({ statusCode: 403, message: 'Account suspended', code: 'ACCOUNT_SUSPENDED' }, { status: 403 }),
+      ),
+    )
+    const user = userEvent.setup()
+    renderApp('/login')
+    await enterPhone(user, '9876543210')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your account has been suspended')
+    expect(screen.queryByText(/can.?t be used/i)).not.toBeInTheDocument()
+  })
+
   async function reachCodeStep(user: ReturnType<typeof userEvent.setup>) {
     server.use(http.post(`${API}/auth/otp/request`, () => new HttpResponse(null, { status: 204 })))
     renderApp('/login')

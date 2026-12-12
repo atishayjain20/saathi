@@ -37,7 +37,7 @@ export async function createTestApp(): Promise<TestContext> {
 
 export async function resetDb(prisma: PrismaService) {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE "RefreshToken", "OtpCode", "BannedPhone", "User", "City" RESTART IDENTITY CASCADE',
+    'TRUNCATE "AuditLog", "Report", "Trip", "RefreshToken", "OtpCode", "BannedPhone", "User", "City" RESTART IDENTITY CASCADE',
   );
 }
 
@@ -95,20 +95,57 @@ export async function uploadImage(
   return res.body.key as string;
 }
 
-// A user whose profile is complete (needed for ID verification).
-export async function loginWithCompleteProfile(ctx: TestContext) {
+export const ADMIN_PHONE = '+919999999999'; // listed in ADMIN_PHONES by setup-env.ts
+
+export const ADMIN2_PHONE = '+919999999998'; // second admin, for two-admin races
+
+export const loginAsAdmin = (ctx: TestContext, phone = ADMIN_PHONE) => login(ctx, phone);
+
+// Fills in a complete profile (photo included) for a logged-in user.
+export async function completeProfile(
+  ctx: TestContext,
+  session: { accessToken: string },
+  options: { gender?: 'MALE' | 'FEMALE' | 'OTHER'; name?: string } = {},
+) {
   const city = await ctx.prisma.city.upsert({
     where: { name_state: { name: 'Jaipur', state: 'Rajasthan' } },
     create: { name: 'Jaipur', state: 'Rajasthan' },
     update: {},
   });
-  const session = await login(ctx);
   const photoKey = await uploadImage(ctx, session.accessToken, '/me/photo-upload-url');
   await ctx
     .http()
     .patch('/me')
     .set(bearer(session.accessToken))
-    .send({ name: 'Asha Rao', dob: '1995-04-10', gender: 'FEMALE', homeCityId: city.id, languages: ['English'], photoKey })
+    .send({
+      name: options.name ?? 'Asha Rao',
+      dob: '1995-04-10',
+      gender: options.gender ?? 'FEMALE',
+      homeCityId: city.id,
+      languages: ['English'],
+      photoKey,
+    })
     .expect(200);
-  return { ...session, city };
+  return { city, photoKey };
+}
+
+// A new user whose profile is complete (needed for ID verification and trips).
+export async function loginWithCompleteProfile(
+  ctx: TestContext,
+  options: { gender?: 'MALE' | 'FEMALE' | 'OTHER'; name?: string } = {},
+) {
+  const session = await login(ctx);
+  return { ...session, ...(await completeProfile(ctx, session, options)) };
+}
+
+// Uploads an ID image and submits it, leaving the user PENDING. Returns the image key.
+export async function submitIdForReview(ctx: TestContext, session: { accessToken: string }, idLast4 = '1234') {
+  const idImageKey = await uploadImage(ctx, session.accessToken, '/me/id-verification/upload-url');
+  await ctx
+    .http()
+    .post('/me/id-verification')
+    .set(bearer(session.accessToken))
+    .send({ idType: 'AADHAAR_MASKED', idLast4, idImageKey })
+    .expect(200);
+  return idImageKey;
 }

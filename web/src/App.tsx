@@ -5,6 +5,14 @@ import Login from './pages/Login'
 import Profile from './pages/Profile'
 import Verify from './pages/Verify'
 import Home from './pages/Home'
+import AdminLayout from './pages/admin/AdminLayout'
+import Verifications from './pages/admin/Verifications'
+import Reports from './pages/admin/Reports'
+import AuditLog from './pages/admin/AuditLog'
+import Banned from './pages/admin/Banned'
+import NewTrip from './pages/trips/NewTrip'
+import MyTrips from './pages/trips/MyTrips'
+import Search from './pages/trips/Search'
 
 function Layout() {
   const { user, signOut } = useAuth()
@@ -21,6 +29,7 @@ function Layout() {
               <Link to="/home" className={navLink}>Home</Link>
               <Link to="/profile" className={navLink}>Profile</Link>
               <Link to="/verify" className={navLink}>ID check</Link>
+              {user.role === 'ADMIN' && <Link to="/admin/verifications" className={navLink}>Admin</Link>}
               <button type="button" onClick={signOut} className={navLink}>Log out</button>
             </nav>
           )}
@@ -47,6 +56,11 @@ function RequireLogin() {
   return user ? <Outlet /> : <Navigate to="/login" replace />
 }
 
+function RequireAdmin() {
+  const { user } = useAuth()
+  return user?.role === 'ADMIN' ? <Outlet /> : <Navigate to="/home" replace />
+}
+
 function RequireCompleteProfile() {
   const { user } = useAuth()
   return user?.profileComplete ? <Outlet /> : <Navigate to="/profile" replace />
@@ -63,6 +77,18 @@ export function AppRoutes() {
           <Route element={<RequireCompleteProfile />}>
             <Route path="/home" element={<Home />} />
             <Route path="/verify" element={<Verify />} />
+            <Route path="/trips" element={<MyTrips />} />
+            <Route path="/trips/new" element={<NewTrip />} />
+            <Route path="/search" element={<Search />} />
+          </Route>
+          <Route element={<RequireAdmin />}>
+            <Route path="/admin" element={<AdminLayout />}>
+              <Route index element={<Navigate to="verifications" replace />} />
+              <Route path="verifications" element={<Verifications />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="banned" element={<Banned />} />
+              <Route path="audit-log" element={<AuditLog />} />
+            </Route>
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

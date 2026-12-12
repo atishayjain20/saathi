@@ -23,6 +23,17 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ NODE_ENV: 'development' })).toThrow(/DATABASE_URL[\s\S]*JWT_SECRET/);
   });
 
+  it('accepts ADMIN_PHONES as a comma-separated list of +91 numbers, or nothing', () => {
+    expect(() => validateEnv({ ...valid, ADMIN_PHONES: '+919876543210' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, ADMIN_PHONES: '+919876543210,+919123456789' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, ADMIN_PHONES: '' })).not.toThrow();
+  });
+
+  it('rejects an ADMIN_PHONES entry that is not a valid +91 number', () => {
+    expect(() => validateEnv({ ...valid, ADMIN_PHONES: '+919876543210,98765' })).toThrow(/ADMIN_PHONES/);
+    expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
+  });
+
   it('refuses to boot in production with the console SMS sender', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER.*console.*production/);
   });

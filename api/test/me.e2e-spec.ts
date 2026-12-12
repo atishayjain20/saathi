@@ -45,6 +45,7 @@ describe('/me (e2e)', () => {
         verificationStatus: 'NONE',
         idType: null,
         idNumberMasked: null,
+        rejectionReason: null,
         profileComplete: false,
         role: 'USER',
       });
