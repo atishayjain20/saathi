@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum VerificationStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum IdType {
+  AADHAAR_MASKED
+  DRIVING_LICENCE
+  PASSPORT
+  VOTER_ID
+}
+
+model City {
+  id    Int    @id @default(autoincrement())
+  name  String
+  state String
+  users User[]
+
+  @@unique([name, state])
+}
+
+model User {
+  id                 String             @id @default(uuid())
+  phone              String             @unique
+  name               String?
+  dob                DateTime?          @db.Date
+  gender             Gender?
+  homeCityId         Int?
+  homeCity           City?              @relation(fields: [homeCityId], references: [id])
+  languages          String[]
+  bio                String?
+  photoKey           String?
+  // ETag of the file when it was attached. A different ETag later means the file was swapped.
+  photoEtag          String?
+  role               Role               @default(USER)
+  verificationStatus VerificationStatus @default(NONE)
+  idType             IdType?
+  idNumberMasked     String?
+  idImageKey         String?
+  idImageEtag        String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  refreshTokens      RefreshToken[]
+}
+
+model OtpCode {
+  id         String    @id @default(uuid())
+  phone      String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  // Set when the token is rotated. Presenting a revoked token again means it was stolen.
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model BannedPhone {
+  phone    String   @id
+  reason   String?
+  bannedAt DateTime @default(now())
+}

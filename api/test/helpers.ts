@@ -1,0 +1,114 @@
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { SmsSender } from '../src/auth/sms-sender';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { setupApp } from '../src/setup-app';
+
+// Keeps the last OTP per phone so tests can log in without reading logs.
+export class CapturingSmsSender extends SmsSender {
+  readonly codes = new Map<string, string>();
+
+  async sendOtp(phone: string, code: string) {
+    this.codes.set(phone, code);
+  }
+}
+
+export interface TestContext {
+  app: INestApplication;
+  prisma: PrismaService;
+  sms: CapturingSmsSender;
+  http: () => ReturnType<typeof request>;
+}
+
+export async function createTestApp(): Promise<TestContext> {
+  const sms = new CapturingSmsSender();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(SmsSender)
+    .useValue(sms)
+    .compile();
+  const app = moduleRef.createNestApplication();
+  setupApp(app);
+  await app.init();
+  return { app, prisma: app.get(PrismaService), sms, http: () => request(app.getHttpServer()) };
+}
+
+export async function resetDb(prisma: PrismaService) {
+  await prisma.$executeRawUnsafe(
+    'TRUNCATE "RefreshToken", "OtpCode", "BannedPhone", "User", "City" RESTART IDENTITY CASCADE',
+  );
+}
+
+let phoneCounter = 0;
+// Unique valid Indian mobile number per call.
+export const newPhone = () => `+91${9000000000 + ++phoneCounter}`;
+
+export async function login(ctx: TestContext, phone = newPhone()) {
+  await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
+  const res = await ctx.http().post('/auth/otp/verify').send({ phone, code: ctx.sms.codes.get(phone) }).expect(200);
+  return { phone, ...res.body } as {
+    phone: string;
+    accessToken: string;
+    refreshToken: string;
+    isNewUser: boolean;
+    user: Record<string, unknown> & { id: string };
+  };
+}
+
+export const bearer = (accessToken: string) => ({ Authorization: `Bearer ${accessToken}` });
+
+export const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+
+// Uploads straight to the presigned URL, the way the browser will.
+export function putToStorage(uploadUrl: string, contentType: string, body: Buffer) {
+  return fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': contentType }, body });
+}
+
+const s3 = new S3Client({
+  endpoint: process.env.S3_ENDPOINT,
+  region: process.env.S3_REGION,
+  credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! },
+  forcePathStyle: true,
+});
+
+// Writes an object with full storage access, the way a leaked or abused link could not.
+export const putObjectDirect = (key: string, body: Buffer, contentType: string) =>
+  s3.send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key, Body: body, ContentType: contentType }));
+
+// Asks for an upload URL, uploads the bytes, returns the key.
+export async function uploadImage(
+  ctx: TestContext,
+  accessToken: string,
+  path: '/me/photo-upload-url' | '/me/id-verification/upload-url',
+  body = JPEG_BYTES,
+) {
+  const res = await ctx
+    .http()
+    .post(path)
+    .set(bearer(accessToken))
+    .send({ contentType: 'image/jpeg', contentLength: body.length })
+    .expect(200);
+  const put = await putToStorage(res.body.uploadUrl, 'image/jpeg', body);
+  expect(put.status).toBe(200);
+  return res.body.key as string;
+}
+
+// A user whose profile is complete (needed for ID verification).
+export async function loginWithCompleteProfile(ctx: TestContext) {
+  const city = await ctx.prisma.city.upsert({
+    where: { name_state: { name: 'Jaipur', state: 'Rajasthan' } },
+    create: { name: 'Jaipur', state: 'Rajasthan' },
+    update: {},
+  });
+  const session = await login(ctx);
+  const photoKey = await uploadImage(ctx, session.accessToken, '/me/photo-upload-url');
+  await ctx
+    .http()
+    .patch('/me')
+    .set(bearer(session.accessToken))
+    .send({ name: 'Asha Rao', dob: '1995-04-10', gender: 'FEMALE', homeCityId: city.id, languages: ['English'], photoKey })
+    .expect(200);
+  return { ...session, city };
+}

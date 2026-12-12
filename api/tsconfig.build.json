@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  // A cached build state outside dist survives "deleteOutDir" and makes the next build emit nothing.
+  "compilerOptions": { "rootDir": "./src", "incremental": false },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "prisma", "**/*.spec.ts"]
+}

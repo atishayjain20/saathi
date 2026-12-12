@@ -1,0 +1,41 @@
+# Local dev/test infrastructure only. Production compose lives with the deploy files.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: saathi
+      POSTGRES_PASSWORD: saathi
+      POSTGRES_DB: saathi
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saathi -d saathi"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Stands in for Cloudflare R2 (S3-compatible). Docker Hub's minio/minio image was
+  # removed, so this uses the frozen bitnamilegacy copy; fine for local dev only.
+  minio:
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: saathi
+      MINIO_ROOT_PASSWORD: saathi-secret
+      MINIO_DEFAULT_BUCKETS: saathi-private
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  minio-data:

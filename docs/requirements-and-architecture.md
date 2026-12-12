@@ -1,0 +1,138 @@
+# Saathi — Requirements and Architecture
+
+Working name: **Saathi** (final name and domain to be decided).
+Version 1.0 · 2026-12-12 · Owners: the two founders.
+
+## 1. Problem and goal
+
+People who travel alone often want a companion for the journey. Saathi lets a solo traveller find other solo travellers going from the same city to the same destination on the same dates, connect with them safely, and travel together.
+
+**Example:** I am going from Jaipur to Manali on 20 January. I search Jaipur → Manali, 20 January, "women only". I see every verified solo traveller on that route around that date whose own preferences also allow me. I send a request. If she accepts, we chat in the app and can choose to share phone numbers.
+
+**Safety is the core product.** Every feature decision favours the traveller's safety and control over growth.
+
+## 2. Scope
+
+### In scope (MVP)
+
+| # | Requirement |
+|---|---|
+| BR-1 | Sign up and log in with a mobile number and a one-time code (OTP) sent by SMS. |
+| BR-2 | Users must be 18 or older (date of birth captured at sign-up). |
+| BR-3 | Profile: name, photo, date of birth, gender (Male, Female, Other / prefer not to say), home city, languages, short bio. |
+| BR-4 | Government ID upload: masked Aadhaar, driving licence, passport or voter ID. Founders approve or reject it by hand in the admin panel, within 24 hours. |
+| BR-5 | Unverified users can browse and post trips but cannot send or accept requests. |
+| BR-6 | Post a trip: source city, destination city, date range, travel mode (bus, train, car, bike, flight, other), looking-for gender (Any, Women only, Men only), optional note. |
+| BR-7 | Search trips by source, destination, date and gender preference. |
+| BR-8 | **Two-way gender filter:** a trip appears only if the searcher's preference allows the trip owner **and** the trip owner's preference allows the searcher. Users with gender "Other" match only "Any" preferences. |
+| BR-9 | Send a request on a trip; the owner accepts or declines. One open request per person per trip. |
+| BR-10 | In-app chat unlocks only after acceptance. |
+| BR-11 | Phone sharing per connection: each person can tap "Share my number" and can stop sharing at any time. Numbers are never shown otherwise. |
+| BR-12 | Block a user: neither side sees the other's trips, requests or messages again. |
+| BR-13 | Report a user (reason plus text). Founders review reports within 24 hours and can ban users. A banned phone number cannot sign up again. |
+| BR-14 | Notifications inside the app for new requests, acceptances and messages. |
+| BR-15 | Admin panel: ID verification queue, reports queue, ban or unban, audit log. |
+| BR-16 | Legal: privacy policy, terms, 18+ confirmation, account deletion, grievance officer contact. |
+| BR-17 | Language: English. Market: India. Price: free. |
+
+### Out of scope (later phases)
+
+Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, ratings, group trips of 3+, route matching (for example, Delhi → Manali matching Jaipur → Manali), SOS and live location, Android or iOS native apps, Hindi, push notifications on phones.
+
+## 3. ID data rules
+
+- The database stores only the **ID type and the masked ID number** (for example `XXXX-XXXX-1234`). Full ID numbers are never stored.
+- Aadhaar must be the **masked Aadhaar** downloaded from UIDAI.
+- ID images go in a private, encrypted bucket. Only admins can view them, through a link that expires after 60 seconds. Every view is written to the audit log.
+- Images are kept while the account is active (founders' decision) and **deleted when the user deletes their account**.
+- Known risk, accepted by the founders: a storage leak would expose every active user's ID image. Deleting images 30 days after approval would remove that risk and can be switched on later.
+
+## 4. Non-functional requirements
+
+| Area | Target |
+|---|---|
+| Users | 10,000 registered, ~1,000 daily active, ~100 online at peak |
+| Speed | Search under 1 s (95th percentile); chat delivery under 2 s |
+| Uptime | 99.5% per month |
+| Mobile | Usable on slow 4G; first load under 3 s; installable as a PWA |
+| Security | HTTPS only; OTP and request rate limits; short-lived JWT access tokens; ID files private and encrypted; admin actions logged; input validated on every API call |
+| Privacy | DPDP Act 2023 consent at sign-up; account deletion removes personal data and ID images |
+| Safety operations | ID checks and reports handled within 24 h |
+| Backups | Nightly database backup to object storage, kept 7 days; restore tested before launch |
+| Accessibility | WCAG 2.1 AA basics: contrast, labels, keyboard use |
+| Cost | Hosting free; SMS paid per message (MSG91) |
+
+## 5. Architecture
+
+```
+Phone browser (PWA)
+   │  HTTPS
+   ├──► Cloudflare Pages ─ static React website
+   │
+   └──► Oracle Cloud Always-Free VM (India region), Docker Compose
+          ├─ Caddy (HTTPS, reverse proxy)
+          ├─ API: Node.js + TypeScript + NestJS  (REST + Socket.IO chat)
+          └─ PostgreSQL 16
+                 │
+                 ├──► Cloudflare R2 (private ID images, nightly DB backups)
+                 └──► MSG91 (OTP SMS, plugged in before public launch)
+```
+
+### Stack
+
+| Part | Choice |
+|---|---|
+| Backend | Node.js 24, TypeScript, NestJS |
+| Database | PostgreSQL 16, Prisma (schema, migrations, queries) |
+| Auth | Phone OTP → JWT access token (15 min) + refresh token (30 days, stored hashed, revocable) |
+| Chat | Socket.IO in the API process |
+| Files | Cloudflare R2 (S3-compatible), pre-signed upload and view links |
+| Website | React, TypeScript, Vite, Tailwind CSS, PWA |
+| Tests | Jest (unit), Supertest + real Postgres in Docker (API), Playwright (end-to-end) |
+| CI/CD | GitHub Actions: lint, test, build, then deploy the API image to the VM and the website to Cloudflare Pages |
+
+### Main data model
+
+- `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, bannedAt, deletedAt
+- `City`: fixed list of Indian cities
+- `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, mode, lookingFor, note, status (OPEN, CLOSED)
+- `Request`: trip, fromUser, toUser, status (PENDING, ACCEPTED, DECLINED, CANCELLED), phoneSharedByFrom, phoneSharedByTo
+- `Message`: request, sender, body, createdAt
+- `Block`, `Report`, `OtpCode`, `RefreshToken`, `BannedPhone`, `AuditLog`, `Notification`
+
+### Matching rule (search)
+
+A trip T is shown to searcher S when all of these hold:
+1. Same source city and destination city.
+2. T's date range overlaps the searched date range.
+3. T's looking-for allows S's gender, and S's chosen preference allows T's owner's gender ("Other" matches only "Any").
+4. Neither has blocked the other; the owner is not banned or deleted; T is open; T is not S's own trip.
+
+All rules are enforced in the API service layer and covered by tests.
+
+## 6. Delivery plan
+
+| Step | Content |
+|---|---|
+| 1 | Repository, Docker Compose, NestJS API, React website, CI |
+| 2 | OTP login, JWT, profile, ID upload |
+| 3 | Admin panel: ID queue, reports, bans, audit log |
+| 4 | Trips: post, search with the matching rule |
+| 5 | Requests, chat, phone sharing, in-app notifications |
+| 6 | Block, report, legal pages, account deletion |
+| 7 | End-to-end tests; deploy to Oracle VM and Cloudflare Pages |
+| 8 | Before public launch (founders): MSG91 + DLT registration, name and domain, legal text review, grievance officer |
+
+## 7. What the founders must provide
+
+- Oracle Cloud account (India region), Cloudflare account, GitHub account: created by a founder with their own card. These cannot be created on your behalf.
+- MSG91 account and DLT registration before public launch.
+- Final name, domain, and the legal text review.
+
+## 8. Known limits and carry-overs (after review of steps 1–2)
+
+- If the network drops after the server rotated a refresh token but before the browser saved the new one, the next refresh is treated as token reuse and all of that user's sessions end. Rare; accepted.
+- After logout in one tab, other open tabs look logged in until their next request (up to 15 minutes).
+- Step 3 must: check `idImageEtag` before giving an admin a view link for an ID image; check bans on `/auth/refresh` (or revoke all tokens on ban); treat a changed `photoEtag` on the same photo key as an identity change.
+- Uploaded files that are rejected or never attached stay in storage until a cleanup job exists.
+- Signed upload headers were verified on local MinIO only; confirm on Cloudflare R2 before launch.
