@@ -67,6 +67,7 @@ export function Privacy() {
         <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your matches end.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
         <p>If an account is banned, we keep a scrambled fingerprint of the ID type, the last 4 characters of the ID number and the date of birth, even after the account is deleted, to stop the banned person from signing up again.</p>
+        <p>When you delete your account, we keep the same scrambled fingerprint for 90 days, so that an account banned for something it did before deletion cannot simply sign up again; after 90 days it is no longer used and is erased soon after.</p>
       </Section>
       <Section title="Your rights under the Digital Personal Data Protection Act, 2023">
         {bullets([

@@ -99,7 +99,7 @@ describe('AdminService.listVerifications', () => {
         duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
       },
     ]);
-    expect(JSON.stringify(items)).not.toMatch(/phone|idImage/);
+    expect(JSON.stringify(items)).not.toMatch(/phone|idImage|Fingerprint/);
   });
 
   describe('duplicate warnings', () => {
@@ -349,6 +349,42 @@ describe('AdminService.ban and unban', () => {
     const updates = prisma.user.update.mock.calls.map((c) => c[0]);
     expect(updates).toContainEqual({ where: { id: 'sibling-1' }, data: { bannedIdFingerprint: fingerprint('AADHAAR', 'XXXX-XXXX-5678', '1990-02-03') } });
     expect(updates.filter((u) => u.where.id === 'sibling-2')).toEqual([]);
+  });
+
+  describe('a deleted account has no ID details left, only the fingerprint kept at deletion', () => {
+    const deleted = (daysAgo: number) =>
+      userRow({ phone: null, idType: null, idNumberMasked: null, dob: null, deletedAt: new Date(Date.now() - daysAgo * 86_400_000), deletedIdFingerprint: 'kept-fp' });
+
+    it('within 90 days: moves it to the banned fingerprint and clears the kept copy', async () => {
+      const { service, prisma } = setup(deleted(10));
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(prisma.user.update.mock.calls[0][0].data).toEqual({
+        bannedAt: expect.any(Date),
+        banReason: 'Harassment',
+        bannedIdFingerprint: 'kept-fp',
+        deletedIdFingerprint: null,
+      });
+    });
+
+    it('after 90 days: copies nothing, as the kept fingerprint is stale', async () => {
+      const { service, prisma } = setup(deleted(100));
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(prisma.user.update.mock.calls[0][0].data).toEqual({ bannedAt: expect.any(Date), banReason: 'Harassment' });
+    });
+
+    it('prefers the live ID details when there are some', async () => {
+      const { service, prisma } = setup(userRow({ deletedIdFingerprint: 'kept-fp' }));
+      prisma.user.findMany.mockResolvedValue([]);
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(prisma.user.update.mock.calls[0][0].data.bannedIdFingerprint).toBe(USER_FINGERPRINT);
+      expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('deletedIdFingerprint');
+    });
   });
 
   it('bans a deleted account by its stored hash (it has no phone left), and updates an entry that already exists', async () => {

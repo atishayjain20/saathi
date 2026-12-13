@@ -486,6 +486,34 @@ describe('admin (e2e)', () => {
       expect((await queueEntry(admin, returning.user.id)).duplicates.matchesBannedId).toBe(false);
     });
 
+    it('recognises the ID of a user who deleted the account before being banned, then moves the kept fingerprint to the banned one', async () => {
+      const gone = await submitted('5151');
+      await as(gone).delete('/me').expect(204);
+      const kept = await ctx.prisma.user.findUniqueOrThrow({ where: { id: gone.user.id } });
+      expect(kept).toMatchObject({ idType: null, bannedIdFingerprint: null, deletedIdFingerprint: expect.any(String) });
+
+      await asAdmin.post(`/admin/users/${gone.user.id}/ban`).send({ reason: 'Fake account' }).expect(204);
+      const banned = await ctx.prisma.user.findUniqueOrThrow({ where: { id: gone.user.id } });
+      expect(banned).toMatchObject({ bannedIdFingerprint: kept.deletedIdFingerprint, deletedIdFingerprint: null });
+
+      const returning = await submitted('5151');
+      expect((await queueEntry(admin, returning.user.id)).duplicates.matchesBannedId).toBe(true);
+    });
+
+    it('erases the kept fingerprint of accounts deleted over 90 days ago when another account is deleted, and keeps recent ones', async () => {
+      const old = await submitted('5252');
+      const recent = await submitted('5353');
+      await as(old).delete('/me').expect(204);
+      await as(recent).delete('/me').expect(204);
+      await ctx.prisma.user.update({ where: { id: old.user.id }, data: { deletedAt: new Date(Date.now() - 91 * 86_400_000) } });
+
+      await as(await submitted('5454')).delete('/me').expect(204);
+
+      const fingerprintOf = async (id: string) => (await ctx.prisma.user.findUniqueOrThrow({ where: { id } })).deletedIdFingerprint;
+      expect(await fingerprintOf(old.user.id)).toBeNull();
+      expect(await fingerprintOf(recent.user.id)).toEqual(expect.any(String));
+    });
+
     it('counts earlier deleted accounts on the same number, and the reports against them', async () => {
       const phone = newPhone();
       const earlier = await login(ctx, phone);

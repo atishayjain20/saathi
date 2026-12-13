@@ -4,6 +4,7 @@ import { City, Role, User, VerificationStatus } from '@prisma/client';
 import { AccountLimitException } from '../auth/account-limit.exception';
 import { AccountSuspendedException } from '../auth/account-suspended.exception';
 import { TermsRequiredException } from '../auth/terms-required.exception';
+import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { hashPhone } from '../common/phone-hash';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -124,7 +125,7 @@ export class UsersService {
   // Everything that identifies the person goes; the row stays so requests and the audit log keep their links.
   // Reports about the user stay too (safety and legal record).
   async deleteAccount(userId: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, phoneHash: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, phoneHash: true, idType: true, idNumberMasked: true, dob: true } });
     if (!user) throw new UnauthorizedException();
     // The hash outlives the phone: a ban placed after the deletion still reaches the number.
     const phoneHash = user.phoneHash ?? (user.phone ? hashPhone(this.phoneHashSecret, user.phone) : null);
@@ -134,6 +135,8 @@ export class UsersService {
         where: { id: userId },
         data: {
           deletedAt: new Date(),
+          // The ID details go, but a ban placed within 90 days of the deletion can still record their fingerprint.
+          deletedIdFingerprint: idFingerprint(this.phoneHashSecret, user),
           // Null frees the number to sign up again. A BannedPhone row still blocks a banned number.
           phone: null,
           phoneHash,
@@ -153,6 +156,11 @@ export class UsersService {
           rejectionReason: null,
           verificationStatus: VerificationStatus.NONE,
         },
+      });
+      // shortcut: purge runs on each deletion, not on a timer; add a scheduled job if deletions become rare.
+      await tx.user.updateMany({
+        where: { deletedAt: { lt: new Date(Date.now() - KEEP_DELETED_ID_FINGERPRINT_DAYS * 86_400_000) }, deletedIdFingerprint: { not: null } },
+        data: { deletedIdFingerprint: null },
       });
       await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.trip.updateMany({ where: { ownerId: userId, status: 'OPEN' }, data: { status: 'CLOSED' } });

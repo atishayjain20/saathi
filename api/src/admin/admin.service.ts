@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { IdType, Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
-import { idFingerprint } from '../common/id-fingerprint';
+import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
@@ -297,10 +297,21 @@ export class AdminService {
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'ADMIN') throw new ConflictException('An admin cannot be banned');
 
-    const fingerprint = this.fingerprintOf(user);
+    // A deleted account has no ID details left; the fingerprint taken at deletion stands in for 90 days, then moves to the banned column.
+    const live = this.fingerprintOf(user);
+    const kept =
+      !live && user.deletedAt && user.deletedIdFingerprint && user.deletedAt.getTime() > Date.now() - KEEP_DELETED_ID_FINGERPRINT_DAYS * 86_400_000
+        ? user.deletedIdFingerprint
+        : null;
+    const fingerprint = live ?? kept;
     await tx.user.update({
       where: { id: userId },
-      data: { bannedAt: user.bannedAt ?? new Date(), banReason: reason, ...(fingerprint && { bannedIdFingerprint: fingerprint }) },
+      data: {
+        bannedAt: user.bannedAt ?? new Date(),
+        banReason: reason,
+        ...(fingerprint && { bannedIdFingerprint: fingerprint }),
+        ...(kept && { deletedIdFingerprint: null }),
+      },
     });
     // The number is banned by its digits and by its keyed hash. A deleted account has only the hash left.
     const keys = bannedPhoneKeys(user);

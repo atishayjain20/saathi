@@ -133,6 +133,9 @@ model User {
   // Keyed hash (HMAC-SHA256 with PHONE_HASH_SECRET) of ID type, last 4 and date of birth, set when a user with ID details is banned.
   // Kept after deletion so the same ID can be recognised on a new number. Cleared on unban.
   bannedIdFingerprint String?
+  // The same fingerprint taken when the account is deleted, kept 90 days so a ban placed after the deletion can still record it.
+  // Read only by id at ban time, so it needs no index. Never sent in a response.
+  deletedIdFingerprint String?
   termsAcceptedAt    DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt

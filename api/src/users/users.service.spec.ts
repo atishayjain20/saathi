@@ -289,7 +289,7 @@ describe('UsersService.deleteAccount', () => {
     const { service, prisma, storage, realtime } = setup({ phone: PHONE, phoneHash: null, ...userOverrides });
     const cancelled = [{ id: 'r1', fromUserId: USER_ID, toUserId: 'other' }];
     const tx = {
-      user: { update: jest.fn().mockResolvedValue({}) },
+      user: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       trip: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       request: { updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
@@ -311,6 +311,7 @@ describe('UsersService.deleteAccount', () => {
       where: { id: USER_ID },
       data: {
         deletedAt: expect.any(Date),
+        deletedIdFingerprint: null, // no ID details to scramble
         phone: null,
         phoneHash: phoneHashOf(PHONE), // so a ban placed after the deletion still reaches this number
         name: null,
@@ -339,6 +340,30 @@ describe('UsersService.deleteAccount', () => {
       data: { status: 'CANCELLED' },
       select: { id: true, fromUserId: true, toUserId: true },
     });
+  });
+
+  it('keeps a fingerprint of the ID details before wiping them, and none when there are none', async () => {
+    const withId = setupDeletion({ idType: 'PASSPORT', idNumberMasked: 'XXXX-XXXX-1234' });
+    await withId.service.deleteAccount(USER_ID);
+    const expected = createHmac('sha256', PHONE_SECRET).update('PASSPORT|XXXX-XXXX-1234|1995-04-10').digest('hex');
+    expect(withId.tx.user.update.mock.calls[0][0].data).toMatchObject({ deletedIdFingerprint: expected, idType: null, idNumberMasked: null, dob: null });
+
+    const without = setupDeletion();
+    await without.service.deleteAccount(USER_ID);
+    expect(without.tx.user.update.mock.calls[0][0].data.deletedIdFingerprint).toBeNull();
+  });
+
+  it('erases kept fingerprints of accounts deleted more than 90 days ago, in the same transaction', async () => {
+    const { service, tx } = setupDeletion();
+    const before = Date.now();
+
+    await service.deleteAccount(USER_ID);
+
+    const args = tx.user.updateMany.mock.calls[0][0];
+    expect(args.where).toEqual({ deletedAt: { lt: expect.any(Date) }, deletedIdFingerprint: { not: null } });
+    expect(args.data).toEqual({ deletedIdFingerprint: null });
+    expect(args.where.deletedAt.lt.getTime()).toBeGreaterThanOrEqual(before - 90 * 86_400_000);
+    expect(args.where.deletedAt.lt.getTime()).toBeLessThanOrEqual(Date.now() - 90 * 86_400_000);
   });
 
   it('keeps a hash that is already stored', async () => {

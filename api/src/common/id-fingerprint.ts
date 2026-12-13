@@ -1,5 +1,8 @@
 import { createHmac } from 'node:crypto';
 
+// How long a deleted account's fingerprint is kept for a late ban.
+export const KEEP_DELETED_ID_FINGERPRINT_DAYS = 90;
+
 // Keyed hash of the ID details an admin compares: ID type, masked number (last 4) and date of birth.
 // Returns null when any part is missing, such as for a deleted account.
 export const idFingerprint = (
