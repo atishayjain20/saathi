@@ -252,10 +252,13 @@ describe('UsersService.assertCanCreateAccount (3 accounts per number in 90 days)
   it('counts accounts on this phone hash, deleted ones included, created in the last 90 days', async () => {
     const { service, prisma } = setup();
     prisma.user.count.mockResolvedValue(2);
+    // A fixed clock, so the expected cutoff cannot drift a millisecond from the one the service computed.
+    jest.useFakeTimers({ now: new Date('2027-06-01T00:00:00Z') });
 
     await expect(service.assertCanCreateAccount(PHONE)).resolves.toBeUndefined();
+    jest.useRealTimers();
 
-    expect(prisma.user.count).toHaveBeenCalledWith({ where: { phoneHash: phoneHashOf(PHONE), createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) } } });
+    expect(prisma.user.count).toHaveBeenCalledWith({ where: { phoneHash: phoneHashOf(PHONE), createdAt: { gte: new Date('2027-03-03T00:00:00Z') } } });
   });
 
   it('refuses the 4th account with a generic 403 and the code ACCOUNT_LIMIT', async () => {
