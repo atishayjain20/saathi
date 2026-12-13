@@ -1,8 +1,13 @@
+import { createHmac } from 'node:crypto';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AdminService } from './admin.service';
 
 const ADMIN_ID = 'admin-1';
 const USER_ID = 'user-1';
+const SECRET = 'phone-secret-phone-secret-phone-secret';
+// HMAC-SHA256 of "idType|masked number|dob" with the phone-hash secret.
+const fingerprint = (idType: string, masked: string, dob: string) => createHmac('sha256', SECRET).update(`${idType}|${masked}|${dob}`).digest('hex');
+const USER_FINGERPRINT = fingerprint('PASSPORT', 'XXXX-XXXX-1234', '1995-04-10');
 
 const userRow = (overrides = {}) => ({
   id: USER_ID,
@@ -62,7 +67,8 @@ function setup(user: object | null = userRow()) {
     assertIdImageUnchanged: jest.fn().mockResolvedValue(undefined),
   };
   const realtime = { disconnectUser: jest.fn() };
-  return { prisma, storage, realtime, service: new AdminService(prisma as never, storage as never, realtime as never) };
+  const config = { getOrThrow: () => SECRET };
+  return { prisma, storage, realtime, service: new AdminService(prisma as never, storage as never, realtime as never, config as never) };
 }
 
 const audit = (prisma: ReturnType<typeof setup>['prisma']) => prisma.auditLog.create.mock.calls.map((c) => c[0].data);
@@ -90,9 +96,86 @@ describe('AdminService.listVerifications', () => {
         idNumberMasked: 'XXXX-XXXX-1234',
         submittedAt: '2026-12-10T08:00:00.000Z',
         updatedAt: '2026-12-11T09:30:00.123Z',
+        duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
       },
     ]);
     expect(JSON.stringify(items)).not.toMatch(/phone|idImage/);
+  });
+
+  describe('duplicate warnings', () => {
+    type Prisma = ReturnType<typeof setup>['prisma'];
+    // One findMany answers four different questions; tell them apart by the filter they use.
+    const answer = (prisma: Prisma, rows: { sameId?: object[]; earlier?: object[]; banned?: object[] }) =>
+      prisma.user.findMany.mockImplementation(({ where }) => {
+        if (where.verificationStatus) return Promise.resolve([userRow()]);
+        if (where.phoneHash) return Promise.resolve(rows.earlier ?? []);
+        if (where.bannedIdFingerprint) return Promise.resolve(rows.banned ?? []);
+        return Promise.resolve(rows.sameId ?? []);
+      });
+    const sameIdRow = (id: string, overrides = {}) => ({
+      id,
+      name: `Name ${id}`,
+      verificationStatus: 'APPROVED',
+      bannedAt: null,
+      idType: 'PASSPORT',
+      idNumberMasked: 'XXXX-XXXX-1234',
+      dob: new Date('1995-04-10T00:00:00Z'),
+      ...overrides,
+    });
+    const listed = async (rows: Parameters<typeof answer>[1]) => {
+      const { service, prisma } = setup();
+      answer(prisma, rows);
+      const [item] = await service.listVerifications(ADMIN_ID, 'PENDING');
+      return { item, prisma };
+    };
+
+    it('lists other live accounts with the same ID type, last 4 and date of birth, banned ones too, and never the user itself', async () => {
+      const { item, prisma } = await listed({
+        sameId: [
+          sameIdRow(USER_ID), // itself
+          sameIdRow('twin', { verificationStatus: 'PENDING', bannedAt: new Date() }),
+          sameIdRow('other-dob', { dob: new Date('1990-01-01T00:00:00Z') }),
+          sameIdRow('other-type', { idType: 'AADHAAR' }),
+          sameIdRow('other-last4', { idNumberMasked: 'XXXX-XXXX-9999' }),
+        ],
+      });
+
+      expect(item.duplicates.sameIdAccounts).toEqual([{ userId: 'twin', name: 'Name twin', verificationStatus: 'PENDING', banned: true }]);
+      const lookup = prisma.user.findMany.mock.calls.map((c) => c[0]).find((args) => args.where.OR);
+      expect(lookup.where).toEqual({ deletedAt: null, OR: [{ idType: 'PASSPORT', idNumberMasked: 'XXXX-XXXX-1234', dob: new Date('1995-04-10T00:00:00Z') }] });
+    });
+
+    it('counts deleted accounts that used this phone hash, and the reports against them', async () => {
+      const { item, prisma } = await listed({
+        earlier: [
+          { id: 'gone-1', phoneHash: 'hash-1', _count: { reportsReceived: 2 } },
+          { id: 'gone-2', phoneHash: 'hash-1', _count: { reportsReceived: 1 } },
+          { id: 'gone-3', phoneHash: 'hash-2', _count: { reportsReceived: 9 } }, // another number
+        ],
+      });
+
+      expect(item.duplicates).toMatchObject({ earlierAccountsOnNumber: 2, earlierReports: 3 });
+      const lookup = prisma.user.findMany.mock.calls.map((c) => c[0]).find((args) => args.where.phoneHash);
+      expect(lookup.where).toEqual({ phoneHash: { in: ['hash-1'] }, deletedAt: { not: null } });
+    });
+
+    it("flags an ID that matches the fingerprint of another banned account, but not the user's own", async () => {
+      const own = await listed({ banned: [{ id: USER_ID, bannedIdFingerprint: USER_FINGERPRINT }] });
+      expect(own.item.duplicates.matchesBannedId).toBe(false);
+
+      const other = await listed({ banned: [{ id: 'banned-gone', bannedIdFingerprint: USER_FINGERPRINT }] });
+      expect(other.item.duplicates.matchesBannedId).toBe(true);
+      const lookup = other.prisma.user.findMany.mock.calls.map((c) => c[0]).find((args) => args.where.bannedIdFingerprint);
+      expect(lookup.where).toEqual({ bannedIdFingerprint: { in: [USER_FINGERPRINT] } });
+    });
+
+    it('asks nothing extra when the user has no ID details and no phone hash', async () => {
+      const { service, prisma } = setup(userRow({ idType: null, idNumberMasked: null, phoneHash: null }));
+      const [item] = await service.listVerifications(ADMIN_ID, 'PENDING');
+
+      expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+      expect(item.duplicates).toEqual({ sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false });
+    });
   });
 });
 
@@ -134,6 +217,20 @@ describe('AdminService.approve and reject', () => {
       data: { verificationStatus: 'APPROVED', rejectionReason: null },
     });
     expect(audit(prisma)[0]).toMatchObject({ action: 'ID_APPROVED', targetUserId: USER_ID, adminId: ADMIN_ID });
+  });
+
+  it('writes what looked like a duplicate into the approval log entry, and nothing extra when there is none', async () => {
+    const { service, prisma } = setup();
+    await service.approve(ADMIN_ID, USER_ID, seen);
+    expect(audit(prisma)[0].details).toBeUndefined();
+
+    const dup = setup();
+    const twin = { id: 'twin', name: 'T', verificationStatus: 'APPROVED', bannedAt: null, idType: 'PASSPORT', idNumberMasked: 'XXXX-XXXX-1234', dob: new Date('1995-04-10T00:00:00Z') };
+    dup.prisma.user.findMany.mockImplementation(({ where }) =>
+      Promise.resolve(where.deletedAt === null ? [twin] : where.bannedIdFingerprint ? [{ id: 'b', bannedIdFingerprint: USER_FINGERPRINT }] : []),
+    );
+    await dup.service.approve(ADMIN_ID, USER_ID, seen);
+    expect(audit(dup.prisma)[0]).toMatchObject({ action: 'ID_APPROVED', details: { sameIdAs: ['twin'], matchesBannedId: true } });
   });
 
   it('requires this admin to have viewed the ID since the profile last changed', async () => {
@@ -224,6 +321,36 @@ describe('AdminService.ban and unban', () => {
     expect(audit(prisma)[0]).toMatchObject({ action: 'USER_BANNED', targetUserId: USER_ID, details: { reason: 'Harassment' } });
   });
 
+  it('stores a fingerprint of the ID type, last 4 and date of birth on the banned user', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findMany.mockResolvedValue([]);
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(prisma.user.update.mock.calls[0][0].data).toEqual({ bannedAt: expect.any(Date), banReason: 'Harassment', bannedIdFingerprint: USER_FINGERPRINT });
+  });
+
+  it('stores no fingerprint when the user has no ID details', async () => {
+    const { service, prisma } = setup(userRow({ idType: null, idNumberMasked: null, dob: null }));
+    prisma.user.findMany.mockResolvedValue([]);
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    expect(prisma.user.update.mock.calls[0][0].data).not.toHaveProperty('bannedIdFingerprint');
+  });
+
+  it('gives each account banned along with it its own fingerprint', async () => {
+    const { service, prisma } = setup();
+    const sibling = { id: 'sibling-1', idType: 'AADHAAR', idNumberMasked: 'XXXX-XXXX-5678', dob: new Date('1990-02-03T00:00:00Z') };
+    prisma.user.findMany.mockResolvedValue([sibling, { id: 'sibling-2', idType: null, idNumberMasked: null, dob: null }]);
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    const updates = prisma.user.update.mock.calls.map((c) => c[0]);
+    expect(updates).toContainEqual({ where: { id: 'sibling-1' }, data: { bannedIdFingerprint: fingerprint('AADHAAR', 'XXXX-XXXX-5678', '1990-02-03') } });
+    expect(updates.filter((u) => u.where.id === 'sibling-2')).toEqual([]);
+  });
+
   it('bans a deleted account by its stored hash (it has no phone left), and updates an entry that already exists', async () => {
     const { service, prisma } = setup(userRow({ phone: null, phoneHash: 'hash-1' }));
 
@@ -289,7 +416,7 @@ describe('AdminService.ban and unban', () => {
 
     await service.unban(ADMIN_ID, USER_ID);
 
-    expect(prisma.user.update.mock.calls[0][0]).toMatchObject({ where: { id: USER_ID }, data: { bannedAt: null, banReason: null } });
+    expect(prisma.user.update.mock.calls[0][0]).toEqual({ where: { id: USER_ID }, data: { bannedAt: null, banReason: null, bannedIdFingerprint: null } });
     expect(prisma.bannedPhone.deleteMany).toHaveBeenCalledWith({ where: { OR: [{ phone: '+919876543210' }, { phoneHash: 'hash-1' }] } });
     expect(audit(prisma)[0]).toMatchObject({ action: 'USER_UNBANNED', targetUserId: USER_ID });
   });

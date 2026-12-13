@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { City, Role, User, VerificationStatus } from '@prisma/client';
+import { AccountLimitException } from '../auth/account-limit.exception';
 import { AccountSuspendedException } from '../auth/account-suspended.exception';
 import { TermsRequiredException } from '../auth/terms-required.exception';
 import { hashPhone } from '../common/phone-hash';
@@ -10,10 +11,14 @@ import { StorageService, UploadFolder } from '../storage/storage.service';
 import { IdVerificationDto, UpdateMeDto, UploadUrlDto } from './dto';
 import { isProfileComplete, maskIdLast4 } from './user-view';
 
+const MAX_ACCOUNTS_PER_NUMBER = 3;
+const ACCOUNT_LIMIT_WINDOW_DAYS = 90;
+
 type UserWithCity = User & { homeCity: City | null };
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
   private readonly adminPhones: Set<string>;
   private readonly phoneHashSecret: string;
 
@@ -61,6 +66,16 @@ export class UsersService {
     if (acceptTerms !== true) throw new TermsRequiredException();
     const user = await this.prisma.user.create({ data: { phone, phoneHash, termsAcceptedAt: new Date() }, include: { homeCity: true } });
     return { user, isNewUser: true };
+  }
+
+  // Deleted accounts count, so deleting and signing up again does not reset the limit. Called for numbers without an account only.
+  async assertCanCreateAccount(phone: string) {
+    const since = new Date(Date.now() - ACCOUNT_LIMIT_WINDOW_DAYS * 86_400_000);
+    const count = await this.prisma.user.count({ where: { phoneHash: hashPhone(this.phoneHashSecret, phone), createdAt: { gte: since } } });
+    if (count >= MAX_ACCOUNTS_PER_NUMBER) {
+      this.logger.warn(`Account refused: a number has ${count} accounts in the last ${ACCOUNT_LIMIT_WINDOW_DAYS} days`);
+      throw new AccountLimitException();
+    }
   }
 
   async isRegistered(phone: string) {

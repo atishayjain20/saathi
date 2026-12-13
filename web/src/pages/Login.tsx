@@ -22,6 +22,8 @@ function verifyOtpMessage(error: unknown) {
   // The server's own wording for a missing consent ("Accept the terms to continue").
   if (error instanceof ApiError && error.status === 400 && error.messages.length > 0) return error.messages.join(' ')
   if (error instanceof ApiError && error.status === 429) return 'Too many attempts. Please wait a few minutes and try again.'
+  // The account limit comes with its own text, which tells the user to contact support.
+  if (error instanceof ApiError && error.code === 'ACCOUNT_LIMIT') return error.messages.join(' ')
   if (error instanceof ApiError && error.status === 403) return "This number can't be used on Saathi."
   return 'We could not check the code. Check your connection and try again.'
 }

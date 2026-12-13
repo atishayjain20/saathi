@@ -1,5 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { IdType, Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
+import { idFingerprint } from '../common/id-fingerprint';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
@@ -20,6 +22,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
+    private readonly config: ConfigService,
   ) {}
 
   // The admin's own ID is left out: nobody approves themselves.
@@ -30,6 +33,7 @@ export class AdminService {
       take: LIST_LIMIT,
       include: { homeCity: true },
     });
+    const duplicates = await this.findDuplicates(users);
     return Promise.all(
       users.map(async (user) => ({
         userId: user.id,
@@ -44,6 +48,7 @@ export class AdminService {
         submittedAt: user.idSubmittedAt?.toISOString() ?? null,
         // Sent back with the decision, so it only applies to what the admin actually saw.
         updatedAt: user.updatedAt.toISOString(),
+        duplicates: duplicates.get(user.id)!,
       })),
     );
   }
@@ -78,7 +83,10 @@ export class AdminService {
     });
     if (!viewed) throw new ConflictException('View the ID before approving');
 
-    await this.decide(adminId, userId, seenUpdatedAt, { verificationStatus: VerificationStatus.APPROVED, rejectionReason: null }, { action: 'ID_APPROVED' });
+    // An approval that went ahead despite a duplicate warning says so in the log.
+    const { sameIdAccounts, matchesBannedId } = (await this.findDuplicates([user])).get(userId)!;
+    const details = sameIdAccounts.length > 0 || matchesBannedId ? { sameIdAs: sameIdAccounts.map((a) => a.userId), matchesBannedId } : undefined;
+    await this.decide(adminId, userId, seenUpdatedAt, { verificationStatus: VerificationStatus.APPROVED, rejectionReason: null }, { action: 'ID_APPROVED', details });
   }
 
   async reject(adminId: string, userId: string, reason: string, seenUpdatedAt: string) {
@@ -102,7 +110,7 @@ export class AdminService {
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) throw new NotFoundException('User not found');
       if (!user.bannedAt) throw new ConflictException('User is not banned');
-      await tx.user.update({ where: { id: userId }, data: { bannedAt: null, banReason: null } });
+      await tx.user.update({ where: { id: userId }, data: { bannedAt: null, banReason: null, bannedIdFingerprint: null } });
       const keys = bannedPhoneKeys(user);
       if (keys.length > 0) await tx.bannedPhone.deleteMany({ where: { OR: keys } });
       await tx.auditLog.create({ data: { adminId, action: 'USER_UNBANNED', targetUserId: userId } });
@@ -209,6 +217,51 @@ export class AdminService {
     }));
   }
 
+  private fingerprintOf(user: { idType: string | null; idNumberMasked: string | null; dob: Date | null }) {
+    return idFingerprint(this.config.getOrThrow<string>('PHONE_HASH_SECRET'), user);
+  }
+
+  // Signs of a repeat or fake account, for the review queue. All are warnings: an admin still decides.
+  private async findDuplicates(users: { id: string; phoneHash: string | null; idType: IdType | null; idNumberMasked: string | null; dob: Date | null }[]) {
+    const withId = users.filter((user) => user.idType && user.idNumberMasked && user.dob);
+    const hashes = [...new Set(users.flatMap((user) => (user.phoneHash ? [user.phoneHash] : [])))];
+    const fingerprints = withId.map((user) => this.fingerprintOf(user)!);
+    const [sameId, earlier, banned] = await Promise.all([
+      withId.length === 0
+        ? []
+        : this.prisma.user.findMany({
+            where: { deletedAt: null, OR: withId.map(({ idType, idNumberMasked, dob }) => ({ idType, idNumberMasked, dob })) },
+            select: { id: true, name: true, verificationStatus: true, bannedAt: true, idType: true, idNumberMasked: true, dob: true },
+          }),
+      hashes.length === 0
+        ? []
+        : this.prisma.user.findMany({
+            where: { phoneHash: { in: hashes }, deletedAt: { not: null } },
+            select: { id: true, phoneHash: true, _count: { select: { reportsReceived: true } } },
+          }),
+      fingerprints.length === 0
+        ? []
+        : this.prisma.user.findMany({ where: { bannedIdFingerprint: { in: fingerprints } }, select: { id: true, bannedIdFingerprint: true } }),
+    ]);
+    return new Map(
+      users.map((user) => {
+        const fingerprint = this.fingerprintOf(user);
+        const earlierOnNumber = earlier.filter((row) => row.id !== user.id && row.phoneHash === user.phoneHash);
+        return [
+          user.id,
+          {
+            sameIdAccounts: sameId
+              .filter((row) => row.id !== user.id && row.idType === user.idType && row.idNumberMasked === user.idNumberMasked && row.dob?.getTime() === user.dob?.getTime())
+              .map((row) => ({ userId: row.id, name: row.name, verificationStatus: row.verificationStatus, banned: row.bannedAt !== null })),
+            earlierAccountsOnNumber: earlierOnNumber.length,
+            earlierReports: earlierOnNumber.reduce((sum, row) => sum + row._count.reportsReceived, 0),
+            matchesBannedId: fingerprint !== null && banned.some((row) => row.id !== user.id && row.bannedIdFingerprint === fingerprint),
+          },
+        ];
+      }),
+    );
+  }
+
   private async requirePendingForReview(adminId: string, userId: string) {
     if (adminId === userId) throw new ForbiddenException('You cannot review your own ID');
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -244,7 +297,11 @@ export class AdminService {
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'ADMIN') throw new ConflictException('An admin cannot be banned');
 
-    await tx.user.update({ where: { id: userId }, data: { bannedAt: user.bannedAt ?? new Date(), banReason: reason } });
+    const fingerprint = this.fingerprintOf(user);
+    await tx.user.update({
+      where: { id: userId },
+      data: { bannedAt: user.bannedAt ?? new Date(), banReason: reason, ...(fingerprint && { bannedIdFingerprint: fingerprint }) },
+    });
     // The number is banned by its digits and by its keyed hash. A deleted account has only the hash left.
     const keys = bannedPhoneKeys(user);
     if (keys.length > 0) {
@@ -260,12 +317,16 @@ export class AdminService {
     const sameNumber = user.phoneHash
       ? await tx.user.findMany({
           where: { phoneHash: user.phoneHash, id: { not: userId }, deletedAt: null, bannedAt: null, role: { not: 'ADMIN' } },
-          select: { id: true },
+          select: { id: true, idType: true, idNumberMasked: true, dob: true },
         })
       : [];
     const otherIds = sameNumber.map((other) => other.id);
     if (otherIds.length > 0) {
       await tx.user.updateMany({ where: { id: { in: otherIds } }, data: { bannedAt: new Date(), banReason: reason } });
+      for (const other of sameNumber) {
+        const otherFingerprint = this.fingerprintOf(other);
+        if (otherFingerprint) await tx.user.update({ where: { id: other.id }, data: { bannedIdFingerprint: otherFingerprint } });
+      }
       await tx.refreshToken.updateMany({ where: { userId: { in: otherIds }, revokedAt: null }, data: { revokedAt: new Date() } });
       for (const id of otherIds) {
         await tx.auditLog.create({ data: { adminId, action: 'USER_BANNED', targetUserId: id, details: { reason, sameNumberAs: userId } } });

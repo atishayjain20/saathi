@@ -50,6 +50,24 @@ describe('Login', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
   })
 
+  it('shows the server text when the number has reached the account limit, so the user knows to contact support', async () => {
+    server.use(
+      http.post(`${API}/auth/otp/verify`, () =>
+        HttpResponse.json(
+          { statusCode: 403, message: 'We could not create an account for this number. Please contact support.', code: 'ACCOUNT_LIMIT' },
+          { status: 403 },
+        ),
+      ),
+    )
+    server.use(http.post(`${API}/auth/otp/request`, () => new HttpResponse(null, { status: 204 })))
+    const user = userEvent.setup()
+    renderApp('/login')
+    await enterPhone(user, '9876543210')
+    await user.type(await screen.findByLabelText(/6-digit code/i), '123456')
+    await user.click(screen.getByRole('button', { name: /verify/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not create an account for this number. Please contact support.')
+  })
+
   it('shows only the suspended message when the number belongs to a suspended account', async () => {
     server.use(
       http.post(`${API}/auth/otp/request`, () =>

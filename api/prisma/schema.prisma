@@ -130,6 +130,9 @@ model User {
   bannedAt           DateTime?
   banReason          String?
   deletedAt          DateTime?
+  // Keyed hash (HMAC-SHA256 with PHONE_HASH_SECRET) of ID type, last 4 and date of birth, set when a user with ID details is banned.
+  // Kept after deletion so the same ID can be recognised on a new number. Cleared on unban.
+  bannedIdFingerprint String?
   termsAcceptedAt    DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
@@ -145,6 +148,7 @@ model User {
   blocksReceived     Block[]            @relation("Blocked")
 
   @@index([phoneHash])
+  @@index([bannedIdFingerprint])
 }
 
 model OtpCode {

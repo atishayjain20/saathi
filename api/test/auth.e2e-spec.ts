@@ -141,6 +141,35 @@ describe('auth (e2e)', () => {
       expect((await ctx.prisma.user.findUniqueOrThrow({ where: { phone } })).termsAcceptedAt).toEqual(expect.any(Date));
     });
 
+    it('refuses a 4th account on one number within 90 days with a generic 403, without using up the code, and allows it again after the window', async () => {
+      const phone = newPhone();
+      const earlierIds: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const session = await login(ctx, phone);
+        earlierIds.push(session.user.id);
+        await ctx.http().delete('/me').set(bearer(session.accessToken)).expect(204);
+      }
+      await ctx.http().post('/auth/otp/request').send({ phone }).expect(204);
+      const code = ctx.sms.codes.get(phone)!;
+      const verify = (extra: object) => ctx.http().post('/auth/otp/verify').send({ phone, code, ...extra });
+
+      // Refused before the terms step too, so nothing about the answer depends on what the client sent.
+      for (const extra of [{}, { acceptTerms: true }]) {
+        const refused = await verify(extra).expect(403);
+        expect(refused.body).toEqual({
+          statusCode: 403,
+          message: 'We could not create an account for this number. Please contact support.',
+          error: 'Forbidden',
+          code: 'ACCOUNT_LIMIT',
+        });
+      }
+      expect(await ctx.prisma.user.findUnique({ where: { phone } })).toBeNull();
+      expect((await ctx.prisma.otpCode.findFirstOrThrow({ where: { phone } })).consumedAt).toBeNull();
+
+      await ctx.prisma.user.updateMany({ where: { id: { in: earlierIds } }, data: { createdAt: new Date(Date.now() - 91 * 86_400_000) } });
+      await verify({ acceptTerms: true }).expect(200);
+    });
+
     it('does not reveal whether a phone is registered: a wrong code is 401 whether or not the terms were sent', async () => {
       const known = await login(ctx);
       const fresh = newPhone();

@@ -5,7 +5,7 @@ import { server } from '../test/setup'
 
 describe('Legal pages', () => {
   it.each([
-    ['/privacy', 'Privacy Policy', ['masked ID number', 'ID image', 'deleted when you delete your account', 'access', 'correction', 'deletion', 'grievance', 'Digital Personal Data Protection Act', '[Grievance officer name and email]', '[Company legal name]']],
+    ['/privacy', 'Privacy Policy', ['masked ID number', 'ID image', 'if an account is banned, we keep a scrambled fingerprint of the ID type, the last 4 characters of the ID number and the date of birth', 'deleted when you delete your account', 'access', 'correction', 'deletion', 'grievance', 'Digital Personal Data Protection Act', '[Grievance officer name and email]', '[Company legal name]']],
     ['/terms', 'Terms of Use', ['18 or older', 'verified', 'block', 'report', '[Company legal name]', '[Governing law and city for disputes]']],
   ])('%s is public, shows a draft note first, and covers what it should', async (path, title, texts) => {
     renderApp(path)

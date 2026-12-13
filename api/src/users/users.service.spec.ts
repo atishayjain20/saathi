@@ -36,6 +36,7 @@ function setup(userOverrides = {}) {
       findUnique: jest.fn().mockResolvedValue(user),
       update: jest.fn().mockResolvedValue(user),
       create: jest.fn().mockResolvedValue(user),
+      count: jest.fn().mockResolvedValue(0),
     },
     city: { findUnique: jest.fn().mockResolvedValue({ id: 1 }) },
     $transaction: jest.fn(),
@@ -245,6 +246,42 @@ describe('UsersService.findOrCreateByPhone (consent and phone hash)', () => {
   });
 });
 
+describe('UsersService.assertCanCreateAccount (3 accounts per number in 90 days)', () => {
+  const PHONE = '+919876543210';
+
+  it('counts accounts on this phone hash, deleted ones included, created in the last 90 days', async () => {
+    const { service, prisma } = setup();
+    prisma.user.count.mockResolvedValue(2);
+
+    await expect(service.assertCanCreateAccount(PHONE)).resolves.toBeUndefined();
+
+    expect(prisma.user.count).toHaveBeenCalledWith({ where: { phoneHash: phoneHashOf(PHONE), createdAt: { gte: new Date(Date.now() - 90 * 86_400_000) } } });
+  });
+
+  it('refuses the 4th account with a generic 403 and the code ACCOUNT_LIMIT', async () => {
+    const { service, prisma } = setup();
+    prisma.user.count.mockResolvedValue(3);
+
+    const error = await service.assertCanCreateAccount(PHONE).then(() => null, (e: { getStatus(): number; getResponse(): unknown }) => e);
+    if (!error) throw new Error('expected a refusal');
+
+    expect(error.getStatus()).toBe(403);
+    expect(error.getResponse()).toMatchObject({ message: 'We could not create an account for this number. Please contact support.', code: 'ACCOUNT_LIMIT' });
+    expect(JSON.stringify(error.getResponse())).not.toContain('9876');
+  });
+
+  it('lets the number sign up again once the older accounts are past the window (the count only sees the last 90 days)', async () => {
+    const { service, prisma } = setup();
+    prisma.user.count.mockResolvedValue(0);
+    jest.useFakeTimers({ now: new Date('2027-06-01T00:00:00Z') });
+
+    await service.assertCanCreateAccount(PHONE);
+    jest.useRealTimers();
+
+    expect(prisma.user.count.mock.calls[0][0].where.createdAt.gte).toEqual(new Date('2027-03-03T00:00:00Z'));
+  });
+});
+
 describe('UsersService.deleteAccount', () => {
   const PHONE = '+919876543210';
 
@@ -293,6 +330,8 @@ describe('UsersService.deleteAccount', () => {
         verificationStatus: 'NONE',
       },
     });
+    // The fingerprint of a banned ID survives the deletion on purpose.
+    expect(tx.user.update.mock.calls[0][0].data).not.toHaveProperty('bannedIdFingerprint');
     expect(tx.refreshToken.updateMany.mock.calls[0][0]).toMatchObject({ where: { userId: USER_ID, revokedAt: null } });
     expect(tx.trip.updateMany.mock.calls[0][0]).toEqual({ where: { ownerId: USER_ID, status: 'OPEN' }, data: { status: 'CLOSED' } });
     expect(tx.request.updateManyAndReturn.mock.calls[0][0]).toEqual({

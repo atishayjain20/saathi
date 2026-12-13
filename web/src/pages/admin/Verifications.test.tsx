@@ -17,6 +17,7 @@ const pending = (userId: string, name: string | null, over = {}) => ({
   idNumberMasked: 'XXXX-XXXX-1234',
   submittedAt: '2027-01-02T10:00:00.000Z',
   updatedAt: UPDATED_AT,
+  duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
   ...over,
 })
 
@@ -145,6 +146,64 @@ describe('Admin: ID verifications', () => {
     await user.click(meera.getByRole('button', { name: /confirm reject/i }))
     await vi.waitFor(() => expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument())
     expect(body).toEqual({ reason: 'abc is blurry', seenUpdatedAt: UPDATED_AT })
+  })
+
+  describe('fake-account warnings', () => {
+    const duplicates = (over = {}) => ({ sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false, ...over })
+
+    it('shows what looks like a duplicate: same ID details, earlier accounts on the number, and a banned ID', async () => {
+      listPending([
+        pending('u1', 'Asha Rao', {
+          duplicates: duplicates({
+            sameIdAccounts: [
+              { userId: 'x1', name: 'Kiran Das', verificationStatus: 'APPROVED', banned: true },
+              { userId: 'x2', name: null, verificationStatus: 'PENDING', banned: false },
+            ],
+            earlierAccountsOnNumber: 2,
+            earlierReports: 1,
+            matchesBannedId: true,
+          }),
+        }),
+      ])
+      renderApp('/admin/verifications')
+      await waitForCard('Asha Rao')
+      const warning = card('Asha Rao').getByRole('group', { name: /warning/i })
+      expect(warning).toHaveTextContent('Same ID details as: Kiran Das (verified, banned), Unnamed user (ID pending)')
+      expect(warning).toHaveTextContent('2 earlier accounts on this number, 1 report')
+      expect(warning).toHaveTextContent('Matches the ID of a banned account')
+    })
+
+    it('shows no warning block when nothing looks wrong', async () => {
+      listPending([pending('u1', 'Asha Rao')])
+      renderApp('/admin/verifications')
+      await waitForCard('Asha Rao')
+      expect(card('Asha Rao').queryByRole('group', { name: /warning/i })).not.toBeInTheDocument()
+    })
+
+    it('bans from the card: the reason box is reused, the reason is posted to the ban route, and the card goes', async () => {
+      listPending()
+      let body: unknown
+      server.use(
+        http.post(`${API}/admin/users/u2/ban`, async ({ request }) => {
+          body = await request.json()
+          return new HttpResponse(null, { status: 204 })
+        }),
+      )
+      const user = userEvent.setup()
+      renderApp('/admin/verifications')
+      const meera = within(await waitForCard('Meera Nair'))
+      await user.click(meera.getByRole('button', { name: /^ban$/i }))
+      await user.type(meera.getByLabelText(/reason for ban/i), 'ab')
+      await user.click(meera.getByRole('button', { name: /confirm ban/i }))
+      expect(await meera.findByText(/write a reason of 3 to 300/i)).toBeInTheDocument()
+      expect(body).toBeUndefined()
+
+      await user.type(meera.getByLabelText(/reason for ban/i), 'c fake account')
+      await user.click(meera.getByRole('button', { name: /confirm ban/i }))
+      await vi.waitFor(() => expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument())
+      expect(body).toEqual({ reason: 'abc fake account' })
+      expect(screen.getByRole('article', { name: 'Asha Rao' })).toBeInTheDocument()
+    })
   })
 
   it.each(['Profile changed, reload and check again', 'View the ID before approving'])(

@@ -30,6 +30,7 @@ describe('admin (e2e)', () => {
   const as = (who: { accessToken: string }) => ({
     get: (path: string) => ctx.http().get(path).set(bearer(who.accessToken)),
     post: (path: string) => ctx.http().post(path).set(bearer(who.accessToken)),
+    delete: (path: string) => ctx.http().delete(path).set(bearer(who.accessToken)),
   });
   const asAdmin = {
     get: (path: string) => as(admin).get(path),
@@ -135,6 +136,7 @@ describe('admin (e2e)', () => {
         idNumberMasked: 'XXXX-XXXX-2222',
         submittedAt: expect.any(String),
         updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
       });
       expect(res.body[0].age).toBeGreaterThanOrEqual(30);
       expect(JSON.stringify(res.body)).not.toMatch(/idImage|\+91/);
@@ -425,6 +427,77 @@ describe('admin (e2e)', () => {
       const user = await login(ctx);
       await asAdmin.post(`/admin/users/${user.user.id}/ban`).send({ reason: 'first' }).expect(204);
       await asAdmin.post(`/admin/users/${user.user.id}/ban`).send({ reason: 'second' }).expect(204);
+    });
+  });
+
+  describe('fake-account warnings in the ID queue', () => {
+    const submitted = async (last4: string) => {
+      const user = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, user, last4);
+      return user;
+    };
+
+    it('lists accounts with the same ID type, last 4 and date of birth, each on the other card, banned ones too', async () => {
+      const first = await submitted('7777');
+      const second = await submitted('7777');
+      const different = await submitted('8888');
+
+      const firstEntry = await queueEntry(admin, first.user.id);
+      expect(firstEntry.duplicates).toEqual({
+        sameIdAccounts: [{ userId: second.user.id, name: 'Asha Rao', verificationStatus: 'PENDING', banned: false }],
+        earlierAccountsOnNumber: 0,
+        earlierReports: 0,
+        matchesBannedId: false,
+      });
+      expect((await queueEntry(admin, second.user.id)).duplicates.sameIdAccounts.map((a: { userId: string }) => a.userId)).toEqual([first.user.id]);
+      expect((await queueEntry(admin, different.user.id)).duplicates.sameIdAccounts).toEqual([]);
+
+      await asAdmin.post(`/admin/users/${second.user.id}/ban`).send({ reason: 'Fake account' }).expect(204);
+      expect((await queueEntry(admin, first.user.id)).duplicates.sameIdAccounts).toEqual([expect.objectContaining({ userId: second.user.id, banned: true })]);
+    });
+
+    it('records the same-ID accounts in the approval log entry', async () => {
+      const first = await submitted('6666');
+      const second = await submitted('6666');
+      const entry = await queueEntry(admin, second.user.id);
+      await viewId(admin, second.user.id).expect(200);
+
+      await approve(admin, second.user.id, entry.updatedAt).expect(204);
+
+      const log = await ctx.prisma.auditLog.findFirstOrThrow({ where: { action: 'ID_APPROVED', targetUserId: second.user.id } });
+      expect(log.details).toEqual({ sameIdAs: [first.user.id], matchesBannedId: false });
+    });
+
+    it('recognises the ID of a banned user who deleted the account when a new number submits it, and unbanning clears the fingerprint', async () => {
+      const banned = await submitted('4321');
+      await asAdmin.post(`/admin/users/${banned.user.id}/ban`).send({ reason: 'Fake account' }).expect(204);
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: banned.user.id } })).bannedIdFingerprint).toEqual(expect.any(String));
+
+      await as(banned).delete('/me').expect(204);
+      const gone = await ctx.prisma.user.findUniqueOrThrow({ where: { id: banned.user.id } });
+      expect(gone).toMatchObject({ idType: null, idNumberMasked: null, dob: null, bannedIdFingerprint: expect.any(String) });
+
+      const returning = await submitted('4321');
+      expect((await queueEntry(admin, returning.user.id)).duplicates.matchesBannedId).toBe(true);
+      expect((await queueEntry(admin, (await submitted('1010')).user.id)).duplicates.matchesBannedId).toBe(false);
+
+      await asAdmin.post(`/admin/users/${banned.user.id}/unban`).expect(204);
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: banned.user.id } })).bannedIdFingerprint).toBeNull();
+      expect((await queueEntry(admin, returning.user.id)).duplicates.matchesBannedId).toBe(false);
+    });
+
+    it('counts earlier deleted accounts on the same number, and the reports against them', async () => {
+      const phone = newPhone();
+      const earlier = await login(ctx, phone);
+      const reporter = await loginWithCompleteProfile(ctx);
+      await ctx.prisma.report.create({ data: { reporterId: reporter.user.id, reportedUserId: earlier.user.id, reason: 'FAKE_PROFILE' } });
+      await as(earlier).delete('/me').expect(204);
+
+      const again = await login(ctx, phone);
+      await completeProfile(ctx, again);
+      await submitIdForReview(ctx, again, '2468');
+
+      expect((await queueEntry(admin, again.user.id)).duplicates).toMatchObject({ earlierAccountsOnNumber: 1, earlierReports: 1 });
     });
   });
 
