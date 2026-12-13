@@ -50,3 +50,10 @@ export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('en-
 
 /** The day of a message in the reader's time zone: "5 Jan 2027". Equal text means the same day. */
 export const formatDay = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+/** Whole years from a yyyy-mm-dd birth date to `today` (the India day by default). */
+export function ageFrom(dob: string, today = todayIST()) {
+  const [birthYear, birthMonth, birthDay] = parts(dob)
+  const [year, month, day] = parts(today)
+  return year - birthYear - (month < birthMonth || (month === birthMonth && day < birthDay) ? 1 : 0)
+}

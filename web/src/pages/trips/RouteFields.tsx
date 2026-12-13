@@ -1,6 +1,5 @@
 import CityPicker from '../../CityPicker'
 import type { City, LookingFor } from '../../api'
-import { LOOKING_FOR } from '../../labels'
 import type { TripErrors } from '../../validation'
 
 export interface Route {
@@ -30,39 +29,41 @@ interface Props {
   maxDate?: string
 }
 
-/** The fields a trip and a search have in common. */
+/** The "Where" and "When" sections of the trip form: cities and dates. */
 export function RouteFields({ route, onChange, errors, minDate, maxDate }: Props) {
   const error = (field: keyof TripErrors) => errors[field] && <p id={`${field}-error`} className="error">{errors[field]}</p>
   const describedBy = (field: keyof TripErrors) => (errors[field] ? `${field}-error` : undefined)
 
   return (
     <>
-      <div>
-        <label htmlFor="source" className="label">Leaving from</label>
-        <CityPicker id="source" value={route.source} onChange={(source) => onChange({ ...route, source })} describedBy={describedBy('source')} invalid={!!errors.source} />
-        {error('source')}
-      </div>
-      <div>
-        <label htmlFor="dest" className="label">Going to</label>
-        <CityPicker id="dest" value={route.dest} onChange={(dest) => onChange({ ...route, dest })} describedBy={describedBy('dest')} invalid={!!errors.dest} />
-        {error('dest')}
-      </div>
-      <div>
-        <label htmlFor="dateFrom" className="label">Start date</label>
-        <input id="dateFrom" className="field" type="date" min={minDate} max={maxDate} value={route.dateFrom} onChange={(e) => onChange({ ...route, dateFrom: e.target.value })} aria-describedby={describedBy('dateFrom')} aria-invalid={!!errors.dateFrom || undefined} />
-        {error('dateFrom')}
-      </div>
-      <div>
-        <label htmlFor="dateTo" className="label">End date</label>
-        <input id="dateTo" className="field" type="date" min={route.dateFrom || minDate} max={maxDate} value={route.dateTo} onChange={(e) => onChange({ ...route, dateTo: e.target.value })} aria-describedby={describedBy('dateTo')} aria-invalid={!!errors.dateTo || undefined} />
-        {error('dateTo')}
-      </div>
-      <div>
-        <label htmlFor="lookingFor" className="label">Looking for</label>
-        <select id="lookingFor" className="field" value={route.lookingFor} onChange={(e) => onChange({ ...route, lookingFor: e.target.value as LookingFor })}>
-          {LOOKING_FOR.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </div>
+      <section aria-labelledby="where-heading" className="card space-y-4">
+        <h2 id="where-heading" className="text-lg font-semibold">Where</h2>
+        <div>
+          <label htmlFor="source" className="label">Leaving from</label>
+          <CityPicker id="source" value={route.source} onChange={(source) => onChange({ ...route, source })} describedBy={describedBy('source')} invalid={!!errors.source} />
+          {error('source')}
+        </div>
+        <div>
+          <label htmlFor="dest" className="label">Going to</label>
+          <CityPicker id="dest" value={route.dest} onChange={(dest) => onChange({ ...route, dest })} describedBy={describedBy('dest')} invalid={!!errors.dest} />
+          {error('dest')}
+        </div>
+      </section>
+      <section aria-labelledby="when-heading" className="card space-y-4">
+        <h2 id="when-heading" className="text-lg font-semibold">When</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="dateFrom" className="label">Start date</label>
+            <input id="dateFrom" className="field" type="date" min={minDate} max={maxDate} value={route.dateFrom} onChange={(e) => onChange({ ...route, dateFrom: e.target.value })} aria-describedby={describedBy('dateFrom')} aria-invalid={!!errors.dateFrom || undefined} />
+            {error('dateFrom')}
+          </div>
+          <div>
+            <label htmlFor="dateTo" className="label">End date</label>
+            <input id="dateTo" className="field" type="date" min={route.dateFrom || minDate} max={maxDate} value={route.dateTo} onChange={(e) => onChange({ ...route, dateTo: e.target.value })} aria-describedby={describedBy('dateTo')} aria-invalid={!!errors.dateTo || undefined} />
+            {error('dateTo')}
+          </div>
+        </div>
+      </section>
     </>
   )
 }

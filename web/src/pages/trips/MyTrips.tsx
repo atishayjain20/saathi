@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorMessages, type Trip } from '../../api'
 import { Card, LoadFailed } from '../../components'
-import { formatDateRange, isOpenTrip } from '../../dates'
+import { formatDateRangeShort, isOpenTrip } from '../../dates'
 import { LOOKING_FOR_LABEL, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
 
@@ -24,16 +24,25 @@ function MyTripCard({ trip, onClosed }: { trip: Trip; onClosed: () => void }) {
     }
   }
 
+  const open = trip.status === 'OPEN'
+  const chip = 'rounded-full bg-stone-100 px-3 py-1 text-sm font-medium'
   return (
     <Card title={title}>
-      <h2 className="text-lg font-semibold">{title}</h2>
-      <p>{formatDateRange(trip.dateFrom, trip.dateTo)}</p>
-      <p>{MODE_LABEL[trip.mode]}, looking for: {LOOKING_FOR_LABEL[trip.lookingFor]}</p>
-      {trip.note && <p className="mt-1">{trip.note}</p>}
-      <p className="mt-1 font-medium">{trip.status === 'OPEN' ? 'Open' : 'Closed'}</p>
+      <div className={`-mx-4 -mt-4 mb-3 flex items-start justify-between gap-3 rounded-t-2xl bg-linear-to-br p-4 text-white ${open ? 'from-brand-700 to-accent' : 'from-stone-600 to-stone-700'}`}>
+        <div>
+          <h2 className="text-2xl font-extrabold tracking-tight">{title}</h2>
+          <p className="mt-1">{formatDateRangeShort(trip.dateFrom, trip.dateTo)}</p>
+        </div>
+        <p className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${open ? 'bg-brand-100 text-brand-900' : 'bg-stone-100 text-stone-800'}`}>{open ? 'Open' : 'Closed'}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <span className={chip}>{MODE_LABEL[trip.mode]}</span>
+        <span className={chip}>Looking for: {LOOKING_FOR_LABEL[trip.lookingFor]}</span>
+      </div>
+      {trip.note && <p className="mt-3">{trip.note}</p>}
       {errors.length > 0 && <div role="alert" className="error">{errors.map((message) => <p key={message}>{message}</p>)}</div>}
-      {trip.status === 'OPEN' && (confirming ? (
-        <div className="mt-3">
+      {open && (confirming ? (
+        <div className="mt-3 rounded-xl bg-brand-50 p-3">
           <p className="font-medium">Close this trip? Travellers will no longer find it.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn" disabled={busy} onClick={close}>Yes, close trip</button>
@@ -42,7 +51,7 @@ function MyTripCard({ trip, onClosed }: { trip: Trip; onClosed: () => void }) {
         </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
-          {isOpenTrip(trip) && <Link to={`/search?trip=${trip.id}`} className="btn">Find companions</Link>}
+          {isOpenTrip(trip) && <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>}
           <button type="button" className="btn-secondary" onClick={() => setConfirming(true)}>Close trip</button>
         </div>
       ))}
@@ -62,7 +71,12 @@ export default function MyTrips() {
       <div className="mt-4">
         {loading && <p role="status">Loading…</p>}
         {error && <LoadFailed messages={error} onRetry={retry} />}
-        {data && data.length === 0 && <p>You have not posted any trips yet.</p>}
+        {data && data.length === 0 && (
+          <div className="card text-center">
+            <p className="font-medium">You have not posted any trips yet.</p>
+            <p className="mt-1 text-stone-700">Post where and when you are going, and travellers on the same route can find you.</p>
+          </div>
+        )}
         {data && data.length > 0 && (
           <ul className="space-y-4">
             {data.map((trip) => (

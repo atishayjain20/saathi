@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { API, completeUser, renderApp, requestItem, signedInAs } from '../../test/utils'
 import { connectedSocket } from '../../test/fakeSocket'
 import { server } from '../../test/setup'
+import { formatDay, formatTime } from '../../dates'
 
 /** Serve GET /requests; returns the URLs asked. */
 function listMatches(items: unknown[] = []) {
@@ -29,7 +30,7 @@ describe('Matches page', () => {
     renderApp('/requests')
     const meera = await screen.findByRole('article', { name: 'Meera Nair' })
     expect(within(meera).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/o1.jpg`)
-    for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
+    for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', '20–24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
     expect(within(meera).getByRole('link', { name: /open chat/i })).toHaveAttribute('href', '/chat/r1')
     expect(within(meera).getByText('3 new')).toBeInTheDocument()
   })
@@ -60,6 +61,57 @@ describe('Matches page', () => {
     expect(unnamed).not.toHaveTextContent('Verified')
     const gone = screen.getByRole('article', { name: 'Deleted user' })
     expect(gone).not.toHaveTextContent(/null|undefined|Verified/)
+  })
+
+  describe('last message preview', () => {
+    const message = (over: Record<string, unknown> = {}) => ({ id: 'm1', senderId: 'o1', body: 'see you at the bus stand', deleted: false, createdAt: new Date().toISOString(), ...over })
+
+    it('shows "You: " before my own message and the plain text of theirs', async () => {
+      listMatches([
+        requestItem('r1', { lastMessage: message({ senderId: completeUser.id, body: 'hi' }) }),
+        requestItem('r2', { lastMessage: message({ id: 'm2' }) }, { id: 'o2', name: 'Kabir Shah' }),
+      ])
+      renderApp('/requests')
+      const meera = await screen.findByRole('article', { name: 'Meera Nair' })
+      expect(within(meera).getByText('You: hi')).toBeInTheDocument()
+      const kabir = screen.getByRole('article', { name: 'Kabir Shah' })
+      expect(within(kabir).getByText('see you at the bus stand')).toBeInTheDocument()
+      expect(kabir).not.toHaveTextContent('You:')
+    })
+
+    it('shows "Message deleted" for a deleted message, with no text and no "You:"', async () => {
+      listMatches([requestItem('r1', { lastMessage: message({ senderId: completeUser.id, body: null, deleted: true }) })])
+      renderApp('/requests')
+      const meera = await screen.findByRole('article', { name: 'Meera Nair' })
+      expect(within(meera).getByText('Message deleted')).toBeInTheDocument()
+      expect(meera).not.toHaveTextContent(/You:|null/)
+    })
+
+    it('shows the clock time for a message from today, and the day for an older one', async () => {
+      const today = new Date().toISOString()
+      const older = '2027-01-05T10:00:00.000Z'
+      listMatches([
+        requestItem('r1', { lastMessage: message({ createdAt: today }) }),
+        requestItem('r2', { lastMessage: message({ id: 'm2', createdAt: older }) }, { id: 'o2', name: 'Kabir Shah' }),
+      ])
+      renderApp('/requests')
+      const meera = await screen.findByRole('article', { name: 'Meera Nair' })
+      expect(meera.querySelector('time')).toHaveTextContent(new RegExp(`^${formatTime(today)}$`))
+      expect(meera.querySelector('time')).toHaveAttribute('datetime', today)
+      expect(screen.getByRole('article', { name: 'Kabir Shah' }).querySelector('time')).toHaveTextContent(formatDay(older))
+    })
+
+    it('shows no preview when there is no last message or the match is cancelled', async () => {
+      listMatches([
+        requestItem('r1'),
+        requestItem('r2', { status: 'CANCELLED', lastMessage: null }, { id: 'o2', name: 'Kabir Shah' }),
+      ])
+      renderApp('/requests')
+      const meera = await screen.findByRole('article', { name: 'Meera Nair' })
+      expect(meera.querySelector('time')).toBeNull()
+      expect(meera).not.toHaveTextContent(/You:|Message deleted/)
+      expect(screen.getByRole('article', { name: 'Kabir Shah' }).querySelector('time')).toBeNull()
+    })
   })
 
   it('says how to get a match when there are none, with a link to find travellers', async () => {

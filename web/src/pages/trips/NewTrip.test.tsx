@@ -81,7 +81,7 @@ describe('Post a trip', () => {
     renderApp('/trips/new')
     await screen.findByRole('heading', { name: /post a trip/i })
     await fillValidTrip(user)
-    await user.selectOptions(screen.getByLabelText('Travel mode'), 'Train')
+    await user.click(screen.getByRole('radio', { name: 'Train' }))
     await user.selectOptions(screen.getByLabelText('Looking for'), 'Women only')
     await user.type(screen.getByLabelText(/note/i), 'Early start')
     await user.click(post())

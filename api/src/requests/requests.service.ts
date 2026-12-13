@@ -15,7 +15,8 @@ type RequestRow = Prisma.RequestGetPayload<{ include: typeof withDetails }>;
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 const cityView = (city: { id: number; name: string; state: string }) => ({ id: city.id, name: city.name, state: city.state });
-const messageView = (message: Pick<Message, 'id' | 'senderId' | 'body' | 'createdAt' | 'deletedAt'>) => ({
+type MessageRow = Pick<Message, 'id' | 'senderId' | 'body' | 'createdAt' | 'deletedAt'>;
+const messageView = (message: MessageRow) => ({
   id: message.id,
   senderId: message.senderId,
   // The text of a deleted account is gone.
@@ -42,7 +43,13 @@ export class RequestsService {
     };
     const rows = await this.prisma.request.findMany({ where, orderBy: { createdAt: 'desc' }, take: LIST_LIMIT, include: withDetails });
     const unread = await this.unreadCounts(userId, rows.map((row) => row.id));
-    return Promise.all(rows.map((row) => this.toItem(userId, row, unread.get(row.id) ?? 0)));
+    const lastMessages = await this.lastMessages(rows.filter((row) => row.status === 'ACCEPTED').map((row) => row.id));
+    return Promise.all(
+      rows.map(async (row) => {
+        const last = lastMessages.get(row.id);
+        return { ...(await this.toItem(userId, row, unread.get(row.id) ?? 0)), lastMessage: last ? messageView(last) : null };
+      }),
+    );
   }
 
   async get(userId: string, requestId: string) {
@@ -148,6 +155,18 @@ export class RequestsService {
       _count: { _all: true },
     });
     return new Map(groups.map((group) => [group.requestId, group._count._all]));
+  }
+
+  // The newest message of each request in one query. Prisma's nested take: 1 would load them all, so this uses the (requestId, createdAt, id) index directly.
+  private async lastMessages(requestIds: string[]) {
+    if (requestIds.length === 0) return new Map<string, MessageRow>();
+    const rows = await this.prisma.$queryRaw<(MessageRow & { requestId: string })[]>`
+      SELECT m.* FROM unnest(${requestIds}::text[]) AS r(id)
+      CROSS JOIN LATERAL (
+        SELECT id, "requestId", "senderId", body, "createdAt", "deletedAt" FROM "Message"
+        WHERE "requestId" = r.id ORDER BY "createdAt" DESC, id DESC LIMIT 1
+      ) m`;
+    return new Map(rows.map((row) => [row.requestId, row]));
   }
 
   private async toItem(viewerId: string, request: RequestRow, unreadCount: number) {

@@ -21,7 +21,7 @@ test('two-way gender filter decides who is in whose deck; "Other" only meets "An
   await fionaPage.getByRole('button', { name: 'Post trip' }).click()
   await expect(fionaPage).toHaveURL(/\/trips$/)
   const mine = fionaPage.getByRole('article', { name: 'Jaipur → Manali' })
-  await expect(mine).toContainText('looking for: Women only')
+  await expect(mine).toContainText('Looking for: Women only')
   await expect(mine).toContainText('Early train please')
 
   await postTrip(manu, { ...route, lookingFor: 'MEN' })

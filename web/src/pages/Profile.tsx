@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, errorMessages, type City, type Gender, type User } from '../api'
 import { useAuth } from '../auth'
 import CityPicker from '../CityPicker'
+import { ageFrom } from '../dates'
 import { uploadImage, validateImageFile } from '../image'
 import { isAdult, latestAdultDob } from '../validation'
 
@@ -19,14 +20,14 @@ const NAME_MAX = 60
 
 type Field = 'name' | 'dob' | 'gender' | 'city' | 'languages' | 'photo'
 type Errors = Partial<Record<Field, string>>
-// Form order, and the element to focus when that field is the first one with a problem.
+// On-screen order (the photo card is first), and the element to focus when that field is the first one with a problem.
 const FIELDS: [Field, string][] = [
+  ['photo', 'photo'],
   ['name', 'name'],
   ['dob', 'dob'],
   ['gender', 'gender-MALE'],
   ['city', 'city'],
   ['languages', `language-${LANGUAGES[0]}`],
-  ['photo', 'photo'],
 ]
 
 export default function Profile() {
@@ -62,6 +63,8 @@ export default function Profile() {
   // Show problems only after the first submit (the photo type error shows at once), then keep them current.
   const errors: Errors = submitted ? problems : photoProblem ? { photo: photoProblem } : {}
 
+  const shownPhoto = photoPreview ?? user!.photoUrl
+  const previewLine = [dob && isAdult(dob) ? ageFrom(dob) : null, city && `${city.name}, ${city.state}`].filter(Boolean).join(', ')
   const idIsChecked = user!.verificationStatus === 'PENDING' || user!.verificationStatus === 'APPROVED'
   const changesIdDetails =
     idIsChecked && (trimmedName !== (user!.name ?? '') || dob !== (user!.dob?.slice(0, 10) ?? '') || gender !== user!.gender || photo !== null)
@@ -109,75 +112,95 @@ export default function Profile() {
     <div>
       <h1 className="text-2xl font-bold">{user!.profileComplete ? 'Edit your profile' : 'Set up your profile'}</h1>
       <p className="mt-1 text-stone-700">Other travellers see this once you connect. All fields except bio are required.</p>
-      <form onSubmit={save} noValidate className="mt-5 space-y-5">
-        <div>
-          <label htmlFor="name" className="label">Name</label>
-          <input id="name" className="field" autoComplete="name" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} aria-describedby={describedBy('name')} aria-invalid={!!errors.name || undefined} />
-          {fieldError('name')}
-        </div>
-
-        <div>
-          <label htmlFor="dob" className="label">Date of birth</label>
-          <input id="dob" className="field" type="date" max={latestAdultDob()} autoComplete="bday" value={dob} onChange={(e) => setDob(e.target.value)} aria-describedby={describedBy('dob')} aria-invalid={!!errors.dob || undefined} />
-          {fieldError('dob')}
-        </div>
-
-        <fieldset aria-describedby={describedBy('gender')}>
-          <legend className="label">Gender</legend>
-          <div className="space-y-2">
-            {GENDERS.map(({ value, label }) => (
-              <label key={value} htmlFor={`gender-${value}`} className="card flex min-h-11 items-center gap-3 py-2">
-                <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-brand-700" checked={gender === value} onChange={() => setGender(value)} />
-                {label}
-              </label>
-            ))}
+      <form onSubmit={save} noValidate className="mt-5 space-y-4">
+        <section aria-label="Profile preview" className="card overflow-hidden p-0">
+          <div className="relative h-64 sm:h-80">
+            {shownPhoto ? (
+              <img src={shownPhoto} alt="Your profile photo" className="size-full object-cover" />
+            ) : (
+              <div aria-hidden="true" className="photo-fallback size-full text-8xl">{trimmedName.charAt(0).toUpperCase()}</div>
+            )}
+            <div className="absolute inset-x-0 bottom-0 space-y-1 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-3xl font-extrabold tracking-tight">{trimmedName || 'Your name'}</p>
+                {user!.verificationStatus === 'APPROVED' && <p className="rounded-full bg-brand-100 px-2 text-sm font-semibold text-brand-900">Verified</p>}
+              </div>
+              {previewLine && <p>{previewLine}</p>}
+            </div>
           </div>
-          {fieldError('gender')}
-        </fieldset>
-
-        <div>
-          <label htmlFor="city" className="label">Home city</label>
-          <CityPicker id="city" value={city} onChange={setCity} describedBy={describedBy('city')} invalid={!!errors.city} />
-          {fieldError('city')}
-        </div>
-
-        <fieldset aria-describedby={describedBy('languages', 'languages-hint')}>
-          <legend className="label">Languages you speak</legend>
-          <p id="languages-hint" className="hint mb-2">Pick up to {LANGUAGES_MAX} ({languages.length} picked).</p>
-          <div className="flex flex-wrap gap-2">
-            {LANGUAGES.map((language) => {
-              const on = languages.includes(language)
-              return (
-                <button
-                  key={language}
-                  id={`language-${language}`}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={!on && languages.length >= LANGUAGES_MAX}
-                  className={chip(on)}
-                  onClick={() => setLanguages(on ? languages.filter((l) => l !== language) : [...languages, language])}
-                >
-                  {language}
-                </button>
-              )
-            })}
+          <div className="p-4">
+            <label htmlFor="photo" className="label">Photo</label>
+            <input id="photo" className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-full file:border-0 file:bg-brand-100 file:px-4 file:font-semibold file:text-brand-900" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} aria-describedby={describedBy('photo', 'photo-hint')} aria-invalid={!!errors.photo || undefined} />
+            <p id="photo-hint" className="hint">JPEG, PNG or WebP. Large photos are shrunk before upload.</p>
+            {fieldError('photo')}
           </div>
-          {fieldError('languages')}
-        </fieldset>
+        </section>
 
-        <div>
+        <section aria-labelledby="about-heading" className="card space-y-5">
+          <h2 id="about-heading" className="text-lg font-semibold">About you</h2>
+          <div>
+            <label htmlFor="name" className="label">Name</label>
+            <input id="name" className="field" autoComplete="name" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} aria-describedby={describedBy('name')} aria-invalid={!!errors.name || undefined} />
+            {fieldError('name')}
+          </div>
+
+          <div>
+            <label htmlFor="dob" className="label">Date of birth</label>
+            <input id="dob" className="field" type="date" max={latestAdultDob()} autoComplete="bday" value={dob} onChange={(e) => setDob(e.target.value)} aria-describedby={describedBy('dob')} aria-invalid={!!errors.dob || undefined} />
+            {fieldError('dob')}
+          </div>
+
+          <fieldset aria-describedby={describedBy('gender')}>
+            <legend className="label">Gender</legend>
+            <div className="space-y-2">
+              {GENDERS.map(({ value, label }) => (
+                <label key={value} htmlFor={`gender-${value}`} className="flex min-h-11 items-center gap-3 rounded-xl border border-stone-300 px-3 py-2">
+                  <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-brand-700" checked={gender === value} onChange={() => setGender(value)} />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {fieldError('gender')}
+          </fieldset>
+
+          <div>
+            <label htmlFor="city" className="label">Home city</label>
+            <CityPicker id="city" value={city} onChange={setCity} describedBy={describedBy('city')} invalid={!!errors.city} />
+            {fieldError('city')}
+          </div>
+        </section>
+
+        <section className="card">
+          <fieldset aria-describedby={describedBy('languages', 'languages-hint')}>
+            <legend className="label">Languages you speak</legend>
+            <p id="languages-hint" className="hint mb-2">Pick up to {LANGUAGES_MAX} ({languages.length} picked).</p>
+            <div className="flex flex-wrap gap-2">
+              {LANGUAGES.map((language) => {
+                const on = languages.includes(language)
+                return (
+                  <button
+                    key={language}
+                    id={`language-${language}`}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={!on && languages.length >= LANGUAGES_MAX}
+                    className={chip(on)}
+                    onClick={() => setLanguages(on ? languages.filter((l) => l !== language) : [...languages, language])}
+                  >
+                    {language}
+                  </button>
+                )
+              })}
+            </div>
+            {fieldError('languages')}
+          </fieldset>
+        </section>
+
+        <section className="card">
           <label htmlFor="bio" className="label">Bio (optional)</label>
           <textarea id="bio" className="field" rows={4} maxLength={BIO_MAX} value={bio} onChange={(e) => setBio(e.target.value)} aria-describedby="bio-count" />
           <p id="bio-count" className="hint text-right">{`${bio.length} / ${BIO_MAX}`}</p>
-        </div>
-
-        <div>
-          <label htmlFor="photo" className="label">Photo</label>
-          {(photoPreview ?? user!.photoUrl) && <img src={photoPreview ?? user!.photoUrl!} alt="Your profile photo" className="mb-2 size-24 rounded-full object-cover" />}
-          <input id="photo" className="field" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} aria-describedby={describedBy('photo', 'photo-hint')} aria-invalid={!!errors.photo || undefined} />
-          <p id="photo-hint" className="hint">JPEG, PNG or WebP. Large photos are shrunk before upload.</p>
-          {fieldError('photo')}
-        </div>
+        </section>
 
         {changesIdDetails && (
           <p role="status" className="card border-amber-600 text-sm">

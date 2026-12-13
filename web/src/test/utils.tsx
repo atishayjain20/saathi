@@ -130,6 +130,7 @@ export const requestItem = (id: string, over: Record<string, unknown> = {}, othe
   },
   otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: `${API}/photos/o1.jpg`, verified: true, ...otherUser },
   unreadCount: 0,
+  lastMessage: null,
   ...over,
 })
 

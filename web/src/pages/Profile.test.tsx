@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { API, completeUser, mockImageProcessing, mockStorage, newUser, renderApp, signedInAs } from '../test/utils'
@@ -82,9 +82,35 @@ describe('Profile setup', () => {
     }
   })
 
+  describe('the photo card at the top', () => {
+    it('shows the live name, the age and the city over the photo', async () => {
+      signedInAs(completeUser)
+      const user = userEvent.setup()
+      renderApp('/profile')
+      const hero = await screen.findByRole('region', { name: 'Profile preview' })
+      expect(within(hero).getByText('Asha Rao')).toBeInTheDocument()
+      expect(hero).toHaveTextContent(/^.*\d{2}, Jaipur, Rajasthan/)
+      expect(within(hero).getByRole('img', { name: 'Your profile photo' })).toBeInTheDocument()
+      await user.clear(screen.getByLabelText(/^name/i))
+      await user.type(screen.getByLabelText(/^name/i), 'Asha R')
+      expect(within(hero).getByText('Asha R')).toBeInTheDocument()
+    })
+
+    it('shows the Verified badge only once the ID is approved', async () => {
+      signedInAs({ ...completeUser, verificationStatus: 'NONE' })
+      const { unmount } = renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      expect(screen.queryByText('Verified')).not.toBeInTheDocument()
+      unmount()
+      signedInAs({ ...completeUser, verificationStatus: 'APPROVED' })
+      renderApp('/profile')
+      expect(await screen.findByText('Verified')).toBeInTheDocument()
+    })
+  })
+
   describe('failed submit', () => {
     it('moves focus to the first invalid field, then to the next one that is wrong', async () => {
-      signedInAs(newUser)
+      signedInAs({ ...newUser, photoUrl: 'http://localhost:3000/photo.jpg' }) // with a photo, the name is the first thing missing
       const user = userEvent.setup()
       renderApp('/profile')
       await user.click(await screen.findByRole('button', { name: /save profile/i }))
@@ -94,6 +120,14 @@ describe('Profile setup', () => {
       await user.type(screen.getByLabelText(/date of birth/i), yearsAgo(17))
       await user.click(save())
       expect(screen.getByLabelText(/date of birth/i)).toHaveFocus()
+    })
+
+    it('focuses the photo first when it is missing, because it is the first thing on screen', async () => {
+      signedInAs(newUser)
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await user.click(await screen.findByRole('button', { name: /save profile/i }))
+      expect(screen.getByLabelText('Photo')).toHaveFocus()
     })
 
     it('points aria-describedby at both the hint and the error', async () => {

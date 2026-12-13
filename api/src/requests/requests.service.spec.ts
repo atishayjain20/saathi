@@ -73,6 +73,7 @@ function setup() {
     },
     block: { count: jest.fn().mockResolvedValue(0) },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -184,6 +185,46 @@ describe('RequestsService.list', () => {
     expect(args.where).toEqual({ OR: [{ toUserId: ME, fromUser: notBlocked }, { fromUserId: ME, toUser: notBlocked }] });
     expect(args.orderBy).toEqual({ createdAt: 'desc' });
     expect(args.take).toBe(100);
+  });
+
+  describe('lastMessage', () => {
+    const rawMessage = (overrides = {}) => ({ id: 'm1', requestId: REQ, senderId: OTHER, body: 'see you there', createdAt: NOW, deletedAt: null, ...overrides });
+
+    it('gives ACCEPTED matches the newest message in the message shape, and only ACCEPTED ids go to the query', async () => {
+      const { service, prisma } = setup();
+      prisma.request.findMany.mockResolvedValue([requestRow({ id: 'a1' }), requestRow({ id: 'c1', status: 'CANCELLED' }), requestRow({ id: 'a2' })]);
+      prisma.$queryRaw.mockResolvedValue([rawMessage({ id: 'm1', requestId: 'a1' })]);
+
+      const items = await service.list(ME);
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual([['a1', 'a2']]);
+      expect(items.map((item) => item.lastMessage)).toEqual([
+        { id: 'm1', senderId: OTHER, body: 'see you there', deleted: false, createdAt: NOW.toISOString() },
+        null,
+        null,
+      ]);
+    });
+
+    it('hides the text of a deleted message', async () => {
+      const { service, prisma } = setup();
+      prisma.request.findMany.mockResolvedValue([requestRow()]);
+      prisma.$queryRaw.mockResolvedValue([rawMessage({ requestId: REQ, deletedAt: NOW })]);
+
+      const [item] = await service.list(ME);
+
+      expect(item.lastMessage).toMatchObject({ body: null, deleted: true });
+    });
+
+    it('does not query when nothing is ACCEPTED', async () => {
+      const { service, prisma } = setup();
+      prisma.request.findMany.mockResolvedValue([requestRow({ status: 'CANCELLED' })]);
+
+      const [item] = await service.list(ME);
+
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(item.lastMessage).toBeNull();
+    });
   });
 });
 

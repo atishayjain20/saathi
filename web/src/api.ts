@@ -74,8 +74,10 @@ export interface RequestItem {
   trip: { id: string; sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
   otherUser: OtherUser
   unreadCount: number
+  /** The newest message of an ACCEPTED match; null for no messages or another status. Only the list has it. */
+  lastMessage: ChatMessage | null
 }
-export interface RequestDetail extends RequestItem {
+export interface RequestDetail extends Omit<RequestItem, 'lastMessage'> {
   phoneSharedByMe: boolean
   phoneSharedByOther: boolean
   otherPhone: string | null

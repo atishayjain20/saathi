@@ -1,4 +1,4 @@
-import { addDays, daysBetween, formatDate, formatDateRangeShort, todayIST } from './dates'
+import { addDays, daysBetween, formatDate, formatDateRangeShort, ageFrom, todayIST } from './dates'
 
 describe('dates', () => {
   it('formats a date-only value as "20 Jan 2027", ignoring any time part', () => {
@@ -11,6 +11,12 @@ describe('dates', () => {
     expect(formatDateRangeShort('2027-01-20', '2027-01-20')).toBe('20 Jan 2027')
     expect(formatDateRangeShort('2027-01-28', '2027-02-02')).toBe('28 Jan 2027 – 2 Feb 2027')
     expect(formatDateRangeShort('2026-12-28', '2027-01-02')).toBe('28 Dec 2026 – 2 Jan 2027')
+  })
+
+  it('counts whole years of age: one less the day before the birthday, the full number on it', () => {
+    expect(ageFrom('2000-06-15', '2027-06-14')).toBe(26)
+    expect(ageFrom('2000-06-15', '2027-06-15')).toBe(27)
+    expect(ageFrom('2000-06-15', '2027-12-31')).toBe(27)
   })
 
   it('uses the India calendar day for "today", whatever the browser time zone', () => {

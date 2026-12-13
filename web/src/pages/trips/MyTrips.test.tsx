@@ -26,7 +26,7 @@ describe('My trips', () => {
     const articles = await screen.findAllByRole('article')
     expect(articles).toHaveLength(2)
     expect(articles[0]).toHaveTextContent('Jaipur → Manali')
-    expect(articles[0]).toHaveTextContent('20 Jan 2027 to 25 Jan 2027')
+    expect(articles[0]).toHaveTextContent('20–25 Jan 2027')
     expect(articles[0]).toHaveTextContent('Train')
     expect(articles[0]).toHaveTextContent('Women only')
     expect(articles[0]).toHaveTextContent('Early start')

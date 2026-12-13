@@ -47,7 +47,7 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
   };
 
   describe('GET /requests and GET /requests/:id', () => {
-    it('lists my matches from either side, newest first, with unreadCount and no message field', async () => {
+    it('lists my matches from either side, newest first, with unreadCount, no message list and no last message yet', async () => {
       const owner = await loginVerified(ctx, { gender: 'FEMALE' });
       const first = await loginVerified(ctx, { gender: 'MALE', name: 'First' });
       const second = await loginVerified(ctx, { gender: 'MALE', name: 'Second' });
@@ -68,6 +68,7 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
         trip: expect.objectContaining({ id: tripId }),
         otherUser: { id: second.user.id, name: 'Second', age: expect.any(Number), gender: 'MALE', photoUrl: expect.any(String), verified: true },
         unreadCount: 1,
+        lastMessage: null,
       });
       expect(JSON.stringify(mine.body)).not.toMatch(/phone|\+91/);
 
@@ -75,6 +76,41 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
       const theirs = await api(first).get('/requests').expect(200);
       expect(theirs.body).toHaveLength(1);
       expect(theirs.body[0].otherUser.id).toBe(owner.user.id);
+    });
+
+    it('shows the newest message of each ACCEPTED match, and null once the match is cancelled', async () => {
+      const first = await matched();
+      const second = await matched();
+      await api(first.owner).post(`/requests/${first.requestId}/messages`).send({ body: 'hello' }).expect(201);
+      await api(first.sender).post(`/requests/${first.requestId}/messages`).send({ body: 'hi back' }).expect(201);
+
+      const before = (await api(first.owner).get('/requests').expect(200)).body;
+      expect(before[0].lastMessage).toEqual({ id: expect.any(String), senderId: first.sender.user.id, body: 'hi back', deleted: false, createdAt: expect.any(String) });
+
+      await api(first.owner).post(`/requests/${first.requestId}/cancel`).expect(204);
+      const after = (await api(first.owner).get('/requests').expect(200)).body;
+      expect(after.map((r: { id: string; lastMessage: unknown }) => [r.id, r.lastMessage])).toEqual([[first.requestId, null]]);
+      // A match without messages has none; the other owner's list is untouched.
+      expect((await api(second.owner).get('/requests').expect(200)).body[0].lastMessage).toBeNull();
+    });
+
+    it('keeps newest match first even when an older match has the latest message', async () => {
+      const owner = await loginVerified(ctx, { gender: 'FEMALE' });
+      const first = await loginVerified(ctx, { gender: 'MALE', name: 'First' });
+      const second = await loginVerified(ctx, { gender: 'MALE', name: 'Second' });
+      const tripId = await postTrip(owner);
+      const firstTrip = await postTrip(first);
+      const secondTrip = await postTrip(second);
+      await swipe(owner, tripId, firstTrip).expect(201);
+      await swipe(owner, tripId, secondTrip).expect(201);
+      const r1 = (await swipe(first, firstTrip, tripId).expect(201)).body.requestId;
+      const r2 = (await swipe(second, secondTrip, tripId).expect(201)).body.requestId;
+      await api(owner).post(`/requests/${r1}/messages`).send({ body: 'older match, newer message' }).expect(201);
+
+      const list = (await api(owner).get('/requests').expect(200)).body;
+
+      expect(list.map((r: { id: string }) => r.id)).toEqual([r2, r1]);
+      expect(list[1].lastMessage.body).toBe('older match, newer message');
     });
 
     it('answers 401 without login, and ignores the old box parameter', async () => {
