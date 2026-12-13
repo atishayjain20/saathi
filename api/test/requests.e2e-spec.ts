@@ -94,7 +94,8 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
       expect((await api(second.owner).get('/requests').expect(200)).body[0].lastMessage).toBeNull();
     });
 
-    it('keeps newest match first even when an older match has the latest message', async () => {
+    // r1 is the older match, r2 the newer one; the owner sees both.
+    const twoMatches = async () => {
       const owner = await loginVerified(ctx, { gender: 'FEMALE' });
       const first = await loginVerified(ctx, { gender: 'MALE', name: 'First' });
       const second = await loginVerified(ctx, { gender: 'MALE', name: 'Second' });
@@ -103,14 +104,33 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
       const secondTrip = await postTrip(second);
       await swipe(owner, tripId, firstTrip).expect(201);
       await swipe(owner, tripId, secondTrip).expect(201);
-      const r1 = (await swipe(first, firstTrip, tripId).expect(201)).body.requestId;
-      const r2 = (await swipe(second, secondTrip, tripId).expect(201)).body.requestId;
+      const r1 = (await swipe(first, firstTrip, tripId).expect(201)).body.requestId as string;
+      const r2 = (await swipe(second, secondTrip, tripId).expect(201)).body.requestId as string;
+      return { owner, first, r1, r2 };
+    };
+    const order = async (who: Session) => (await api(who).get('/requests').expect(200)).body.map((r: { id: string }) => r.id);
+
+    it('sorts by latest message: a message moves an older match above a newer one, and a newer message moves it back', async () => {
+      const { owner, first, r1, r2 } = await twoMatches();
+      expect(await order(owner)).toEqual([r2, r1]); // no messages: newest match first
+
       await api(owner).post(`/requests/${r1}/messages`).send({ body: 'older match, newer message' }).expect(201);
+      expect(await order(owner)).toEqual([r1, r2]);
+      expect(await order(first)).toEqual([r1]);
+
+      await api(owner).post(`/requests/${r2}/messages`).send({ body: 'now this one' }).expect(201);
+      expect(await order(owner)).toEqual([r2, r1]);
+    });
+
+    it('still counts the messages of a match that was cancelled', async () => {
+      const { owner, r1, r2 } = await twoMatches();
+      await api(owner).post(`/requests/${r1}/messages`).send({ body: 'before the cancel' }).expect(201);
+      await api(owner).post(`/requests/${r1}/cancel`).expect(204);
 
       const list = (await api(owner).get('/requests').expect(200)).body;
 
-      expect(list.map((r: { id: string }) => r.id)).toEqual([r2, r1]);
-      expect(list[1].lastMessage.body).toBe('older match, newer message');
+      expect(list.map((r: { id: string }) => r.id)).toEqual([r1, r2]);
+      expect(list[0].lastMessage).toBeNull();
     });
 
     it('answers 401 without login, and ignores the old box parameter', async () => {

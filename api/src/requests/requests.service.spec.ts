@@ -175,54 +175,104 @@ describe('RequestsService.get: phone visibility', () => {
 });
 
 describe('RequestsService.list', () => {
-  it('lists matches from either side, newest first, 100 at most, leaving out pairs that blocked each other', async () => {
+  type Row = ReturnType<typeof requestRow>;
+  const rawMessage = (overrides = {}) => ({ id: 'm1', requestId: REQ, senderId: OTHER, body: 'see you there', createdAt: NOW, deletedAt: null, ...overrides });
+  // The first findMany asks for ids only, the second loads the chosen rows (in database order, so the service must reorder them).
+  // The first $queryRaw is the latest message time per match, the second the newest message of the ACCEPTED ones.
+  const given = (prisma: ReturnType<typeof setup>['prisma'], rows: Row[], raw: { activity?: { requestId: string; at: Date }[]; last?: unknown[] } = {}) => {
+    prisma.request.findMany.mockImplementation(({ select, where }) =>
+      Promise.resolve(select ? rows.map(({ id, createdAt }) => ({ id, createdAt })) : rows.filter((row) => where.id.in.includes(row.id))),
+    );
+    prisma.$queryRaw.mockResolvedValueOnce(raw.activity ?? []).mockResolvedValueOnce(raw.last ?? []);
+  };
+  const created = (id: string, iso: string, overrides = {}) => requestRow({ id, createdAt: new Date(iso), ...overrides });
+
+  it('finds my matches from either side, leaving out pairs that blocked each other, and loads the chosen rows with their details', async () => {
     const { service, prisma } = setup();
+    given(prisma, [requestRow()]);
 
     await service.list(ME);
 
-    const args = prisma.request.findMany.mock.calls[0][0];
+    const [idQuery, rowQuery] = prisma.request.findMany.mock.calls.map((call) => call[0]);
     const notBlocked = { blocksMade: { none: { blockedId: ME } }, blocksReceived: { none: { blockerId: ME } } };
-    expect(args.where).toEqual({ OR: [{ toUserId: ME, fromUser: notBlocked }, { fromUserId: ME, toUser: notBlocked }] });
-    expect(args.orderBy).toEqual({ createdAt: 'desc' });
-    expect(args.take).toBe(100);
+    expect(idQuery.where).toEqual({ OR: [{ toUserId: ME, fromUser: notBlocked }, { fromUserId: ME, toUser: notBlocked }] });
+    expect(idQuery.select).toEqual({ id: true, createdAt: true });
+    expect(idQuery.take).toBeUndefined();
+    expect(rowQuery.where).toEqual({ id: { in: [REQ] } });
+    expect(rowQuery.include).toBeDefined();
+    expect(rowQuery.take).toBeUndefined();
+  });
+
+  it('sorts by the latest message time, else the match time, then by id descending', async () => {
+    const { service, prisma } = setup();
+    given(
+      prisma,
+      [created('a', '2026-12-12T09:00:00Z'), created('b', '2026-12-12T10:00:00Z'), created('c', '2026-12-12T08:00:00Z'), created('d', '2026-12-12T07:00:00Z'), created('e', '2026-12-12T07:00:00Z')],
+      { activity: [{ requestId: 'c', at: new Date('2026-12-12T11:00:00Z') }, { requestId: 'a', at: new Date('2026-12-12T07:30:00Z') }] },
+    );
+
+    const items = await service.list(ME);
+
+    // c: message 11:00. b: match 10:00. a: message 07:30. e and d tie at 07:00, so the higher id comes first.
+    expect(items.map((item) => item.id)).toEqual(['c', 'b', 'a', 'e', 'd']);
+  });
+
+  it('sorts before it takes 100, so a match with a new message beyond position 100 is kept', async () => {
+    const { service, prisma } = setup();
+    // 101 matches, 'r0' is the oldest by match time but has the newest message.
+    const rows = Array.from({ length: 101 }, (_, i) => created(`r${i}`, new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString()));
+    given(prisma, rows, { activity: [{ requestId: 'r0', at: new Date('2026-12-12T00:00:00Z') }] });
+
+    const items = await service.list(ME);
+
+    expect(items).toHaveLength(100);
+    expect(items[0].id).toBe('r0');
+    expect(items.map((item) => item.id)).not.toContain('r1');
+  });
+
+  it('asks for message times and the newest messages only for the ids it needs, and nothing when there are no matches', async () => {
+    const { service, prisma } = setup();
+    given(prisma, []);
+
+    expect(await service.list(ME)).toEqual([]);
+
+    expect(prisma.request.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   describe('lastMessage', () => {
-    const rawMessage = (overrides = {}) => ({ id: 'm1', requestId: REQ, senderId: OTHER, body: 'see you there', createdAt: NOW, deletedAt: null, ...overrides });
-
     it('gives ACCEPTED matches the newest message in the message shape, and only ACCEPTED ids go to the query', async () => {
       const { service, prisma } = setup();
-      prisma.request.findMany.mockResolvedValue([requestRow({ id: 'a1' }), requestRow({ id: 'c1', status: 'CANCELLED' }), requestRow({ id: 'a2' })]);
-      prisma.$queryRaw.mockResolvedValue([rawMessage({ id: 'm1', requestId: 'a1' })]);
+      given(prisma, [requestRow({ id: 'a1' }), requestRow({ id: 'c1', status: 'CANCELLED' }), requestRow({ id: 'a2' })], { last: [rawMessage({ id: 'm1', requestId: 'a1' })] });
 
       const items = await service.list(ME);
 
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-      expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual([['a1', 'a2']]);
-      expect(items.map((item) => item.lastMessage)).toEqual([
-        { id: 'm1', senderId: OTHER, body: 'see you there', deleted: false, createdAt: NOW.toISOString() },
-        null,
-        null,
-      ]);
+      expect((prisma.$queryRaw.mock.calls[0][1] as string[]).sort()).toEqual(['a1', 'a2', 'c1']);
+      expect((prisma.$queryRaw.mock.calls[1][1] as string[]).sort()).toEqual(['a1', 'a2']);
+      const byId = Object.fromEntries(items.map((item) => [item.id, item.lastMessage]));
+      expect(byId).toEqual({
+        a1: { id: 'm1', senderId: OTHER, body: 'see you there', deleted: false, createdAt: NOW.toISOString() },
+        c1: null,
+        a2: null,
+      });
     });
 
     it('hides the text of a deleted message', async () => {
       const { service, prisma } = setup();
-      prisma.request.findMany.mockResolvedValue([requestRow()]);
-      prisma.$queryRaw.mockResolvedValue([rawMessage({ requestId: REQ, deletedAt: NOW })]);
+      given(prisma, [requestRow()], { last: [rawMessage({ requestId: REQ, deletedAt: NOW })] });
 
       const [item] = await service.list(ME);
 
       expect(item.lastMessage).toMatchObject({ body: null, deleted: true });
     });
 
-    it('does not query when nothing is ACCEPTED', async () => {
+    it('does not ask for the newest messages when nothing is ACCEPTED', async () => {
       const { service, prisma } = setup();
-      prisma.request.findMany.mockResolvedValue([requestRow({ status: 'CANCELLED' })]);
+      given(prisma, [requestRow({ status: 'CANCELLED' })]);
 
       const [item] = await service.list(ME);
 
-      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1); // only the message times
       expect(item.lastMessage).toBeNull();
     });
   });

@@ -33,7 +33,7 @@ export class RequestsService {
     private readonly chat: RealtimeService,
   ) {}
 
-  // Every match I am part of, from either side; pairs with a block are left out.
+  // Every match I am part of, from either side, latest message first; pairs with a block are left out.
   async list(userId: string) {
     const where: Prisma.RequestWhereInput = {
       OR: [
@@ -41,7 +41,17 @@ export class RequestsService {
         { fromUserId: userId, toUser: notBlockedWith(userId) },
       ],
     };
-    const rows = await this.prisma.request.findMany({ where, orderBy: { createdAt: 'desc' }, take: LIST_LIMIT, include: withDetails });
+    // Sorted by latest activity in memory (a user has few matches), so the limit applies after the sort.
+    const all = await this.prisma.request.findMany({ where, select: { id: true, createdAt: true } });
+    if (all.length === 0) return [];
+    const lastActivity = await this.lastActivity(all.map((request) => request.id));
+    const activity = (request: { id: string; createdAt: Date }) => (lastActivity.get(request.id) ?? request.createdAt).getTime();
+    const order = all
+      .sort((a, b) => activity(b) - activity(a) || (a.id < b.id ? 1 : -1))
+      .slice(0, LIST_LIMIT)
+      .map((request) => request.id);
+    const loaded = await this.prisma.request.findMany({ where: { id: { in: order } }, include: withDetails });
+    const rows = order.map((id) => loaded.find((row) => row.id === id)!);
     const unread = await this.unreadCounts(userId, rows.map((row) => row.id));
     const lastMessages = await this.lastMessages(rows.filter((row) => row.status === 'ACCEPTED').map((row) => row.id));
     return Promise.all(
@@ -155,6 +165,13 @@ export class RequestsService {
       _count: { _all: true },
     });
     return new Map(groups.map((group) => [group.requestId, group._count._all]));
+  }
+
+  // The time of the newest message per request, counted for cancelled matches too.
+  private async lastActivity(requestIds: string[]) {
+    const rows = await this.prisma.$queryRaw<{ requestId: string; at: Date }[]>`
+      SELECT "requestId", max("createdAt") AS at FROM "Message" WHERE "requestId" = ANY(${requestIds}::text[]) GROUP BY "requestId"`;
+    return new Map(rows.map((row) => [row.requestId, row.at]));
   }
 
   // The newest message of each request in one query. Prisma's nested take: 1 would load them all, so this uses the (requestId, createdAt, id) index directly.
