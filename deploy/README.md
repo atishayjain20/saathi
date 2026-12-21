@@ -272,3 +272,19 @@ project or any real cloud account.
 - A deep link opened for the first time (before the service worker is installed) is answered by GitHub with HTTP 404 and the
   `404.html` copy of the app, which then shows the right page. Users see a normal page; search engines would see a 404.
 - The website's CSP allows R2 photo links only on `*.r2.cloudflarestorage.com`; a custom R2 domain needs `web/vite.config.ts` updated.
+
+## Temporary: Render + Neon trial
+
+A free trial of the API without the Oracle VM. The Oracle steps above stay the real plan. Founder steps:
+
+1. Neon: create a project in **Singapore**; copy the **direct** connection string (not the pooler one: Prisma migrations need it).
+2. Cloudflare R2: one bucket, one Object Read & Write token limited to it, and this CORS policy:
+   `[{"AllowedOrigins":["https://atishayjain20.github.io"],"AllowedMethods":["GET","PUT"],"AllowedHeaders":["Content-Type"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]`
+3. Render: New, Blueprint, pick this repository (`render.yaml`). Paste the values it asks for: `DATABASE_URL`, `JWT_SECRET`, `PHONE_HASH_SECRET`
+   (both from `openssl rand -hex 32`), `ADMIN_PHONES`, and the four `S3_*` values.
+4. GitHub, Settings, Variables: set `API_URL` to the `https://saathi-api-<id>.onrender.com` address, then re-run the **Deploy** workflow.
+
+**Warning:** this trial uses `SMS_PROVIDER=console`, so every login code is printed in the Render logs. Trial testers only; no real users.
+The free service sleeps after 15 minutes idle and the first request takes about a minute.
+
+Moving to Oracle later: `pg_dump` from Neon, restore on the VM, and keep the same `PHONE_HASH_SECRET` and `JWT_SECRET`.

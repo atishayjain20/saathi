@@ -1,0 +1,41 @@
+# TEMPORARY trial deploy on Render (free plan) with the database on Neon. See "Temporary: Render + Neon trial" in deploy/README.md.
+# Public repository: this file holds no secrets. The sync:false values are typed in the Render dashboard when the Blueprint is created.
+services:
+  - type: web
+    name: saathi-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    # Same sequence as the "migrate" service in deploy/docker-compose.prod.yml, then the API (the image's own CMD).
+    dockerCommand: sh -c "./node_modules/.bin/prisma migrate deploy && node prisma/seed.ts && node dist/main.js"
+    envVars:
+      # Trial only: the API refuses SMS_PROVIDER=console when NODE_ENV=production (api/src/config/env.validation.ts).
+      - key: NODE_ENV
+        value: development
+      - key: SMS_PROVIDER
+        value: console
+      - key: WEB_ORIGIN
+        value: https://atishayjain20.github.io
+      - key: S3_REGION
+        value: auto
+      # PORT is set by Render itself.
+      - key: DATABASE_URL # Neon direct (non-pooler) URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: PHONE_HASH_SECRET
+        sync: false
+      - key: ADMIN_PHONES
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
