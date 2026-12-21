@@ -5,16 +5,17 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // GitHub Pages cannot send response headers, so the policy ships as a meta tag in the built pages only
-// (the dev server needs inline scripts for hot reload). It allows the API (REST and websocket) and R2 photo links.
+// (the dev server needs inline scripts for hot reload). It allows the API (REST and websocket) and photo storage links:
+// Cloudflare R2 (Oracle plan) and Backblaze B2 (Render trial).
 function contentSecurityPolicy(apiUrl: string): Plugin {
   const api = new URL(apiUrl).origin
-  const r2 = 'https://*.r2.cloudflarestorage.com'
+  const storage = 'https://*.r2.cloudflarestorage.com https://*.backblazeb2.com'
   const policy = [
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'", // React style attributes (swipe cards) need inline styles
-    `img-src 'self' blob: ${r2}`,
-    `connect-src 'self' ${api} ${api.replace(/^http/, 'ws')} ${r2}`,
+    `img-src 'self' blob: ${storage}`,
+    `connect-src 'self' ${api} ${api.replace(/^http/, 'ws')} ${storage}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

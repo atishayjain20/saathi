@@ -278,10 +278,11 @@ project or any real cloud account.
 A free trial of the API without the Oracle VM. The Oracle steps above stay the real plan. Founder steps:
 
 1. Neon: create a project in **Singapore**; copy the **direct** connection string (not the pooler one: Prisma migrations need it).
-2. Cloudflare R2: one bucket, one Object Read & Write token limited to it, and this CORS policy:
-   `[{"AllowedOrigins":["https://atishayjain20.github.io"],"AllowedMethods":["GET","PUT"],"AllowedHeaders":["Content-Type"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]`
+2. Backblaze B2 (R2 needs a card; B2 does not): one **private** bucket; an application key limited to it (read and write);
+   bucket CORS that allows browser uploads (the web console's CORS screen may allow downloads only, so set it with the B2 CLI):
+   `b2 bucket update --cors-rules '[{"corsRuleName":"saathiWeb","allowedOrigins":["https://atishayjain20.github.io"],"allowedOperations":["s3_get","s3_head","s3_put"],"allowedHeaders":["content-type"],"exposeHeaders":["etag"],"maxAgeSeconds":3600}]' <bucket> allPrivate`
 3. Render: New, Blueprint, pick this repository (`render.yaml`). Paste the values it asks for: `DATABASE_URL`, `JWT_SECRET`, `PHONE_HASH_SECRET`
-   (both from `openssl rand -hex 32`), `ADMIN_PHONES`, and the four `S3_*` values.
+   (both from `openssl rand -hex 32`), `ADMIN_PHONES`, and the five `S3_*` values (`S3_ENDPOINT` is `https://s3.<region>.backblazeb2.com`, `S3_REGION` is that region).
 4. GitHub, Settings, Variables: set `API_URL` to the `https://saathi-api-<id>.onrender.com` address, then re-run the **Deploy** workflow.
 
 **Warning:** this trial uses `SMS_PROVIDER=console`, so every login code is printed in the Render logs. Trial testers only; no real users.

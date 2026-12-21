@@ -20,8 +20,6 @@ services:
         value: console
       - key: WEB_ORIGIN
         value: https://atishayjain20.github.io
-      - key: S3_REGION
-        value: auto
       # PORT is set by Render itself.
       - key: DATABASE_URL # Neon direct (non-pooler) URL
         sync: false
@@ -31,7 +29,9 @@ services:
         sync: false
       - key: ADMIN_PHONES
         sync: false
-      - key: S3_ENDPOINT
+      - key: S3_ENDPOINT # Backblaze B2: https://s3.<region>.backblazeb2.com
+        sync: false
+      - key: S3_REGION # Backblaze B2 region, e.g. eu-central-003 (must match S3_ENDPOINT)
         sync: false
       - key: S3_BUCKET
         sync: false
