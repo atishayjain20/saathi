@@ -88,7 +88,7 @@ export class RequestsService {
 
   async listMessages(userId: string, requestId: string, query: { before?: string; limit: number }) {
     const request = await this.load(userId, requestId);
-    if (request.status !== 'ACCEPTED') throw new ForbiddenException('Chat opens once you match');
+    if (request.status !== 'ACCEPTED') throw new ForbiddenException('This chat is closed');
 
     let olderThan: Prisma.MessageWhereInput = {};
     if (query.before) {
@@ -108,7 +108,7 @@ export class RequestsService {
 
   async sendMessage(userId: string, requestId: string, body: string) {
     const request = await this.load(userId, requestId);
-    if (request.status !== 'ACCEPTED') throw new ForbiddenException('Chat opens once you match');
+    if (request.status !== 'ACCEPTED') throw new ForbiddenException('This chat is closed');
     if (await isBlockedBetween(this.prisma, request.fromUserId, request.toUserId)) throw new ForbiddenException('You cannot message this user');
     const recipientId = request.fromUserId === userId ? request.toUserId : request.fromUserId;
 

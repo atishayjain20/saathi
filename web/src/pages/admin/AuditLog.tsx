@@ -5,7 +5,7 @@ import { useApiData } from '../../useApiData'
 interface Entry {
   id: string
   action: string
-  admin: { id: string; name: string | null }
+  admin: { id: string; name: string | null; deleted: boolean }
   target: { id: string; name: string | null } | null
   details: unknown
   createdAt: string
@@ -35,7 +35,7 @@ export default function AuditLog() {
             <tr key={entry.id} className="border-b border-stone-200 align-top">
               <td className="p-2">{formatDateTime(entry.createdAt)}</td>
               <td className="p-2 font-mono">{entry.action}</td>
-              <td className="p-2">{entry.admin.name ?? 'Deleted admin'}</td>
+              <td className="p-2">{entry.admin.name ?? (entry.admin.deleted ? 'Deleted admin' : 'Admin (no profile name)')}</td>
               <td className="p-2">{entry.target ? (entry.target.name ?? 'Unknown user') : ''}</td>
               <td className="p-2">{detailsText(entry.details)}</td>
             </tr>

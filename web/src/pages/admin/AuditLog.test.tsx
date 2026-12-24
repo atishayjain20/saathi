@@ -6,7 +6,7 @@ import { server } from '../../test/setup'
 const entry = (id: string, over = {}) => ({
   id,
   action: 'ID_APPROVED',
-  admin: { id: 'admin1', name: 'Founder One' },
+  admin: { id: 'admin1', name: 'Founder One', deleted: false },
   target: { id: 'user-42', name: 'Asha Rao' },
   details: null,
   createdAt: '2027-01-03T08:30:00.000Z',
@@ -34,14 +34,15 @@ describe('Admin: audit log', () => {
     expect(rows[2]).toHaveTextContent('blurry')
   })
 
-  it('has fallbacks for a target without a name, no target, and a deleted admin', async () => {
+  it('has fallbacks for a target without a name, no target, a deleted admin, and an admin without a name', async () => {
     signedInAs(adminUser)
     server.use(
       http.get(`${API}/admin/audit-log`, () =>
         HttpResponse.json([
           entry('a1', { target: { id: 'user-9', name: null } }),
           entry('a2', { target: null, action: 'LOGIN' }),
-          entry('a3', { admin: { id: 'gone', name: null } }),
+          entry('a3', { admin: { id: 'gone', name: null, deleted: true } }),
+          entry('a4', { admin: { id: 'admin2', name: null, deleted: false } }),
         ]),
       ),
     )
@@ -50,6 +51,8 @@ describe('Admin: audit log', () => {
     expect(rows[1]).toHaveTextContent('Unknown user')
     expect(rows[2]).not.toHaveTextContent('Unknown user')
     expect(rows[3]).toHaveTextContent('Deleted admin')
+    expect(rows[4]).toHaveTextContent('Admin (no profile name)')
+    expect(rows[4]).not.toHaveTextContent('Deleted admin')
   })
 
   it('shows an error with a retry when loading fails', async () => {

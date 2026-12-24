@@ -590,13 +590,27 @@ describe('AdminService.auditLog', () => {
     expect(entries[0]).toEqual({
       id: 'a1',
       adminId: ADMIN_ID,
-      admin: { id: ADMIN_ID, name: 'Founder One' },
+      admin: { id: ADMIN_ID, name: 'Founder One', deleted: false },
       action: 'ID_APPROVED',
       targetUserId: USER_ID,
       target: { id: USER_ID, name: 'Asha Rao' },
       details: null,
       createdAt: '2026-12-12T00:00:00.000Z',
     });
+  });
+
+  it('tells an admin who has not set a name apart from a deleted admin', async () => {
+    const { service, prisma } = setup();
+    prisma.auditLog.findMany.mockResolvedValue([entry(), entry({ id: 'a2', adminId: 'gone-admin' })]);
+    prisma.user.findMany.mockResolvedValue([
+      { id: ADMIN_ID, name: null, deletedAt: null },
+      { id: 'gone-admin', name: null, deletedAt: new Date('2026-12-01T00:00:00Z') },
+    ]);
+
+    const [unnamed, deleted] = await service.auditLog(100);
+
+    expect(unnamed.admin).toEqual({ id: ADMIN_ID, name: null, deleted: false });
+    expect(deleted.admin).toEqual({ id: 'gone-admin', name: null, deleted: true });
   });
 
   it('gives a null name when the admin or target row is gone, and a null target when there is none', async () => {
@@ -606,7 +620,7 @@ describe('AdminService.auditLog', () => {
 
     const [withTarget, withoutTarget] = await service.auditLog(100);
 
-    expect(withTarget.admin).toEqual({ id: ADMIN_ID, name: null });
+    expect(withTarget.admin).toEqual({ id: ADMIN_ID, name: null, deleted: true });
     expect(withTarget.target).toEqual({ id: USER_ID, name: null });
     expect(withoutTarget.target).toBeNull();
   });

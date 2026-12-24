@@ -198,17 +198,19 @@ export class AdminService {
   async auditLog(limit: number) {
     const entries = await this.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: limit });
     // The log keeps no foreign key to users, so names are looked up; a deleted user shows a null name.
+    // `deleted` tells a deleted admin apart from one who never set a profile name.
     const userIds = new Set<string>();
     for (const entry of entries) {
       userIds.add(entry.adminId);
       if (entry.targetUserId) userIds.add(entry.targetUserId);
     }
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true } });
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...userIds] } }, select: { id: true, name: true, deletedAt: true } });
     const nameById = new Map(users.map((user) => [user.id, user.name]));
+    const liveIds = new Set(users.filter((user) => !user.deletedAt).map((user) => user.id));
     return entries.map((entry) => ({
       id: entry.id,
       adminId: entry.adminId,
-      admin: { id: entry.adminId, name: nameById.get(entry.adminId) ?? null },
+      admin: { id: entry.adminId, name: nameById.get(entry.adminId) ?? null, deleted: !liveIds.has(entry.adminId) },
       action: entry.action,
       targetUserId: entry.targetUserId,
       target: entry.targetUserId ? { id: entry.targetUserId, name: nameById.get(entry.targetUserId) ?? null } : null,

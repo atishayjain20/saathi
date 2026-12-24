@@ -538,7 +538,7 @@ describe('admin (e2e)', () => {
       const names = all.body.find((e: { action: string; target: { name: string | null } }) => e.action === 'USER_BANNED' && e.target.name === 'Older Ban');
       expect(names).toMatchObject({
         adminId: admin.user.id,
-        admin: { id: admin.user.id, name: 'Founder Admin' },
+        admin: { id: admin.user.id, name: 'Founder Admin', deleted: false },
         target: { id: expect.any(String), name: 'Older Ban' },
       });
       expect(names.target.id).toBe(names.targetUserId);

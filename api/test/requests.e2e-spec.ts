@@ -199,9 +199,9 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
       const stranger = await loginVerified(ctx);
 
       const closed = await api(sender).post(`/requests/${id}/messages`).send({ body: 'hi' }).expect(403);
-      expect(closed.body.message).toBe('Chat opens once you match');
+      expect(closed.body.message).toBe('This chat is closed');
       const read = await api(owner).get(`/requests/${id}/messages`).expect(403);
-      expect(read.body.message).toBe('Chat opens once you match');
+      expect(read.body.message).toBe('This chat is closed');
       await api(stranger).post(`/requests/${id}/messages`).send({ body: 'hi' }).expect(404);
       await api(stranger).get(`/requests/${id}/messages`).expect(404);
       await ctx.http().get(`/requests/${id}/messages`).expect(401);
