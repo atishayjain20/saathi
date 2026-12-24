@@ -62,14 +62,16 @@ describe('swipes and the deck (e2e)', () => {
       await deck(b, ended).expect(400);
     });
 
-    it('shows only same-route, overlapping, open, not-ended trips that are not mine, and never my own', async () => {
+    it('shows only same-destination (any starting city), overlapping, open, not-ended trips that are not mine, and never my own', async () => {
       const me = await user();
       const mine = await postTrip(me, { dateFrom: day(10), dateTo: day(12) });
       const other = await user('MALE', 'Other');
       const overlap = await postTrip(other, { dateFrom: day(12), dateTo: day(14) });
       await postTrip(other, { dateFrom: day(13), dateTo: day(14) }); // starts after mine ends
       await postTrip(other, { dateFrom: day(7), dateTo: day(9) }); // ends before mine starts
-      await postTrip(other, elsewhere);
+      const otherStart = await postTrip(other, { sourceCityId: elsewhere.sourceCityId }); // Delhi -> Manali: same destination
+      await postTrip(other, elsewhere); // Delhi -> Goa: other destination
+      await postTrip(other, { destCityId: elsewhere.destCityId }); // Jaipur -> Goa: same start, other destination
       const closed = await postTrip(other);
       await api(other).post(`/trips/${closed}/close`).expect(204);
       const ended = await ctx.prisma.trip.create({
@@ -77,7 +79,7 @@ describe('swipes and the deck (e2e)', () => {
       });
       const sameDay = await postTrip(other, { dateFrom: day(8), dateTo: day(10) });
 
-      expect(await deckIds(me, mine)).toEqual([overlap, sameDay].sort());
+      expect(await deckIds(me, mine)).toEqual([overlap, otherStart, sameDay].sort());
       expect(await deckIds(me, mine)).not.toContain(ended.id);
     });
 

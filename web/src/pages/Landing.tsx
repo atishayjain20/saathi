@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 
 const steps = [
-  ['Share your route', 'Tell us where you are going and when. Other solo travellers on the same route and dates appear.'],
+  ['Share your route', 'Tell us where you are going and when. Other solo travellers going to the same place on the same dates appear, wherever they start from.'],
   ['Meet verified people', 'Everyone uploads a government ID, and we check it by hand before they can like other travellers.'],
   ['You stay in control', 'Chat opens only after you match. Your phone number stays private until you choose to share it.'],
 ]

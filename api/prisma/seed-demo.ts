@@ -76,7 +76,7 @@ const TRIPS: [number, string, string, number, number, Mode, LookingFor, string |
   [8, 'Kolkata', 'Darjeeling', 14, 6, 'TRAIN', 'ANY', null],
   [9, 'Hyderabad', 'Leh', 30, 12, 'FLIGHT', 'ANY', 'Ladakh in summer, acclimatisation days included.'],
   [0, 'Jaipur', 'Udaipur', 4, 3, 'BUS', 'ANY', null],
-  // Same route and dates as Priya (index 3), so logging in as Priya (+919100000004) shows a full deck.
+  // Same destination and dates as Priya (index 3), so logging in as Priya (+919100000004) shows a full deck.
   [10, 'Jaipur', 'Manali', 8, 6, 'BUS', 'WOMEN', 'Already liked you in this demo, so a right swipe matches.'],
   [11, 'Jaipur', 'Manali', 8, 6, 'BUS', 'WOMEN', 'Already liked you in this demo, so a right swipe matches.'],
   [12, 'Jaipur', 'Manali', 8, 6, 'BUS', 'WOMEN', null],

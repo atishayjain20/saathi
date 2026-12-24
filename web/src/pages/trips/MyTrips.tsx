@@ -74,7 +74,7 @@ export default function MyTrips() {
         {data && data.length === 0 && (
           <div className="card text-center">
             <p className="font-medium">You have not posted any trips yet.</p>
-            <p className="mt-1 text-stone-700">Post where and when you are going, and travellers on the same route can find you.</p>
+            <p className="mt-1 text-stone-700">Post where and when you are going, and travellers going to the same place on those dates can find you.</p>
           </div>
         )}
         {data && data.length > 0 && (

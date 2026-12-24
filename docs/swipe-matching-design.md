@@ -159,7 +159,7 @@ Why this is race-safe:
 - **No double match.** A match is created only by the transaction that finds the reverse LIKE. The `Swipe` primary key allows one swipe per direction per trip pair, and a LIKE can never be undone or repeated, so at most two LIKEs exist per pair. Two transactions cannot both see each other's uncommitted LIKE: each checks before it commits, so at most one sees the other.
 - **No lost match.** Without a lock, two simultaneous likes could each miss the other's uncommitted row, and no match would ever form. The pair advisory lock serializes the two likes: the second waits, then (Postgres READ COMMITTED takes a fresh snapshot per statement) sees the first like and creates the match. Same house pattern as `trips.service.ts:38`, `requests.service.ts:60`, `requests.service.ts:170`.
 - **Lock order** is always user lock, then pair lock, and PASS takes no lock, so two transactions cannot wait on each other in a cycle.
-- **Re-check at match time.** `deckWhere` runs inside the transaction after the locks: it re-checks the target trip open and not ended (my own trip's open check runs before the transaction; a match on a trip I close at the same instant is harmless under decision (b)), route and dates, the two-way gender rule with current genders (gender is editable, `users/dto.ts:47`), ban, deletion and block. The other owner's `APPROVED` status is re-checked explicitly; mine was checked before the transaction.
+- **Re-check at match time.** `deckWhere` runs inside the transaction after the locks: it re-checks the target trip open and not ended (my own trip's open check runs before the transaction; a match on a trip I close at the same instant is harmless under decision (b)), destination and dates, the two-way gender rule with current genders (gender is editable, `users/dto.ts:47`), ban, deletion and block. The other owner's `APPROVED` status is re-checked explicitly; mine was checked before the transaction.
 - **Duplicate swipe** uses `createMany ... skipDuplicates` (pattern from `blocks.service.ts:22`), so a double tap gets 409 instead of a failed transaction.
 
 Accepted narrow race: a block committed between the block check and the match insert can leave an `ACCEPTED` match between a blocked pair. It stays invisible and unusable: lists, `get`, notifications and `sendMessage` already filter blocked pairs at read time (`requests.service.ts:91,100,165`, `notifications.service.ts:9-17`).
@@ -218,7 +218,7 @@ API e2e (Supertest, real Postgres; new `api/test/swipes.e2e-spec.ts`, adapt `req
 
 Deck
 1. 401 without login; 403 incomplete profile; 404 for another user's or an unknown trip; 400 for my closed or ended trip.
-2. Shows only same route, overlapping dates, open and not ended, not mine; hides banned, deleted, and blocked (either way) owners.
+2. Shows only the same destination (any starting city; changed 2026-12-24), overlapping dates, open and not ended, not mine; hides banned, deleted, and blocked (either way) owners.
 3. Two-way gender rule: a man does not see a women-only trip, and a woman's women-only trip does not show men; "Other" sees and is seen only with `ANY`.
 4. Hides trips I liked or passed from this trip; a pass from trip M still shows in the deck of my trip M2.
 5. Keyset paging: 25 matching trips, swipe 5 from page 1, `after` = last held id returns the rest with no gap and no duplicate; 400 for an unknown cursor.
@@ -260,7 +260,7 @@ Playwright (`e2e/tests`): rewrite `03-trip-search` (deck, list toggle, skip and 
 ## 11. Known limits
 
 - Swipes on closed or ended trips stay in the table (never shown) until account deletion; a cleanup job can remove them later.
-- Two people can get two separate chats only if they hold two different matching trip pairs on the same route and both like both. Rare; accepted.
+- Two people can get two separate chats only if they hold two different matching trip pairs to the same destination and both like both. Rare; accepted.
 - A cancelled match cannot re-form on the same trip pair (both likes already exist), like an unmatch on Tinder.
 - If a match check fails at the second like (for example, the other person was banned and later unbanned), no match forms later on its own.
 - Account deletion at the same instant as someone's like on that person's trip can leave one swipe row, or a match with the wiped profile (same accepted race as block in section 5). Very rare; a fix would make deletion take a lock the swipe transaction also takes.

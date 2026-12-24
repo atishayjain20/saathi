@@ -25,13 +25,14 @@ export const ownerVisibleTo = (viewerId: string): Prisma.UserWhereInput => ({
 // Which trips may be shown to, liked by or matched with the owner `me` of `myTrip` (rules 1-4 of the deck rule).
 // The deck and every swipe check use this one function, so they cannot drift. Rule 5 (not swiped yet) is the deck listing's own filter.
 export const deckWhere = (
-  myTrip: Pick<Trip, 'sourceCityId' | 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor'>,
+  myTrip: Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor'>,
   me: { id: string; gender: Gender },
   now = new Date(),
 ): Prisma.TripWhereInput => {
   const today = toDate(todayIST(now));
   return {
-    sourceCityId: myTrip.sourceCityId,
+    // Same destination from any starting city (founder decision, 2026-12-24): travellers meet at the destination.
+    // shortcut: the trip index leads with sourceCityId, so this filter scans more rows; add a destCityId index when trips grow.
     destCityId: myTrip.destCityId,
     status: 'OPEN',
     ownerId: { not: me.id },

@@ -7,7 +7,7 @@ Version 1.0 · 2026-12-12 · Owners: the two founders.
 
 People who travel alone often want a companion for the journey. Saathi lets a solo traveller find other solo travellers going from the same city to the same destination on the same dates, connect with them safely, and travel together.
 
-**Example:** I post my trip Jaipur → Manali, 20 January, women only. Saathi shows me, one card at a time, every solo traveller on that route around that date whose own preferences also allow me. I swipe right on the ones I like. If she also swipes right on my trip, it is a match: we chat in the app and can choose to share phone numbers.
+**Example:** I post my trip Jaipur → Manali, 20 January, women only. Saathi shows me, one card at a time, every solo traveller going to Manali around that date (from Jaipur, Delhi or anywhere else) whose own preferences also allow me. I swipe right on the ones I like. If she also swipes right on my trip, it is a match: we chat in the app and can choose to share phone numbers.
 
 **Safety is the core product.** Every feature decision favours the traveller's safety and control over growth.
 
@@ -37,7 +37,7 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 
 ### Out of scope (later phases)
 
-Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, ratings, group trips of 3+, route matching (for example, Delhi → Manali matching Jaipur → Manali), SOS and live location, Android or iOS native apps, Hindi, push notifications on phones.
+Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, ratings, group trips of 3+, SOS and live location, Android or iOS native apps, Hindi, push notifications on phones.
 
 ## 3. ID data rules
 
@@ -104,7 +104,7 @@ Phone browser (PWA)
 ### Matching rule (deck)
 
 A trip T is shown to the owner S of trip M when all of these hold:
-1. Same source city and destination city.
+1. Same destination city; the starting city may differ (founder decision 2026-12-24: Delhi → Manali matches Jaipur → Manali).
 2. T's date range overlaps M's.
 3. T's looking-for allows S's gender, and M's looking-for allows T's owner's gender ("Other" matches only "Any").
 4. Neither has blocked the other; the owner is not banned or deleted; T is open; T is not S's own trip.

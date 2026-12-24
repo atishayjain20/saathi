@@ -82,10 +82,9 @@ describe('deckWhere', () => {
   };
   const me = { id: 'me', gender: 'FEMALE' as const };
 
-  it('builds rules 1-4: route, overlapping dates, open, not mine, visible owner, two-way gender', () => {
+  it('builds rules 1-4: same destination from any starting city, overlapping dates, open, not mine, visible owner, two-way gender', () => {
     const where = deckWhere(myTrip, me, new Date('2026-12-12T10:00:00Z'));
     expect(where).toEqual({
-      sourceCityId: 1,
       destCityId: 2,
       status: 'OPEN',
       ownerId: { not: 'me' },

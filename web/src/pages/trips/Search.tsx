@@ -282,7 +282,7 @@ export default function Search() {
     ) : (
       <div className="card">
         <p className="font-medium">Post your trip to start matching</p>
-        <p className="mt-1">Travellers are matched on trips: the same route and overlapping dates.</p>
+        <p className="mt-1">Travellers are matched on trips: the same destination and overlapping dates, from any starting city.</p>
         <Link to="/trips/new" className="btn mt-3">Post a trip</Link>
       </div>
     )
