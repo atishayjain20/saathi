@@ -86,7 +86,7 @@ export default function CityPicker({ id, value, onChange, describedBy, invalid }
         role="listbox"
         aria-label="Matching cities"
         hidden={!open || results.length === 0}
-        className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-stone-400 bg-white shadow"
+        className="absolute z-10 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-line-strong bg-surface shadow"
       >
         {results.map((city, index) => (
           <li
@@ -96,7 +96,7 @@ export default function CityPicker({ id, value, onChange, describedBy, invalid }
             aria-selected={index === active}
             // mousedown fires before the input's blur, which would close the list first
             onMouseDown={(e) => { e.preventDefault(); pick(city) }}
-            className={`flex min-h-11 cursor-pointer items-center px-3 ${index === active ? 'bg-brand-50' : ''}`}
+            className={`flex min-h-11 cursor-pointer items-center px-3 ${index === active ? 'bg-primary-soft' : ''}`}
           >
             {city.name}, {city.state}
           </li>

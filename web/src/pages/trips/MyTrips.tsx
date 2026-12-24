@@ -25,15 +25,15 @@ function MyTripCard({ trip, onClosed }: { trip: Trip; onClosed: () => void }) {
   }
 
   const open = trip.status === 'OPEN'
-  const chip = 'rounded-full bg-stone-100 px-3 py-1 text-sm font-medium'
+  const chip = 'rounded-full bg-surface-muted px-3 py-1 text-sm font-medium'
   return (
     <Card title={title}>
-      <div className={`-mx-4 -mt-4 mb-3 flex items-start justify-between gap-3 rounded-t-2xl bg-linear-to-br p-4 text-white ${open ? 'from-brand-700 to-accent' : 'from-stone-600 to-stone-700'}`}>
+      <div className={`-mx-4 -mt-4 mb-3 flex items-start justify-between gap-3 rounded-t-2xl bg-linear-to-br p-4 text-white ${open ? 'from-pop-from to-pop-to' : 'from-stone-600 to-stone-700'}`}>
         <div>
           <h2 className="text-2xl font-extrabold tracking-tight">{title}</h2>
           <p className="mt-1">{formatDateRangeShort(trip.dateFrom, trip.dateTo)}</p>
         </div>
-        <p className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${open ? 'bg-brand-100 text-brand-900' : 'bg-stone-100 text-stone-800'}`}>{open ? 'Open' : 'Closed'}</p>
+        <p className={`shrink-0 rounded-full px-3 py-1 text-sm font-semibold ${open ? 'bg-primary-soft text-link' : 'bg-surface-muted text-muted'}`}>{open ? 'Open' : 'Closed'}</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <span className={chip}>{MODE_LABEL[trip.mode]}</span>
@@ -42,7 +42,7 @@ function MyTripCard({ trip, onClosed }: { trip: Trip; onClosed: () => void }) {
       {trip.note && <p className="mt-3">{trip.note}</p>}
       {errors.length > 0 && <div role="alert" className="error">{errors.map((message) => <p key={message}>{message}</p>)}</div>}
       {open && (confirming ? (
-        <div className="mt-3 rounded-xl bg-brand-50 p-3">
+        <div className="mt-3 rounded-xl bg-primary-soft p-3">
           <p className="font-medium">Close this trip? Travellers will no longer find it.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn" disabled={busy} onClick={close}>Yes, close trip</button>
@@ -74,7 +74,7 @@ export default function MyTrips() {
         {data && data.length === 0 && (
           <div className="card text-center">
             <p className="font-medium">You have not posted any trips yet.</p>
-            <p className="mt-1 text-stone-700">Post where and when you are going, and travellers going to the same place on those dates can find you.</p>
+            <p className="mt-1 text-muted">Post where and when you are going, and travellers going to the same place on those dates can find you.</p>
           </div>
         )}
         {data && data.length > 0 && (

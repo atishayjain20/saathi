@@ -14,7 +14,7 @@ export default function Landing() {
       {notice && <p role="status" className="card font-medium">{notice}</p>}
       <section>
         <h1 className="text-3xl font-bold leading-tight">Find a verified solo travel companion on your route</h1>
-        <p className="mt-3 text-lg text-stone-700">
+        <p className="mt-3 text-lg text-muted">
           Going from Jaipur to Manali on your own? Saathi connects you with other solo travellers making the same
           trip, so you do not have to travel alone.
         </p>
@@ -26,12 +26,12 @@ export default function Landing() {
           {steps.map(([title, text]) => (
             <li key={title} className="card">
               <h3 className="font-semibold">{title}</h3>
-              <p className="mt-1 text-stone-700">{text}</p>
+              <p className="mt-1 text-muted">{text}</p>
             </li>
           ))}
         </ul>
       </section>
-      <p className="text-sm text-stone-600">Saathi is free and for people aged 18 and over.</p>
+      <p className="text-sm text-muted">Saathi is free and for people aged 18 and over.</p>
     </div>
   )
 }

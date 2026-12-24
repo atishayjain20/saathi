@@ -53,10 +53,10 @@ export default function Notifications() {
               const { text, to } = describe(item)
               return (
                 <li key={item.id}>
-                  <Link to={to} className={`card block hover:bg-stone-50 ${item.read ? '' : 'border-brand-700'}`}>
+                  <Link to={to} className={`card block hover:bg-surface-muted ${item.read ? '' : 'border-primary'}`}>
                     <span className={item.read ? '' : 'font-semibold'}>{text}</span>
-                    {!item.read && <span className="ml-2 rounded-full bg-brand-100 px-2 text-sm font-medium text-brand-900">New</span>}
-                    <span className="mt-1 block text-sm text-stone-600">{formatDateTime(item.createdAt)}</span>
+                    {!item.read && <span className="ml-2 rounded-full bg-primary-soft px-2 text-sm font-medium text-link">New</span>}
+                    <span className="mt-1 block text-sm text-muted">{formatDateTime(item.createdAt)}</span>
                   </Link>
                 </li>
               )

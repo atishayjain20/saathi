@@ -28,7 +28,7 @@ function NotificationsBell({ className }: { className: string }) {
         <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
         <path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" />
       </svg>
-      {unread > 0 && <span aria-hidden="true" className="ml-1 rounded-full bg-brand-800 px-1.5 text-sm text-white">{unread}</span>}
+      {unread > 0 && <span aria-hidden="true" className="ml-1 rounded-full bg-badge px-1.5 text-sm text-white">{unread}</span>}
     </Link>
   )
 }
@@ -36,21 +36,26 @@ function NotificationsBell({ className }: { className: string }) {
 const TAB_ICONS = {
   home: <path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" />,
   find: <><circle cx="11" cy="11" r="7" /><path d="M21 21l-5-5" /></>,
-  matches: <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+  chats: <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>,
 }
 
-/** `current` marks a tab as current for a page that belongs to it but is not at its path (a chat belongs to Matches). */
-function Tab({ to, label, icon, current }: { to: string; label: string; icon: keyof typeof TAB_ICONS; current?: boolean }) {
+/** `current` marks a tab as current for a page that belongs to it but is not at its path (a chat belongs to Chats). `badge` is an unread count. */
+function Tab({ to, label, icon, current, badge = 0 }: { to: string; label: string; icon: keyof typeof TAB_ICONS; current?: boolean; badge?: number }) {
   const onOwnPage = useMatch({ path: to, end: false }) !== null
+  const active = onOwnPage || current
   return (
     <li className="contents">
       <Link
         to={to}
         aria-current={onOwnPage ? 'page' : current ? 'true' : undefined}
-        className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold sm:min-h-11 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3 sm:text-sm ${onOwnPage || current ? 'text-brand-800 sm:bg-brand-100' : 'text-stone-700 hover:text-brand-800'}`}
+        aria-label={badge > 0 ? `${label}, ${badge} unread` : undefined}
+        className={`flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-bold sm:min-h-11 sm:flex-row sm:gap-2 sm:rounded-full sm:px-3 sm:text-sm ${active ? 'text-link sm:bg-primary-soft' : 'text-muted hover:text-link'}`}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>
+        <span className={`relative flex items-center justify-center rounded-full px-4 py-0.5 sm:px-0 sm:py-0 ${active ? 'bg-primary-soft sm:bg-transparent' : ''}`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{TAB_ICONS[icon]}</svg>
+          {badge > 0 && <span aria-hidden="true" className="absolute -right-0.5 -top-1 min-w-5 rounded-full bg-badge px-1 text-center text-xs font-bold leading-5 text-white sm:-right-2">{badge}</span>}
+        </span>
         {label}
       </Link>
     </li>
@@ -62,21 +67,22 @@ function Layout() {
   // A chat fills the screen between the header and the tab bar, and only its message list scrolls.
   // `relative` so that sr-only text (absolutely positioned) is clipped with the rest instead of stretching the page.
   const onChat = useMatch('/chat/:requestId') !== null
-  const navLink = 'inline-flex min-h-11 items-center px-1 text-sm font-medium text-brand-800 underline-offset-4 sm:px-2 hover:underline'
+  const unreadChats = useRealtime().notifications?.unreadCount ?? 0 // every notification is chat activity, so this is the same count as the bell
+  const navLink = 'inline-flex min-h-11 items-center px-1 text-sm font-medium text-link underline-offset-4 sm:px-2 hover:underline'
   return (
     <div className={onChat ? 'relative flex h-screen flex-col overflow-hidden supports-[height:100dvh]:h-dvh' : undefined}>
-      <header className="shrink-0 border-b border-stone-200 bg-white">
+      <header className="shrink-0 border-b border-line bg-surface">
         <div className="mx-auto flex max-w-xl flex-wrap items-center justify-between gap-x-2 px-4 sm:max-w-4xl">
-          <Link to="/" className="inline-flex min-h-11 items-center bg-linear-to-r from-brand-700 to-accent bg-clip-text text-xl font-extrabold sm:text-2xl tracking-tight text-transparent">
+          <Link to="/" className="inline-flex min-h-11 items-center bg-linear-to-r from-pop-from to-pop-to dark:from-link dark:to-primary bg-clip-text text-xl font-extrabold sm:text-2xl tracking-tight text-transparent">
             Saathi
           </Link>
           {user && (
             <nav aria-label="Main" className="flex items-center sm:flex-wrap">
               {/* A bottom tab bar on a phone, a row in the header from sm up. */}
-              <ul className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-stone-200 bg-white sm:static sm:flex sm:border-0">
+              <ul className="fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col border-t border-line bg-surface sm:static sm:flex sm:border-0">
                 <Tab to="/home" label="Home" icon="home" />
                 {user.profileComplete && <Tab to="/search" label="Find" icon="find" />}
-                {user.profileComplete && <Tab to="/requests" label="Matches" icon="matches" current={onChat} />}
+                {user.profileComplete && <Tab to="/requests" label="Chats" icon="chats" current={onChat} badge={unreadChats} />}
                 <Tab to="/profile" label="Profile" icon="profile" />
               </ul>
               <Link to="/verify" className={navLink}>ID check</Link>
@@ -92,10 +98,10 @@ function Layout() {
         <Outlet />
       </main>
       {/* On a phone the fixed tab bar sits over the bottom 57px of the page, so a signed-in footer needs room above it. */}
-      <footer className={`shrink-0 border-t border-stone-200 ${user ? 'pb-16 sm:pb-0' : ''} ${onChat ? 'max-sm:hidden' : ''}`}>
+      <footer className={`shrink-0 border-t border-line ${user ? 'pb-16 sm:pb-0' : ''} ${onChat ? 'max-sm:hidden' : ''}`}>
         <nav aria-label="Legal" className="mx-auto flex max-w-xl gap-4 px-4">
-          <Link to="/privacy" className="inline-flex min-h-11 items-center text-stone-700 underline">Privacy Policy</Link>
-          <Link to="/terms" className="inline-flex min-h-11 items-center text-stone-700 underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-11 items-center text-muted underline">Privacy Policy</Link>
+          <Link to="/terms" className="inline-flex min-h-11 items-center text-muted underline">Terms</Link>
         </nav>
       </footer>
     </div>

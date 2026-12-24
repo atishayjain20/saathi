@@ -47,7 +47,7 @@ export default function Verify() {
   return (
     <div>
       <h1 className="text-2xl font-bold">Verify your ID</h1>
-      <p className="mt-1 text-stone-700">
+      <p className="mt-1 text-muted">
         Only verified travellers can like others. We check each ID by hand, usually within 24 hours.
       </p>
 
@@ -58,7 +58,7 @@ export default function Verify() {
           {status === 'REJECTED' && <p>Your ID was rejected. Upload a clearer image or a different ID and try again.</p>}
           {status === 'REJECTED' && user!.rejectionReason && <p className="mt-1 font-medium">{user!.rejectionReason}</p>}
           {user!.idNumberMasked && (
-            <p className="mt-1 text-sm text-stone-600">{idLabel}: {user!.idNumberMasked}</p>
+            <p className="mt-1 text-sm text-muted">{idLabel}: {user!.idNumberMasked}</p>
           )}
         </div>
       )}
@@ -73,7 +73,7 @@ export default function Verify() {
             {idType === 'AADHAAR_MASKED' && (
               <p className="hint">
                 Use the masked Aadhaar, which hides the first 8 digits.
-                <a href={UIDAI_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center font-medium text-brand-800 underline">
+                <a href={UIDAI_URL} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center font-medium text-link underline">
                   Download it from UIDAI
                 </a>
               </p>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { errorMessages, type OtherUser } from './api'
 import { GENDER_LABEL } from './labels'
 
@@ -19,7 +19,7 @@ export function LoadFailed({ messages, onRetry }: { messages: string[]; onRetry:
 export function Avatar({ url, name, className = 'size-16' }: { url: string | null; name: string | null; className?: string }) {
   const shown = nameOrFallback(name)
   return url ? (
-    <img src={url} alt={`Photo of ${shown}`} className={`${className} shrink-0 rounded-full bg-stone-200 object-cover`} />
+    <img src={url} alt={`Photo of ${shown}`} className={`${className} shrink-0 rounded-full bg-surface-muted object-cover`} />
   ) : (
     <div aria-hidden="true" className={`${className} photo-fallback shrink-0 rounded-full text-xl`}>
       {shown.charAt(0)}
@@ -92,7 +92,7 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
       <Avatar url={user.photoUrl} name={otherUserName(user)} />
       <div>
         <Heading className="text-lg font-semibold">{otherUserName(user)}</Heading>
-        {user.verified && <p className="inline-block rounded-full bg-brand-100 px-2 text-sm font-medium text-brand-900">Verified</p>}
+        {user.verified && <p className="inline-block rounded-full bg-primary-soft px-2 text-sm font-medium text-link">Verified</p>}
         {user.age !== null && user.gender !== null && <p>{user.age}, {GENDER_LABEL[user.gender]}</p>}
       </div>
     </div>
@@ -100,6 +100,23 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+
+const CONFETTI_COLOURS = ['bg-confetti-1', 'bg-confetti-2', 'bg-confetti-3', 'bg-confetti-4']
+
+/** Decorative pieces that fall once. Each piece's look comes from its index, so rendering stays the same every time. */
+function Confetti() {
+  return (
+    <div data-confetti aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden motion-reduce:hidden">
+      {Array.from({ length: 24 }, (_, i) => (
+        <span
+          key={i}
+          className={`absolute top-0 h-3 w-2 rounded-xs motion-safe:animate-confetti ${CONFETTI_COLOURS[i % 4]}`}
+          style={{ left: `${(i * 37) % 100}%`, '--delay': `${((i * 7) % 10) * 90}ms`, '--drift': `${((i % 5) - 2) * 24}px`, '--spin': `${360 + (i % 4) * 180}deg` } as CSSProperties}
+        />
+      ))}
+    </div>
+  )
+}
 
 /** A modal sheet (bottom sheet on a phone). Escape closes it, Tab stays inside, and focus returns to where it was. The "celebrate" variant fills the screen. */
 export function Dialog({ title, onClose, children, variant }: { title: string; onClose: () => void; children: ReactNode; variant?: 'celebrate' }) {
@@ -139,17 +156,18 @@ export function Dialog({ title, onClose, children, variant }: { title: string; o
 
   const celebrate = variant === 'celebrate'
   return (
-    <div className={celebrate ? 'fixed inset-0 z-50 flex items-center justify-center bg-linear-to-b from-brand-800 to-accent p-6 motion-safe:animate-fade-in' : 'fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4'}>
+    <div className={celebrate ? 'fixed inset-0 z-50 flex items-center justify-center bg-linear-to-b from-pop-from to-pop-to p-6 motion-safe:animate-fade-in' : 'fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4'}>
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={celebrate ? 'max-h-full w-full max-w-md overflow-y-auto text-center text-white' : 'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-4 sm:rounded-xl'}
+        className={celebrate ? 'max-h-full w-full max-w-md overflow-y-auto text-center text-white' : 'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-surface p-4 sm:rounded-xl'}
       >
         <h2 id={titleId} className={celebrate ? 'text-4xl font-extrabold' : 'text-lg font-semibold'}>{title}</h2>
         <div className="mt-3">{children}</div>
       </div>
+      {celebrate && <Confetti />}
     </div>
   )
 }
@@ -210,12 +228,12 @@ export function Menu({ items }: { items: { label: string; onSelect: () => void }
     <div ref={root} className="relative" onKeyDown={(event) => event.key === 'Escape' && (setOpen(false), toggle.current?.focus())}>
       <button ref={toggle} type="button" className="btn-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>More</button>
       {open && (
-        <ul className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-stone-300 bg-white py-1 shadow-lg">
+        <ul className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-line bg-surface py-1 shadow-lg">
           {items.map((item) => (
             <li key={item.label}>
               <button
                 type="button"
-                className="flex min-h-11 w-full items-center px-4 text-left text-base hover:bg-stone-100"
+                className="flex min-h-11 w-full items-center px-4 text-left text-base hover:bg-surface-muted"
                 onClick={() => {
                   toggle.current?.focus() // so a dialog opened by the item hands focus back to the menu button
                   setOpen(false)

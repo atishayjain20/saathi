@@ -119,7 +119,7 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
       <p className="mt-3">{ID_TYPE_LABEL[submission.idType]}: <span className="font-mono">{submission.idNumberMasked}</span></p>
       <p className="hint">Submitted {submission.submittedAt ? formatDateTime(submission.submittedAt) : 'Unknown'}</p>
       {warnings.length > 0 && (
-        <div role="group" aria-label="Warning" className="mt-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-medium">
+        <div role="group" aria-label="Warning" className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm font-medium">
           {warnings.map((line) => <p key={line}>{line}</p>)}
         </div>
       )}
@@ -131,7 +131,7 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
           alt={`ID document of ${name}`}
           onLoad={() => setIdLoaded(true)}
           onError={() => setErrors(['The ID image could not be loaded. Try View ID again.'])}
-          className="mt-3 max-h-96 w-full rounded-lg border border-stone-300 object-contain"
+          className="mt-3 max-h-96 w-full rounded-lg border border-line object-contain"
         />
       )}
 

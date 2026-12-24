@@ -30,10 +30,10 @@ const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', className: 'size-8', f
 export function SwipeButtons({ name, disabled, onSwipe }: { name: string; disabled: boolean; onSwipe: (action: Action) => void }) {
   return (
     <>
-      <button type="button" aria-label={`Skip ${name}`} disabled={disabled} onClick={() => onSwipe('PASS')} className={`${ROUND_BUTTON} border border-stone-200 bg-white text-ink`}>
+      <button type="button" aria-label={`Skip ${name}`} disabled={disabled} onClick={() => onSwipe('PASS')} className={`${ROUND_BUTTON} border border-line bg-surface text-ink`}>
         <svg {...ICON}><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
-      <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} bg-linear-to-br from-brand-500 to-accent text-white`}>
+      <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} bg-linear-to-br from-pop-from to-pop-to text-white`}>
         <svg {...ICON} fill="currentColor"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" /></svg>
       </button>
     </>
@@ -44,7 +44,7 @@ export function SwipeButtons({ name, disabled, onSwipe }: { name: string; disabl
 export function Photo({ item }: { item: DeckItem }) {
   const name = nameOrFallback(item.owner.name)
   return item.owner.photoUrl ? (
-    <img src={item.owner.photoUrl} alt={`Photo of ${name}`} draggable={false} className="size-full bg-stone-200 object-cover" />
+    <img src={item.owner.photoUrl} alt={`Photo of ${name}`} draggable={false} className="size-full bg-surface-muted object-cover" />
   ) : (
     <div aria-hidden="true" className="photo-fallback size-full text-8xl">{name.charAt(0)}</div>
   )
@@ -92,7 +92,7 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
       aria-label={name}
       tabIndex={0}
       data-deck-item
-      className="relative origin-bottom touch-pan-y select-none rounded-3xl bg-white shadow-card"
+      className="relative origin-bottom touch-pan-y select-none rounded-3xl bg-surface shadow-card"
       style={{ transform, transition: dx !== 0 || reduced ? 'none' : 'transform 200ms ease-out' }}
       onPointerDown={onPointerDown}
       onPointerMove={(event) => drag.current && setDx(event.clientX - drag.current.x)}
@@ -105,7 +105,7 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
         <div className="absolute inset-x-0 bottom-0 space-y-2 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-3xl font-extrabold tracking-tight">{name}</h2>
-            {owner.verified && <p className="rounded-full bg-brand-100 px-2 text-sm font-semibold text-brand-900">Verified</p>}
+            {owner.verified && <p className="rounded-full bg-primary-soft px-2 text-sm font-semibold text-link">Verified</p>}
           </div>
           <p>{owner.age}, {GENDER_LABEL[owner.gender]}{owner.homeCity && <>, {owner.homeCity.name}, {owner.homeCity.state}</>}</p>
           <div className="flex flex-wrap gap-2">
@@ -114,7 +114,7 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
           </div>
         </div>
-        <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-brand-700`} style={{ opacity: stampOpacity(1) }}>LIKE</p>
+        <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-pop-from`} style={{ opacity: stampOpacity(1) }}>LIKE</p>
         <p aria-hidden="true" className={`${stamp} right-6 rotate-12 bg-stone-800`} style={{ opacity: stampOpacity(-1) }}>SKIP</p>
       </div>
       <div className="absolute right-2 top-2"><Menu items={menuItems(handlers)} /></div>
@@ -124,7 +124,7 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
           <div className="space-y-1 px-2 pb-2">
             {item.note && <p>{item.note}</p>}
             {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
-            {owner.bio && <p className="break-words text-stone-700">{owner.bio}</p>}
+            {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
           </div>
         </details>
       )}
@@ -142,7 +142,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
         <Avatar url={owner.photoUrl} name={owner.name} />
         <div className="grow">
           <h2 className="text-lg font-semibold">{name}</h2>
-          {owner.verified && <p className="inline-block rounded-full bg-brand-100 px-2 text-sm font-medium text-brand-900">Verified</p>}
+          {owner.verified && <p className="inline-block rounded-full bg-primary-soft px-2 text-sm font-medium text-link">Verified</p>}
           <p>{owner.age}, {GENDER_LABEL[owner.gender]}</p>
         </div>
         <Menu items={menuItems(handlers)} />
@@ -150,7 +150,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
       <p className="mt-2 font-medium">{item.sourceCity.name} → {item.destCity.name}</p>
       <p>{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
       {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
-      {owner.bio && <p className="break-words text-stone-700">{owner.bio}</p>}
+      {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
       <div className="mt-3 flex gap-3">
         <SwipeButtons name={name} disabled={disabled} onSwipe={handlers.onSwipe} />
       </div>

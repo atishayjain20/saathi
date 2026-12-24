@@ -146,7 +146,7 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
     <button type="button" className="btn-secondary" disabled={busy} onClick={undo}>Undo skip</button>
   )
   const undoRound = skips > 0 && (
-    <button type="button" aria-label="Undo skip" disabled={busy} onClick={undo} className="inline-flex size-12 items-center justify-center rounded-full border border-stone-200 bg-white text-ink shadow-fab transition-transform duration-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
+    <button type="button" aria-label="Undo skip" disabled={busy} onClick={undo} className="inline-flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-fab transition-transform duration-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
       <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>
     </button>
   )
@@ -214,7 +214,7 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
           </div>
           <p className="mt-4">You and {match.name} both liked each other's trips. You can chat now.</p>
           <div className="mt-6 flex flex-col gap-3">
-            <Link to={`/chat/${match.requestId}`} className="btn bg-white text-brand-900 hover:bg-brand-100">Start chatting</Link>
+            <Link to={`/chat/${match.requestId}`} className="btn bg-white text-pop-from hover:bg-white/90">Start chatting</Link>
             <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-full border-2 border-white px-5 py-2 font-semibold text-white hover:bg-white/10" onClick={() => setMatch(null)}>Keep swiping</button>
           </div>
         </Dialog>
@@ -270,7 +270,7 @@ export default function Search() {
                 type="button"
                 aria-pressed={view === value}
                 onClick={() => setView(value)}
-                className={`inline-flex min-h-11 items-center rounded-full border px-3 font-medium sm:px-4 ${view === value ? 'border-brand-800 bg-brand-800 text-white' : 'border-stone-400 bg-white text-stone-900'}`}
+                className={`inline-flex min-h-11 items-center rounded-full border px-3 font-medium sm:px-4 ${view === value ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`}
               >
                 {value === 'cards' ? 'Cards' : 'List'}
               </button>

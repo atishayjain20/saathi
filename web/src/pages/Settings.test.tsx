@@ -10,6 +10,25 @@ const serveBlocks = (items: unknown[]) => server.use(http.get(`${API}/blocks`, (
 describe('Settings', () => {
   beforeEach(() => signedInAs(completeUser))
 
+  describe('appearance', () => {
+    afterEach(() => delete document.documentElement.dataset.theme)
+
+    it('has a Theme group of System, Light and Dark; Dark applies at once, is remembered and stays checked', async () => {
+      serveBlocks([])
+      const user = userEvent.setup()
+      const { unmount } = renderApp('/settings')
+      const group = await screen.findByRole('group', { name: 'Theme' })
+      expect(within(group).getByRole('radio', { name: 'System' })).toBeChecked()
+      await user.click(within(group).getByRole('radio', { name: 'Dark' }))
+      expect(within(group).getByRole('radio', { name: 'Dark' })).toBeChecked()
+      expect(document.documentElement.dataset.theme).toBe('dark')
+      expect(localStorage.getItem('saathi.theme')).toBe('dark')
+      unmount()
+      renderApp('/settings')
+      expect(within(await screen.findByRole('group', { name: 'Theme' })).getByRole('radio', { name: 'Dark' })).toBeChecked()
+    })
+  })
+
   describe('blocked users', () => {
     it('lists them with Unblock, and Unblock deletes the block and removes the row', async () => {
       serveBlocks([blocked('b1', 'Rohan Das'), blocked('b2', null)])

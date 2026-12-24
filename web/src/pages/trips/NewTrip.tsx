@@ -54,7 +54,7 @@ export default function NewTrip() {
   return (
     <div>
       <h1 className="text-2xl font-bold">Post a trip</h1>
-      <p className="mt-1 text-stone-700">Travellers going the same way on the same dates can find you.</p>
+      <p className="mt-1 text-muted">Travellers going the same way on the same dates can find you.</p>
       <form onSubmit={post} noValidate className="mt-5 space-y-4">
         <RouteFields route={route} onChange={setRoute} errors={errors} minDate={today} maxDate={addDays(today, 365)} />
         <section aria-labelledby="details-heading" className="card space-y-4">
@@ -63,7 +63,7 @@ export default function NewTrip() {
             <legend className="label">Travel mode</legend>
             <div className="flex flex-wrap gap-2">
               {TRIP_MODES.map(({ value, label }) => (
-                <label key={value} className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-stone-500 bg-white px-4 has-checked:border-brand-800 has-checked:bg-brand-800 has-checked:text-white has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-800">
+                <label key={value} className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line-strong bg-surface px-4 has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
                   <input type="radio" name="mode" value={value} className="sr-only" checked={mode === value} onChange={() => setMode(value)} />
                   {label}
                 </label>

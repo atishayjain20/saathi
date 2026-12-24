@@ -42,6 +42,30 @@ describe('Chat', () => {
     signedInAs(completeUser)
   })
 
+  it('reads a new message that arrives while the chat is open, so the Chats badge does not stay', async () => {
+    let unread = 0
+    let messageCalls = 0
+    server.use(
+      http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: unread })),
+      http.get(`${API}/requests/r1`, () => HttpResponse.json(detail())),
+      http.get(`${API}/requests/r1/messages`, () => {
+        messageCalls++
+        unread = 0 // the server marks the chat read when its messages are fetched
+        return HttpResponse.json([chatMessage('m1', 'Hello Asha')])
+      }),
+    )
+    await openChat()
+    await screen.findByText('Hello Asha')
+    expect(messageCalls).toBe(1)
+    unread = 1 // the server made a notification for the new message
+    await serverSends('notification', { type: 'MESSAGE', requestId: 'r1' })
+    await vi.waitFor(() => expect(messageCalls).toBe(2))
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Chats' })).toBeInTheDocument()
+    await serverSends('notification', { type: 'MESSAGE', requestId: 'other' })
+    expect(messageCalls).toBe(2)
+  })
+
   it('shows the other person and the trip in the header and loads the latest 50 messages, oldest first', async () => {
     const asked = serveChat()
     await openChat()
@@ -381,7 +405,7 @@ describe('Chat', () => {
     renderApp('/chat/r1')
     expect(await screen.findByRole('alert')).toHaveTextContent('This chat is no longer available.')
     expect(screen.queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
-    expect(within(screen.getByRole('main')).getByRole('link', { name: /matches/i })).toHaveAttribute('href', '/requests')
+    expect(within(screen.getByRole('main')).getByRole('link', { name: /chats/i })).toHaveAttribute('href', '/requests')
   })
 
   describe('open chat when the request disappears for this person (the other one blocked them)', () => {
@@ -546,7 +570,7 @@ describe('Chat', () => {
       const dialog = await dialogOf(/cancel this trip plan/i)
       expect(cancelled).not.toHaveBeenCalled()
       await user.click(within(dialog).getByRole('button', { name: 'Yes, cancel plan' }))
-      expect(await screen.findByRole('heading', { name: 'Matches' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Chats' })).toBeInTheDocument()
       expect(cancelled).toHaveBeenCalledTimes(1)
     })
 
@@ -572,7 +596,7 @@ describe('Chat', () => {
       const dialog = await dialogOf(/block meera nair/i)
       expect(body).toBeUndefined()
       await user.click(within(dialog).getByRole('button', { name: 'Yes, block' }))
-      expect(await screen.findByRole('heading', { name: 'Matches' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Chats' })).toBeInTheDocument()
       expect(body).toEqual({ userId: 'o1' })
     })
 

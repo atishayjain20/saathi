@@ -143,6 +143,21 @@ describe('Find travellers (deck)', () => {
       expect(within(dialog).getByRole('img', { name: 'Photo of Meera Nair' })).toHaveAttribute('src', `${API}/photos/d1.jpg`)
       expect(within(dialog).getByRole('img', { name: 'Photo of Asha Rao' })).toHaveAttribute('src', completeUser.photoUrl)
     })
+
+    it('plays confetti that screen readers skip, and focus still lands on Start chatting', async () => {
+      serveDeck()
+      server.use(http.post(`${API}/trips/:id/swipes`, () => HttpResponse.json({ matched: true, requestId: 'r9' }, { status: 201 })))
+      const user = userEvent.setup()
+      renderApp('/search')
+      await topCard()
+      await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
+      const dialog = await screen.findByRole('dialog', { name: "It's a match!" })
+      const confetti = document.querySelector('[data-confetti]')!
+      expect(confetti).toHaveAttribute('aria-hidden', 'true')
+      expect(confetti.children.length).toBeGreaterThan(0)
+      expect(within(dialog).getAllByRole('button')).toHaveLength(1)
+      expect(within(dialog).getByRole('link', { name: 'Start chatting' })).toHaveFocus()
+    })
   })
 
   describe('skip', () => {

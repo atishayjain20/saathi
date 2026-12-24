@@ -12,13 +12,13 @@ function listMatches(items: unknown[] = []) {
   return asked
 }
 
-describe('Matches page', () => {
+describe('Chats page', () => {
   beforeEach(() => signedInAs(completeUser))
 
-  it('is called Matches, has no tabs, and asks for the list without a box', async () => {
+  it('is called Chats, has no tabs, and asks for the list without a box', async () => {
     const asked = listMatches([requestItem('r1')])
     renderApp('/requests')
-    expect(await screen.findByRole('heading', { name: 'Matches' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Chats' })).toBeInTheDocument()
     await screen.findByRole('article', { name: 'Meera Nair' })
     expect(asked[0].searchParams.has('box')).toBe(false)
     expect(screen.queryByRole('link', { name: 'Incoming' })).not.toBeInTheDocument()

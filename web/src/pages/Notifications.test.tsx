@@ -42,10 +42,10 @@ describe('Notifications bell in the header', () => {
     expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
   })
 
-  it('puts Matches and Settings in the main navigation', async () => {
+  it('puts Chats and Settings in the main navigation', async () => {
     renderApp('/home')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('href', '/requests')
+    expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('href', '/requests')
     expect(within(nav).queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
   })

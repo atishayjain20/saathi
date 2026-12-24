@@ -112,7 +112,7 @@ export default function Login() {
           <div>
             <label htmlFor="phone" className="label">Mobile number</label>
             <div className="flex gap-2">
-              <span className="inline-flex min-h-11 items-center rounded-lg border border-stone-500 bg-stone-100 px-3 text-base">+91</span>
+              <span className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface-muted px-3 text-base">+91</span>
               <input
                 id="phone"
                 className="field"
@@ -134,7 +134,7 @@ export default function Login() {
         <form onSubmit={verifyOtp} noValidate className="mt-4 space-y-4">
           <p>
             We sent a code to <strong>+91 {digits}</strong>.{' '}
-            <button type="button" className="min-h-11 font-medium text-brand-800 underline" onClick={() => { setStep('phone'); setError('') }}>
+            <button type="button" className="min-h-11 font-medium text-link underline" onClick={() => { setStep('phone'); setError('') }}>
               Change number
             </button>
           </p>
@@ -154,15 +154,15 @@ export default function Login() {
             <label className="flex min-h-11 items-start gap-3">
               <input
                 type="checkbox"
-                className="mt-1 size-6 shrink-0 accent-brand-700"
+                className="mt-1 size-6 shrink-0 accent-primary"
                 checked={agreed}
                 onChange={(e) => (setAgreed(e.target.checked), setConsentMissing(false))}
                 aria-invalid={consentMissing ? true : undefined}
               />
               <span>
                 I am 18 or older and agree to the{' '}
-                <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-brand-800 underline">Terms</Link> and{' '}
-                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-brand-800 underline">Privacy Policy</Link>
+                <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
+                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>
               </span>
             </label>
           )}
@@ -179,8 +179,8 @@ export default function Login() {
       )}
       <p className="hint mt-4">
         By continuing you agree to the{' '}
-        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-brand-800 underline">Terms</Link> and{' '}
-        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-brand-800 underline">Privacy Policy</Link>.
+        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
+        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>.
       </p>
     </div>
   )

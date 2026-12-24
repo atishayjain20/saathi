@@ -17,7 +17,7 @@ export default function AdminLayout() {
             key={to}
             to={to}
             className={({ isActive }) =>
-              `inline-flex min-h-11 items-center rounded-lg border px-4 font-medium ${isActive ? 'border-teal-800 bg-teal-800 text-white' : 'border-stone-400 bg-white text-stone-900'}`
+              `inline-flex min-h-11 items-center rounded-lg border px-4 font-medium ${isActive ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
             }
           >
             {label}

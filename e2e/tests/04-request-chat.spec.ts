@@ -31,7 +31,7 @@ test('a mutual like becomes a match, both sides chat live and phone sharing appe
   await dragRight(alicePage, bellaCard)
   await expect(alicePage.getByText('No more travellers for this trip right now')).toBeVisible()
   await expect(alicePage.getByRole('dialog', { name: "It's a match!" })).toHaveCount(0)
-  await bellaPage.getByRole('link', { name: 'Matches' }).click()
+  await bellaPage.getByRole('link', { name: /^Chats/ }).click()
   await expect(bellaPage.getByText('No matches yet.')).toBeVisible()
   await expect(bellaPage.getByRole('link', { name: 'Notifications', exact: true })).toBeVisible() // no unread count
 
@@ -81,7 +81,7 @@ test('a mutual like becomes a match, both sides chat live and phone sharing appe
   await expect(telLink).toBeHidden()
   await expect(bellaPage.getByText(`${alice.name} has not shared their number.`)).toBeVisible()
 
-  // The match is in both Matches lists.
-  await alicePage.getByRole('link', { name: 'Matches', exact: true }).click()
+  // The match is in both Chats lists.
+  await alicePage.getByRole('link', { name: /^Chats/ }).click()
   await expect(alicePage.getByRole('article', { name: bella.name, exact: true }).getByRole('link', { name: 'Open chat' })).toBeVisible()
 })

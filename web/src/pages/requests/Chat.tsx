@@ -26,9 +26,9 @@ function SafetyTip({ requestId }: { requestId: string }) {
   const [visible, setVisible] = useState(() => localStorage.getItem(key) !== 'yes')
   if (!visible) return null
   return (
-    <div role="note" className="-mx-4 flex shrink-0 items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-1 text-sm">
+    <div role="note" className="-mx-4 flex shrink-0 items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-sm">
       <p className="grow">{SAFETY_TIP}</p>
-      <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-brand-800" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))}>Got it</button>
+      <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-link" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))}>Got it</button>
     </div>
   )
 }
@@ -62,23 +62,23 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
   }
 
   return (
-    <section aria-label="Phone numbers" className="-mx-4 shrink-0 border-b border-stone-200 bg-brand-50 px-4 text-sm">
+    <section aria-label="Phone numbers" className="-mx-4 shrink-0 border-b border-line bg-primary-soft px-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <label className="flex min-h-11 items-center gap-2 font-medium">
-          <input type="checkbox" className="size-5 shrink-0 accent-brand-700" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
+          <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
           Share my phone number
         </label>
         <p id="share-hint" className="sr-only">Only {name} can see it. You can turn this off at any time.</p>
         {request.otherPhone ? (
           <p className="flex flex-wrap items-center gap-x-2">
-            <span>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-brand-800 underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></span>
-            <button type="button" className="min-h-11 font-semibold text-brand-800 underline" onClick={copy}>Copy number</button>
+            <span>{name}'s number: <a className="inline-flex min-h-11 items-center font-medium text-link underline" href={`tel:${request.otherPhone}`}>{request.otherPhone}</a></span>
+            <button type="button" className="min-h-11 font-semibold text-link underline" onClick={copy}>Copy number</button>
           </p>
         ) : (
-          <p className="pb-2 text-stone-700 sm:pb-0">{name} has not shared their number.</p>
+          <p className="pb-2 text-muted sm:pb-0">{name} has not shared their number.</p>
         )}
       </div>
-      {copyNote && <p role="status" className="pb-1 text-stone-700">{copyNote}</p>}
+      {copyNote && <p role="status" className="pb-1 text-muted">{copyNote}</p>}
       <ErrorList messages={errors} />
     </section>
   )
@@ -124,6 +124,11 @@ function Messages({ request }: { request: RequestDetail }) {
 
   useSocketEvent('reconnected', () => {
     if (loaded.current) loadLatest().catch(() => {}) // quiet: what is on screen stays if this fails
+  })
+
+  // A message that arrives while this chat is open makes a new notification; reloading the latest page reads it on the server.
+  useSocketEvent('notification', ({ requestId }) => {
+    if (requestId === id && loaded.current) loadLatest().catch(() => {})
   })
 
   useSocketEvent('message', ({ requestId, message }) => {
@@ -204,7 +209,7 @@ function Messages({ request }: { request: RequestDetail }) {
             {loadingEarlier ? 'Loading…' : 'Load earlier'}
           </button>
         )}
-        {messages && messages.length === 0 && <p className="py-6 text-center text-stone-700">No messages yet. Say hello!</p>}
+        {messages && messages.length === 0 && <p className="py-6 text-center text-muted">No messages yet. Say hello!</p>}
         {messages && messages.length > 0 && (
           <ul aria-label="Messages">
             {messages.map((m, i) => {
@@ -213,17 +218,17 @@ function Messages({ request }: { request: RequestDetail }) {
               const newDay = !previous || formatDay(previous.createdAt) !== formatDay(m.createdAt)
               const deleted = m.deleted || m.body === null
               const bubble = deleted
-                ? 'border border-dashed border-stone-300 bg-stone-100 text-stone-600'
+                ? 'border border-dashed border-line bg-surface-muted text-muted'
                 : mine
-                  ? 'bg-linear-to-br from-brand-700 to-accent text-white'
-                  : 'border border-stone-200 bg-white text-ink'
+                  ? 'bg-linear-to-br from-pop-from to-pop-to text-white'
+                  : 'border border-line bg-surface text-ink'
               return (
                 <li key={m.id} className={i === 0 ? '' : newDay || previous.senderId !== m.senderId ? 'mt-3' : 'mt-1'}>
-                  {newDay && <p className="mx-auto mb-2 w-fit rounded-full bg-stone-200 px-3 py-0.5 text-xs font-medium text-stone-700">{formatDay(m.createdAt)}</p>}
+                  {newDay && <p className="mx-auto mb-2 w-fit rounded-full bg-surface-muted px-3 py-0.5 text-xs font-medium text-muted">{formatDay(m.createdAt)}</p>}
                   <div className={`w-fit max-w-[85%] rounded-2xl px-3 py-2 ${mine ? 'ml-auto rounded-br-md' : 'rounded-bl-md'} ${bubble}`}>
                     <span className="sr-only">{mine ? 'You' : otherName}: </span>
                     {deleted ? <p className="italic">Message deleted</p> : <p className="whitespace-pre-wrap break-words">{m.body}</p>}
-                    <time dateTime={m.createdAt} className={`mt-1 block text-right text-xs ${mine && !deleted ? 'text-white' : 'text-stone-600'}`}>{formatTime(m.createdAt)}</time>
+                    <time dateTime={m.createdAt} className={`mt-1 block text-right text-xs ${mine && !deleted ? 'text-white' : 'text-muted'}`}>{formatTime(m.createdAt)}</time>
                   </div>
                 </li>
               )
@@ -234,7 +239,7 @@ function Messages({ request }: { request: RequestDetail }) {
       {/* Only new messages from the other person are announced; the list itself is not live, so loading older ones stays quiet. */}
       <div aria-live="polite" className="sr-only">{announcement && <p key={announcement.id}>{announcement.text}</p>}</div>
 
-      <form onSubmit={send} className="-mx-4 shrink-0 border-t border-stone-200 bg-white px-4 py-2">
+      <form onSubmit={send} className="-mx-4 shrink-0 border-t border-line bg-surface px-4 py-2">
         <ErrorList messages={sendErrors} />
         <div className="flex items-end gap-2">
           <label htmlFor="chat-message" className="sr-only">Message</label>
@@ -252,7 +257,7 @@ function Messages({ request }: { request: RequestDetail }) {
             onKeyDown={onKeyDown}
           />
           <p id="chat-hint" className="sr-only">Enter sends. Shift+Enter starts a new line.</p>
-          <button type="submit" aria-label="Send" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-brand-700 to-accent text-white active:scale-95 disabled:cursor-not-allowed disabled:bg-none disabled:bg-stone-200 disabled:text-stone-600" disabled={sending || !draft.trim()}>
+          <button type="submit" aria-label="Send" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-pop-from to-pop-to text-white active:scale-95 disabled:cursor-not-allowed disabled:bg-none disabled:bg-surface-muted disabled:text-muted" disabled={sending || !draft.trim()}>
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z" /></svg>
           </button>
         </div>
@@ -275,21 +280,21 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="-mx-4 shrink-0 border-b border-stone-200 bg-white px-4 pb-1 pt-0.5">
+      <div className="-mx-4 shrink-0 border-b border-line bg-surface px-4 pb-1 pt-0.5">
         <div className="flex items-center gap-1.5">
-          <Link to="/requests" aria-label="Back to Matches" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-brand-800 hover:bg-brand-50">
+          <Link to="/requests" aria-label="Back to Chats" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-link hover:bg-primary-soft">
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
           </Link>
           <Avatar url={otherUser.photoUrl} name={name} className="size-10" />
           <div className="flex min-w-0 grow flex-wrap items-center gap-x-1.5">
             <h1 className="text-base font-bold leading-tight">{name}</h1>
-            {otherUser.verified && <p className="rounded-full bg-brand-100 px-1.5 text-xs font-semibold text-brand-900">Verified</p>}
+            {otherUser.verified && <p className="rounded-full bg-primary-soft px-1.5 text-xs font-semibold text-link">Verified</p>}
           </div>
           <Menu items={items} />
         </div>
-        <p className="px-1 text-sm text-stone-600">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        <p className="px-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
       </div>
-      {disconnected && <p role="status" className="-mx-4 shrink-0 bg-stone-200 px-4 py-1 text-center text-sm font-medium text-stone-700">Reconnecting…</p>}
+      {disconnected && <p role="status" className="-mx-4 shrink-0 bg-surface-muted px-4 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip requestId={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
@@ -351,7 +356,7 @@ export default function Chat() {
     return (
       <div>
         <p role="alert" className="card">This chat is no longer available.</p>
-        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-brand-800 underline">Back to Matches</Link>
+        <Link to="/requests" className="mt-3 inline-flex min-h-11 items-center font-medium text-link underline">Back to Chats</Link>
       </div>
     )
   }

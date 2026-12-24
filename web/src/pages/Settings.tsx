@@ -3,6 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { api, errorMessages } from '../api'
 import { useAuth } from '../auth'
 import { Avatar, ConfirmDialog, ErrorList, LoadFailed, nameOrFallback } from '../components'
+import { readThemeChoice, saveThemeChoice, type ThemeChoice } from '../theme'
 import { useApiData } from '../useApiData'
 
 interface BlockedUser {
@@ -98,17 +99,41 @@ function DeleteAccount() {
   )
 }
 
+const THEME_LABEL: Record<ThemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' }
+
+function Appearance() {
+  const [choice, setChoice] = useState(readThemeChoice)
+  return (
+    <section aria-labelledby="appearance-heading">
+      <h2 id="appearance-heading" className="text-lg font-semibold">Appearance</h2>
+      <fieldset className="mt-2">
+        <legend className="label">Theme</legend>
+        <div className="flex flex-wrap gap-2">
+          {(Object.keys(THEME_LABEL) as ThemeChoice[]).map((value) => (
+            <label key={value} className="inline-flex min-h-11 cursor-pointer items-center rounded-full border-2 border-line-strong bg-surface px-5 font-semibold has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
+              <input type="radio" name="theme" value={value} className="sr-only" checked={choice === value} onChange={() => (setChoice(value), saveThemeChoice(value))} />
+              {THEME_LABEL[value]}
+            </label>
+          ))}
+        </div>
+        <p className="hint">System follows your phone's setting. Saved on this device.</p>
+      </fieldset>
+    </section>
+  )
+}
+
 export default function Settings() {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-bold">Settings</h1>
+      <Appearance />
       <BlockedUsers />
       <DeleteAccount />
       <section aria-labelledby="legal-heading">
         <h2 id="legal-heading" className="text-lg font-semibold">Legal</h2>
         <p className="mt-2 flex flex-wrap gap-x-4">
-          <Link to="/privacy" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline">Privacy Policy</Link>
-          <Link to="/terms" className="inline-flex min-h-11 items-center font-medium text-brand-800 underline">Terms</Link>
+          <Link to="/privacy" className="inline-flex min-h-11 items-center font-medium text-link underline">Privacy Policy</Link>
+          <Link to="/terms" className="inline-flex min-h-11 items-center font-medium text-link underline">Terms</Link>
         </p>
       </section>
     </div>

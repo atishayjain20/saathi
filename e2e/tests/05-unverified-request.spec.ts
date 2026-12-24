@@ -37,6 +37,6 @@ test('an unverified user cannot like, can skip and undo, also not while the ID i
   await expect(card).toBeVisible()
 
   // Nothing came of it.
-  await page.getByRole('link', { name: 'Matches' }).click()
+  await page.getByRole('link', { name: /^Chats/ }).click()
   await expect(page.getByText('No matches yet.')).toBeVisible()
 })

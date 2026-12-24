@@ -106,12 +106,12 @@ export default function Profile() {
   const describedBy = (field: Field, hintId?: string) =>
     [hintId, errors[field] && `${field}-error`].filter(Boolean).join(' ') || undefined
   const chip = (on: boolean) =>
-    `min-h-11 rounded-full border px-4 text-base disabled:border-stone-300 disabled:bg-stone-100 disabled:text-stone-600 ${on ? 'border-brand-800 bg-brand-800 text-white' : 'border-stone-500 bg-white text-stone-900'}`
+    `min-h-11 rounded-full border px-4 text-base disabled:border-line disabled:bg-surface-muted disabled:text-muted ${on ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
 
   return (
     <div>
       <h1 className="text-2xl font-bold">{user!.profileComplete ? 'Edit your profile' : 'Set up your profile'}</h1>
-      <p className="mt-1 text-stone-700">Other travellers see this once you connect. All fields except bio are required.</p>
+      <p className="mt-1 text-muted">Other travellers see this once you connect. All fields except bio are required.</p>
       <form onSubmit={save} noValidate className="mt-5 space-y-4">
         <section aria-label="Profile preview" className="card overflow-hidden p-0">
           <div className="relative h-64 sm:h-80">
@@ -123,14 +123,14 @@ export default function Profile() {
             <div className="absolute inset-x-0 bottom-0 space-y-1 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-3xl font-extrabold tracking-tight">{trimmedName || 'Your name'}</p>
-                {user!.verificationStatus === 'APPROVED' && <p className="rounded-full bg-brand-100 px-2 text-sm font-semibold text-brand-900">Verified</p>}
+                {user!.verificationStatus === 'APPROVED' && <p className="rounded-full bg-primary-soft px-2 text-sm font-semibold text-link">Verified</p>}
               </div>
               {previewLine && <p>{previewLine}</p>}
             </div>
           </div>
           <div className="p-4">
             <label htmlFor="photo" className="label">Photo</label>
-            <input id="photo" className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-full file:border-0 file:bg-brand-100 file:px-4 file:font-semibold file:text-brand-900" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} aria-describedby={describedBy('photo', 'photo-hint')} aria-invalid={!!errors.photo || undefined} />
+            <input id="photo" className="block w-full text-base file:mr-3 file:min-h-11 file:rounded-full file:border-0 file:bg-primary-soft file:px-4 file:font-semibold file:text-link" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => choosePhoto(e.target.files?.[0])} aria-describedby={describedBy('photo', 'photo-hint')} aria-invalid={!!errors.photo || undefined} />
             <p id="photo-hint" className="hint">JPEG, PNG or WebP. Large photos are shrunk before upload.</p>
             {fieldError('photo')}
           </div>
@@ -154,8 +154,8 @@ export default function Profile() {
             <legend className="label">Gender</legend>
             <div className="space-y-2">
               {GENDERS.map(({ value, label }) => (
-                <label key={value} htmlFor={`gender-${value}`} className="flex min-h-11 items-center gap-3 rounded-xl border border-stone-300 px-3 py-2">
-                  <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-brand-700" checked={gender === value} onChange={() => setGender(value)} />
+                <label key={value} htmlFor={`gender-${value}`} className="flex min-h-11 items-center gap-3 rounded-xl border border-line px-3 py-2">
+                  <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-primary" checked={gender === value} onChange={() => setGender(value)} />
                   {label}
                 </label>
               ))}
@@ -203,7 +203,7 @@ export default function Profile() {
         </section>
 
         {changesIdDetails && (
-          <p role="status" className="card border-amber-600 text-sm">
+          <p role="status" className="card border-warn-line text-sm">
             Changing these sends your ID for re-check.
           </p>
         )}

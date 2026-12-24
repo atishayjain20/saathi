@@ -1,7 +1,8 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
+import { connectedSocket } from './test/fakeSocket'
 import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedInAs } from './test/utils'
 
 describe('route guards', () => {
@@ -95,6 +96,28 @@ describe('log out', () => {
   })
 })
 
+describe('Chats tab badge', () => {
+  const serveUnread = (unreadCount: number) => server.use(http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount })))
+
+  it('names the tab with the unread count, and a plain "Chats" when there is none', async () => {
+    signedInAs(completeUser)
+    serveUnread(3)
+    renderApp('/home')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Chats, 3 unread' })).toHaveAttribute('href', '/requests')
+  })
+
+  it('has no badge at 0, and updates when a notification arrives on the socket', async () => {
+    signedInAs(completeUser)
+    renderApp('/home')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Chats' })).toBeInTheDocument()
+    serveUnread(2)
+    await act(async () => (await connectedSocket()).emit('notification', { type: 'MESSAGE', requestId: 'r1' }))
+    expect(await within(nav).findByRole('link', { name: 'Chats, 2 unread' })).toBeInTheDocument()
+  })
+})
+
 describe('admin area and navigation', () => {
   it('shows the Admin link only to admins', async () => {
     signedInAs(adminUser)
@@ -102,18 +125,18 @@ describe('admin area and navigation', () => {
     expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin/verifications')
   })
 
-  it('has a Main nav with Home, Find, Matches and Profile tabs, and marks the current one', async () => {
+  it('has a Main nav with Home, Find, Chats and Profile tabs, and marks the current one', async () => {
     signedInAs(completeUser)
     renderApp('/requests')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    for (const [name, href] of [['Home', '/home'], ['Find', '/search'], ['Matches', '/requests'], ['Profile', '/profile']]) {
+    for (const [name, href] of [['Home', '/home'], ['Find', '/search'], ['Chats', '/requests'], ['Profile', '/profile']]) {
       expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href)
     }
-    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
-  it('keeps the Matches tab marked as current inside a chat', async () => {
+  it('keeps the Chats tab marked as current inside a chat', async () => {
     signedInAs(completeUser)
     server.use(
       http.get(`${API}/requests/r1`, () => HttpResponse.json({ ...requestItem('r1'), phoneSharedByMe: false, phoneSharedByOther: false, otherPhone: null })),
@@ -122,17 +145,17 @@ describe('admin area and navigation', () => {
     renderApp('/chat/r1')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     await screen.findByRole('heading', { name: /meera nair/i })
-    expect(within(nav).getByRole('link', { name: 'Matches' })).toHaveAttribute('aria-current', 'true')
+    expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'true')
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
-  it('leaves Find and Matches out of the Main nav until the profile is complete', async () => {
+  it('leaves Find and Chats out of the Main nav until the profile is complete', async () => {
     signedInAs(newUser)
     renderApp('/profile')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Profile' })).toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Find' })).not.toBeInTheDocument()
-    expect(within(nav).queryByRole('link', { name: 'Matches' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Chats' })).not.toBeInTheDocument()
   })
 
   it('does not show the Admin link to normal users, and sends them away from /admin pages', async () => {

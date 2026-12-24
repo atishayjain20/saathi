@@ -26,7 +26,7 @@ async function blockFromChat(page: Page, requestId: string) {
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Block' }).click()
   await page.getByRole('button', { name: 'Yes, block' }).click()
-  await expect(page.getByRole('heading', { name: 'Matches' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Chats' })).toBeVisible()
 }
 
 test('blocking removes both people from each other\'s deck', async ({ admin, browser }) => {
@@ -50,7 +50,7 @@ test('blocking removes both people from each other\'s deck', async ({ admin, bro
   await expect(blockedPage.getByText('No more travellers for this trip right now')).toBeVisible()
   await expect(blockedPage.getByRole('heading', { name: blocker.name, exact: true })).toHaveCount(0)
 
-  // The match is gone from both Matches lists, and the blocker can see who is blocked in Settings.
+  // The match is gone from both Chats lists, and the blocker can see who is blocked in Settings.
   await blockerPage.goto('/requests')
   await expect(blockerPage.getByText('No matches yet.')).toBeVisible()
   await blockedPage.goto('/requests')

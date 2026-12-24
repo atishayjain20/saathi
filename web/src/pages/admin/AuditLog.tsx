@@ -24,7 +24,7 @@ export default function AuditLog() {
     <div role="region" aria-label="Audit log entries" tabIndex={0} className="overflow-x-auto">
       <table className="w-full min-w-[40rem] border-collapse text-left text-sm">
         <thead>
-          <tr className="border-b border-stone-400">
+          <tr className="border-b border-line-strong">
             {['When', 'Action', 'Admin', 'Target user', 'Details'].map((heading) => (
               <th key={heading} scope="col" className="p-2 font-semibold">{heading}</th>
             ))}
@@ -32,7 +32,7 @@ export default function AuditLog() {
         </thead>
         <tbody>
           {data!.map((entry) => (
-            <tr key={entry.id} className="border-b border-stone-200 align-top">
+            <tr key={entry.id} className="border-b border-line align-top">
               <td className="p-2">{formatDateTime(entry.createdAt)}</td>
               <td className="p-2 font-mono">{entry.action}</td>
               <td className="p-2">{entry.admin.name ?? (entry.admin.deleted ? 'Deleted admin' : 'Admin (no profile name)')}</td>
