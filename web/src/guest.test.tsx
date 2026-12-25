@@ -217,6 +217,20 @@ describe('moving guest trips into the account', () => {
     expect(await screen.findByText('Added 1 trip to your account.')).toBeInTheDocument()
     expect(await screen.findByRole('article', { name: 'Jaipur → Manali' })).toBeInTheDocument()
   })
+
+  it('shows the moved trip as the next trip on Home once the sync has removed it from the device', async () => {
+    saveTrip()
+    signedInAs(completeUser)
+    let mine: unknown[] = []
+    server.use(
+      http.get(`${API}/trips/mine`, () => HttpResponse.json(mine)),
+      http.post(`${API}/trips`, () => ((mine = [myTrip('t1')]), HttpResponse.json(myTrip('t1'), { status: 201 }))),
+    )
+    renderApp('/home')
+    expect(await screen.findByText('Added 1 trip to your account.')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Find companions' })).toBeInTheDocument()
+    expect(screen.queryByText('Plan your first trip')).not.toBeInTheDocument()
+  })
 })
 
 describe('guest trips and the session', () => {

@@ -4,7 +4,7 @@ import { type Trip } from '../api'
 import { useAuth } from '../auth'
 import { DestinationPhoto, PopularPlaces } from '../destinations'
 import { formatDateRangeShort, isOpenTrip } from '../dates'
-import { useGuestTrips } from '../guestTrips'
+import { useGuestTrips, useReloadWhenGuestTripsMove } from '../guestTrips'
 import { MODE_LABEL } from '../labels'
 import { useApiData } from '../useApiData'
 
@@ -72,7 +72,8 @@ function MemberHome() {
   const status = user!.verificationStatus
   const firstName = user!.name?.split(' ')[0]
   // A failed or slow load only means the card shows the invitation instead of the next trip.
-  const { data } = useApiData<Trip[]>('/trips/mine')
+  const { data, retry } = useApiData<Trip[]>('/trips/mine')
+  useReloadWhenGuestTripsMove(retry)
   const next = data?.find(isOpenTrip)
 
   return (

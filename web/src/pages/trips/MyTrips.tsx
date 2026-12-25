@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorMessages, type Trip } from '../../api'
 import { useAuth } from '../../auth'
 import { AlertIcon, EmptyState, LoadFailed, Loading } from '../../components'
 import { DestinationPhoto } from '../../destinations'
 import { formatDateRangeShort, isOpenTrip } from '../../dates'
-import { removeGuestTrip, useGuestTrips } from '../../guestTrips'
+import { removeGuestTrip, useGuestTrips, useReloadWhenGuestTripsMove } from '../../guestTrips'
 import { LOOKING_FOR_LABEL, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
 
@@ -143,13 +143,7 @@ function GuestMyTrips() {
 function AccountMyTrips() {
   const { data, error, loading, setData, retry } = useApiData<Trip[]>('/trips/mine')
   const pending = useGuestTrips()
-  // When a sync moves trips off the device, load the list again so they show up in the account.
-  const previous = useRef(pending.length)
-  useEffect(() => {
-    if (pending.length < previous.current) retry()
-    previous.current = pending.length
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- retry is a new function on every render; only the count matters
-  }, [pending.length])
+  useReloadWhenGuestTripsMove(retry)
 
   const closeTrip = async (trip: Trip) => {
     await api(`/trips/${trip.id}/close`, { method: 'POST' })

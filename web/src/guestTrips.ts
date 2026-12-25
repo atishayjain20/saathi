@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { api, ApiError, errorMessages, type Trip } from './api'
 import { todayIST } from './dates'
 
@@ -57,6 +57,17 @@ function subscribe(onChange: () => void) {
   }
 }
 export const useGuestTrips = () => useSyncExternalStore(subscribe, snapshot)
+
+/** Calls `reload` when a sync moves trips off the device, so a page showing the account's trips picks them up. */
+export function useReloadWhenGuestTripsMove(reload: () => void) {
+  const count = useGuestTrips().length
+  const previous = useRef(count)
+  useEffect(() => {
+    if (count < previous.current) reload()
+    previous.current = count
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload is a new function on every render; only the count matters
+  }, [count])
+}
 
 type TripFields = Pick<Trip, 'sourceCity' | 'destCity' | 'dateFrom' | 'dateTo' | 'mode' | 'lookingFor' | 'note'>
 
