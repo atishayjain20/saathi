@@ -82,6 +82,6 @@ test('a mutual like becomes a match, both sides chat live and phone sharing appe
   await expect(bellaPage.getByText(`${alice.name} has not shared their number.`)).toBeVisible()
 
   // The match is in both Chats lists.
-  await alicePage.getByRole('link', { name: /^Chats/ }).click()
+  await alicePage.getByRole('link', { name: 'Back to Chats' }).click() // the tab bar is hidden inside a chat on a phone
   await expect(alicePage.getByRole('article', { name: bella.name, exact: true }).getByRole('link', { name: 'Open chat' })).toBeVisible()
 })

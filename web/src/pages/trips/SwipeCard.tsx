@@ -1,6 +1,7 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { DeckItem } from '../../api'
-import { Avatar, Menu, nameOrFallback } from '../../components'
+import { Avatar, Dialog, Menu, nameOrFallback, Verified } from '../../components'
+import { DestinationPhoto } from '../../destinations'
 import { formatDateRange } from '../../dates'
 import { GENDER_LABEL, MODE_LABEL } from '../../labels'
 
@@ -23,40 +24,75 @@ const menuItems = ({ onReport, onBlock }: DeckHandlers) => [
   { label: 'Block', onSelect: onBlock },
 ]
 
-const ROUND_BUTTON = 'inline-flex size-16 items-center justify-center rounded-full shadow-fab transition-transform duration-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
-const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', className: 'size-8', fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+const ROUND_BUTTON = 'inline-flex items-center justify-center rounded-full shadow-fab motion-safe:transition-transform duration-100 motion-safe:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50'
+const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+const HEART = 'M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z'
 
 /** Skip (left) and Like (right) as buttons: the way to swipe with a keyboard or a screen reader. */
 export function SwipeButtons({ name, disabled, onSwipe }: { name: string; disabled: boolean; onSwipe: (action: Action) => void }) {
   return (
     <>
-      <button type="button" aria-label={`Skip ${name}`} disabled={disabled} onClick={() => onSwipe('PASS')} className={`${ROUND_BUTTON} border border-line bg-surface text-ink`}>
-        <svg {...ICON}><path d="M6 6l12 12M18 6L6 18" /></svg>
+      <button type="button" aria-label={`Skip ${name}`} disabled={disabled} onClick={() => onSwipe('PASS')} className={`${ROUND_BUTTON} size-14 border border-line-strong bg-surface text-ink`}>
+        <svg {...ICON} className="size-7"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
-      <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} bg-linear-to-br from-pop-from to-pop-to text-white`}>
-        <svg {...ICON} fill="currentColor"><path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z" /></svg>
+      <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} size-16 bg-primary text-on-primary`}>
+        <svg {...ICON} className="size-8" fill="currentColor"><path d={HEART} /></svg>
       </button>
     </>
   )
 }
 
-/** The person's photo, filling its box; a warm gradient with their initial when they have none. */
+/** The person's photo, filling its box. With none, the destination photo stands in, with their initial and a line saying why. */
 export function Photo({ item }: { item: DeckItem }) {
   const name = nameOrFallback(item.owner.name)
   return item.owner.photoUrl ? (
     <img src={item.owner.photoUrl} alt={`Photo of ${name}`} draggable={false} className="size-full bg-surface-muted object-cover" />
   ) : (
-    <div aria-hidden="true" className="photo-fallback size-full text-8xl">{name.charAt(0)}</div>
+    <DestinationPhoto city={item.destCity.name} className="flex size-full flex-col items-center justify-center gap-2">
+      <div aria-hidden="true" className="flex size-24 items-center justify-center rounded-full bg-surface-muted text-5xl font-extrabold text-muted">{name.charAt(0)}</div>
+      <p className="text-sm font-semibold">No photo yet</p>
+    </DestinationPhoto>
   )
 }
 
 const chip = 'rounded-full bg-white/20 px-3 py-1 text-sm font-semibold'
 
+/** Everything about the person that does not fit on the card. */
+function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: DeckItem; onClose: () => void }) {
+  const { owner } = item
+  const name = nameOrFallback(owner.name)
+  const row = 'flex min-h-12 w-full items-center border-t border-line text-left font-semibold hover:bg-surface-muted'
+  return (
+    <Dialog title={name} onClose={onClose}>
+      <div className="flex items-center gap-3">
+        <Avatar url={owner.photoUrl} name={owner.name} className="size-20" />
+        <div>
+          {owner.verified && <Verified />}
+          <p>{owner.age}, {GENDER_LABEL[owner.gender]}{owner.homeCity && <>, {owner.homeCity.name}, {owner.homeCity.state}</>}</p>
+        </div>
+      </div>
+      <div className="mt-3 space-y-1">
+        <p className="font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
+        {item.note && <p>{item.note}</p>}
+        {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
+        {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
+      </div>
+      <div className="mt-4">
+        <button type="button" className={row} onClick={() => (onClose(), handlers.onReport())}>Report {name}</button>
+        <button type="button" className={row} onClick={() => (onClose(), handlers.onBlock())}>Block {name}</button>
+        <button type="button" className="btn-secondary mt-3 w-full" onClick={onClose}>Close</button>
+      </div>
+    </Dialog>
+  )
+}
+
 /** The top card. Drag it past 100px (or flick it) to skip or like; the buttons and arrow keys do the same. */
-export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers & { item: DeckItem; leaving: Action | null; disabled: boolean }) {
+/** `tip` is a first-visit hint shown over the photo; it sits before the ⋯ menu in the page, so an open menu stays on top of it. */
+export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHandlers & { item: DeckItem; leaving: Action | null; disabled: boolean; tip?: ReactNode }) {
   const { owner } = item
   const name = nameOrFallback(owner.name)
   const [dx, setDx] = useState(0)
+  const [sheet, setSheet] = useState(false)
   const drag = useRef<{ x: number; at: number } | null>(null)
   const reduced = reducedMotion()
 
@@ -82,12 +118,14 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
   }
 
   const away = leaving === 'LIKE' ? 1 : -1
-  const transform = leaving ? `translateX(${away * 150}%) rotate(${away * 15}deg)` : `translateX(${dx}px)${reduced ? '' : ` rotate(${dx / 20}deg)`}`
+  const transform = leaving ? `translateX(${away * 150}%) rotate(${away * 8}deg)` : `translateX(${dx}px)${reduced ? '' : ` rotate(${Math.max(-8, Math.min(8, dx / 20))}deg)`}`
   // A stamp fades in as the card moves its way, and is fully shown while the card flies off that way.
   const stampOpacity = (direction: 1 | -1) => (leaving ? (away === direction ? 1 : 0) : Math.min(Math.max(dx * direction, 0) / SWIPE_DISTANCE_PX, 1))
-  const stamp = 'pointer-events-none absolute top-16 rounded-lg border-4 border-white px-3 py-1 text-3xl font-extrabold tracking-wider text-white'
+  // Filled pills with an icon and a word, so the stamps do not rely on colour.
+  const stamp = 'pointer-events-none absolute top-16 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-2xl font-extrabold tracking-wider'
 
   return (
+    <>
     <article
       aria-label={name}
       tabIndex={0}
@@ -100,58 +138,61 @@ export function DeckCard({ item, leaving, disabled, ...handlers }: DeckHandlers 
       onPointerCancel={() => ((drag.current = null), setDx(0))}
       onKeyDown={onKeyDown}
     >
-      <div className="relative h-[calc(100vh-338px)] max-h-[520px] min-h-80 w-full overflow-hidden rounded-3xl supports-[height:1dvh]:h-[calc(100dvh-338px)]">
+      <div className="relative h-[calc(100vh-19rem)] max-h-[640px] min-h-96 w-full overflow-hidden rounded-3xl supports-[height:1dvh]:h-[calc(100dvh-19rem)]">
         <Photo item={item} />
-        <div className="absolute inset-x-0 bottom-0 space-y-2 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
+        <div className="absolute inset-x-0 bottom-0 space-y-2 bg-linear-to-t from-black/80 via-black/65 to-transparent p-5 pt-24 text-white">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-3xl font-extrabold tracking-tight">{name}</h2>
-            {owner.verified && <p className="rounded-full bg-primary-soft px-2 text-sm font-semibold text-link">Verified</p>}
+            <h2 className="text-[2rem] leading-9 font-extrabold tracking-tight">{name}, {owner.age}</h2>
+            {owner.verified && <Verified />}
           </div>
-          <p>{owner.age}, {GENDER_LABEL[owner.gender]}{owner.homeCity && <>, {owner.homeCity.name}, {owner.homeCity.state}</>}</p>
-          <div className="flex flex-wrap gap-2">
-            <span className={chip}>{item.sourceCity.name} → {item.destCity.name}</span>
+          <p className="flex items-center gap-1.5 font-semibold">
+            <svg {...ICON} className="size-4 shrink-0"><circle cx="6" cy="12" r="2" /><circle cx="18" cy="12" r="2" /><path d="M8 12h8" /></svg>
+            {item.sourceCity.name} → {item.destCity.name}
+          </p>
+          <div className="flex flex-wrap gap-2 pr-12">
             <span className={chip}>{formatDateRange(item.dateFrom, item.dateTo)}</span>
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
           </div>
         </div>
-        <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-pop-from`} style={{ opacity: stampOpacity(1) }}>LIKE</p>
-        <p aria-hidden="true" className={`${stamp} right-6 rotate-12 bg-stone-800`} style={{ opacity: stampOpacity(-1) }}>SKIP</p>
+        <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-primary text-on-primary`} style={{ opacity: stampOpacity(1) }}>
+          <svg {...ICON} className="size-6" fill="currentColor"><path d={HEART} /></svg>LIKE
+        </p>
+        <p aria-hidden="true" className={`${stamp} right-6 rotate-12 bg-ink text-canvas`} style={{ opacity: stampOpacity(-1) }}>
+          <svg {...ICON} className="size-6"><path d="M6 6l12 12M18 6L6 18" /></svg>SKIP
+        </p>
       </div>
-      <div className="absolute right-2 top-2"><Menu items={menuItems(handlers)} /></div>
-      {(item.note || owner.languages.length > 0 || owner.bio) && (
-        <details className="p-1">
-          <summary className="flex min-h-11 cursor-pointer items-center px-2 text-sm font-semibold">About {name}</summary>
-          <div className="space-y-1 px-2 pb-2">
-            {item.note && <p>{item.note}</p>}
-            {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
-            {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
-          </div>
-        </details>
-      )}
+      {tip && <div className="absolute inset-x-3 top-16">{tip}</div>}
+      <div className="absolute right-2 top-2 rounded-full bg-black/50 text-white"><Menu items={menuItems(handlers)} toggleClassName="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/20" /></div>
+      <button type="button" aria-label={`About ${name}`} onClick={() => setSheet(true)} className="absolute bottom-4 right-4 inline-flex size-11 items-center justify-center rounded-full bg-white/25 text-white hover:bg-white/40">
+        <svg {...ICON} className="size-6"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.5v.01" /></svg>
+      </button>
     </article>
+    {/* Outside the article: its transform would otherwise become the sheet's frame instead of the screen. */}
+    {sheet && <ProfileSheet item={item} onClose={() => setSheet(false)} {...handlers} />}
+    </>
   )
 }
 
-/** One traveller in the list view. */
+/** One traveller in the list view: a flat row with a hairline divider. */
 export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: DeckItem; disabled: boolean }) {
   const { owner } = item
   const name = nameOrFallback(owner.name)
   return (
-    <li data-deck-item tabIndex={-1} className="card">
+    <li data-deck-item tabIndex={-1} className="border-b border-line py-4 last:border-b-0">
       <div className="flex gap-3">
-        <Avatar url={owner.photoUrl} name={owner.name} />
-        <div className="grow">
-          <h2 className="text-lg font-semibold">{name}</h2>
-          {owner.verified && <p className="inline-block rounded-full bg-primary-soft px-2 text-sm font-medium text-link">Verified</p>}
-          <p>{owner.age}, {GENDER_LABEL[owner.gender]}</p>
+        <Avatar url={owner.photoUrl} name={owner.name} className="size-18" />
+        <div className="min-w-0 grow">
+          <h2 className="text-[1.0625rem] leading-snug font-bold">{name}</h2>
+          {owner.verified && <Verified />}
+          <p className="text-sm text-muted">{owner.age}, {GENDER_LABEL[owner.gender]}</p>
         </div>
         <Menu items={menuItems(handlers)} />
       </div>
-      <p className="mt-2 font-medium">{item.sourceCity.name} → {item.destCity.name}</p>
-      <p>{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
-      {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
-      {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
-      <div className="mt-3 flex gap-3">
+      <p className="mt-2 font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
+      <p className="text-sm text-muted">{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
+      {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}
+      {owner.bio && <p className="break-words text-sm text-muted">{owner.bio}</p>}
+      <div className="mt-3 flex items-center gap-3">
         <SwipeButtons name={name} disabled={disabled} onSwipe={handlers.onSwipe} />
       </div>
     </li>

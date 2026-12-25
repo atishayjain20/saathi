@@ -13,6 +13,7 @@ afterEach(() => {
   cleanup()
   server.resetHandlers()
   clearTokens()
+  localStorage.clear() // guest trips and other stored values must not leak into the next test
   sockets.length = 0
   vi.useRealTimers()
   vi.restoreAllMocks()

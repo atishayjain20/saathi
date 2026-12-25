@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
 import { useAuth } from '../../auth'
-import { Avatar, ConfirmDialog, Dialog, LoadFailed, nameOrFallback } from '../../components'
-import { formatDate, isOpenTrip } from '../../dates'
+import { AlertIcon, Avatar, ConfirmDialog, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
+import { formatDate, formatDateRangeShort, isOpenTrip } from '../../dates'
 import ReportDialog from '../../ReportDialog'
 import { useApiData } from '../../useApiData'
 import { DeckCard, DeckRow, Photo, SwipeButtons, type Action } from './SwipeCard'
@@ -11,6 +11,7 @@ import { DeckCard, DeckRow, Photo, SwipeButtons, type Action } from './SwipeCard
 /** Ask for the next page when this few cards are left. */
 const LOW_WATER = 3
 const FLY_OFF_MS = 200
+const TIP_KEY = 'saathi.deckTipSeen'
 const NO_LONGER_AVAILABLE = 'That traveller is no longer available.'
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
@@ -19,7 +20,7 @@ interface Problem {
   verify?: boolean
 }
 
-function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
+function Deck({ tripId, destination, view }: { tripId: string; destination: string; view: 'cards' | 'list' }) {
   const [items, setItems] = useState<DeckItem[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -33,7 +34,8 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
   const [announcement, setAnnouncement] = useState('')
   const [problem, setProblem] = useState<Problem | null>(null)
   const { user } = useAuth()
-  const [match, setMatch] = useState<{ name: string; photoUrl: string | null; requestId: string } | null>(null)
+  const [match, setMatch] = useState<{ name: string; photoUrl: string | null; requestId: string; line: string } | null>(null)
+  const [tipSeen, setTipSeen] = useState(() => localStorage.getItem(TIP_KEY) === 'yes')
   const [dialog, setDialog] = useState<{ kind: 'report' | 'block'; owner: DeckItem['owner'] } | null>(null)
   const cursor = useRef<string | undefined>(undefined)
   const fetching = useRef(false)
@@ -93,7 +95,7 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
       remove((held) => held.id !== item.id)
       if (action === 'PASS') setSkips((n) => n + 1)
       if (result.matched) {
-        setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId })
+        setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId, line: `${item.sourceCity.name} → ${item.destCity.name}, ${formatDateRangeShort(item.dateFrom, item.dateTo)}` })
         setAnnouncement(`It's a match with ${name}`)
       } else {
         setAnnouncement(`${action === 'LIKE' ? 'Liked' : 'Skipped'} ${name}`)
@@ -143,11 +145,11 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
     onBlock: () => setDialog({ kind: 'block', owner: item.owner }),
   })
   const undoButton = skips > 0 && (
-    <button type="button" className="btn-secondary" disabled={busy} onClick={undo}>Undo skip</button>
+    <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={undo}>Undo skip</button>
   )
   const undoRound = skips > 0 && (
-    <button type="button" aria-label="Undo skip" disabled={busy} onClick={undo} className="inline-flex size-12 items-center justify-center rounded-full border border-line bg-surface text-ink shadow-fab transition-transform duration-100 active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
-      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>
+    <button type="button" aria-label="Undo skip" disabled={busy} onClick={undo} className="inline-flex size-11 items-center justify-center rounded-full border border-line-strong bg-surface text-ink shadow-fab motion-safe:transition-transform duration-100 motion-safe:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" /></svg>
     </button>
   )
   const top = items[0]
@@ -160,14 +162,19 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
           <div className="relative">
             {items[1] && (
               // The next card, only previewed: loading its photo now makes the swap instant.
-              <div aria-hidden="true" inert className="absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-3xl shadow-card">
+              <div aria-hidden="true" inert className="absolute inset-0 translate-y-3 scale-95 overflow-hidden rounded-3xl bg-surface-muted shadow-card">
                 <Photo item={items[1]} />
               </div>
             )}
-            <DeckCard key={top.id} item={top} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
+            <DeckCard key={top.id} item={top} tip={tipSeen ? null : (
+              <div role="note" className="flex items-center gap-3 rounded-2xl bg-ink p-3 pl-4 text-sm font-medium text-canvas shadow-card">
+                  <p className="grow">Swipe right to like, left to skip. Or use the buttons.</p>
+                  <button type="button" className="min-h-11 shrink-0 rounded-full px-3 font-bold underline" onClick={() => (localStorage.setItem(TIP_KEY, 'yes'), setTipSeen(true))}>Got it</button>
+                </div>
+            )} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
           </div>
           {/* Sticky, so Skip and Like stay on screen however tall the card is. */}
-          <div className="sticky bottom-16 z-10 mt-3 flex items-center justify-center gap-4 bg-linear-to-t from-canvas via-canvas to-transparent py-2 sm:bottom-0">
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-3 flex min-h-20 items-center justify-center gap-5 bg-linear-to-t from-canvas via-canvas to-transparent py-2 md:bottom-0">
             <SwipeButtons name={nameOrFallback(top.owner.name)} disabled={busy} onSwipe={(action) => swipe(top, action)} />
             {undoRound}
           </div>
@@ -183,13 +190,13 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
   } else if (loadError) {
     body = <LoadFailed messages={loadError} onRetry={() => setLoadError(null)} />
   } else if (!loaded || hasMore) {
-    body = <p role="status">Loading…</p>
+    body = <Loading rows={1} className="h-96" />
   } else {
     body = (
-      <div tabIndex={-1} data-deck-item className="card text-center">
-        <p className="font-medium">No more travellers for this trip right now</p>
-        <p className="mt-1">Check back later, as new trips are posted.</p>
-        {undoButton && <div className="mt-3">{undoButton}</div>}
+      <div tabIndex={-1} data-deck-item>
+        <EmptyState city={destination} title="No more travellers for this trip right now" action={undoButton}>
+          <p>Check back later, as new trips are posted.</p>
+        </EmptyState>
       </div>
     )
   }
@@ -199,23 +206,23 @@ function Deck({ tripId, view }: { tripId: string; view: 'cards' | 'list' }) {
     <div ref={area}>
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
       {problem && (
-        <div role="alert" className="error">
-          {problem.messages.map((message) => <p key={message}>{message}</p>)}
-          {problem.verify && <Link to="/verify" className="underline">Verify now</Link>}
+        <div role="alert" className="error mt-3 rounded-2xl bg-warn-soft p-3 text-ink">
+          {problem.messages.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
+          {problem.verify && <Link to="/verify" className="inline-flex min-h-11 items-center font-bold text-link underline">Verify now</Link>}
         </div>
       )}
       <div className="mt-3">{body}</div>
-
       {match && (
         <Dialog title="It's a match!" variant="celebrate" onClose={() => setMatch(null)}>
           <div className="flex justify-center -space-x-4 motion-safe:animate-pop">
-            <Avatar url={user!.photoUrl} name={user!.name} className="size-28 ring-4 ring-white" />
-            <Avatar url={match.photoUrl} name={match.name} className="size-28 ring-4 ring-white" />
+            <Avatar url={user!.photoUrl} name={user!.name} className="size-30 ring-4 ring-white" />
+            <Avatar url={match.photoUrl} name={match.name} className="size-30 ring-4 ring-white" />
           </div>
-          <p className="mt-4">You and {match.name} both liked each other's trips. You can chat now.</p>
-          <div className="mt-6 flex flex-col gap-3">
-            <Link to={`/chat/${match.requestId}`} className="btn bg-white text-pop-from hover:bg-white/90">Start chatting</Link>
-            <button type="button" className="inline-flex min-h-11 items-center justify-center rounded-full border-2 border-white px-5 py-2 font-semibold text-white hover:bg-white/10" onClick={() => setMatch(null)}>Keep swiping</button>
+          <p className="mt-5 text-lg">You and {match.name} both liked each other's trips. You can chat now.</p>
+          <p className="mt-1 font-bold">{match.line}</p>
+          <div className="mt-8 flex flex-col gap-2">
+            <Link to={`/chat/${match.requestId}`} className="btn bg-[#17211f] text-white hover:bg-black">Start chatting</Link>
+            <button type="button" className="inline-flex min-h-13 items-center justify-center rounded-full px-5 font-bold underline underline-offset-4 hover:bg-black/10" onClick={() => setMatch(null)}>Keep swiping</button>
           </div>
         </Dialog>
       )}
@@ -246,7 +253,7 @@ export default function Search() {
 
   let content
   if (loading) {
-    content = <p role="status">Loading…</p>
+    content = <Loading rows={1} className="h-96" />
   } else if (error) {
     content = <LoadFailed messages={error} onRetry={retry} />
   } else {
@@ -254,44 +261,42 @@ export default function Search() {
     const current = open.find((trip) => trip.id === params.get('trip')) ?? open[0]
     content = current ? (
       <>
-        <div className="flex items-end gap-2">
+        <div className="flex items-center gap-2">
           <div className="min-w-0 grow">
-            <label htmlFor="trip" className="label sr-only sm:not-sr-only">Your trip</label>
-            <select id="trip" className="field" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
+            <label htmlFor="trip" className="sr-only">Your trip</label>
+            <select id="trip" className="field min-h-12 rounded-full px-3 text-sm font-semibold" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
               {open.map((trip) => (
-                <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom)}</option>
+                <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom).replace(/ \d{4}$/, '')}</option>
               ))}
             </select>
           </div>
-          <div role="group" aria-label="View" className="flex gap-2">
+          <div role="group" aria-label="View" className="flex rounded-full bg-surface-muted p-1">
             {(['cards', 'list'] as const).map((value) => (
               <button
                 key={value}
                 type="button"
                 aria-pressed={view === value}
                 onClick={() => setView(value)}
-                className={`inline-flex min-h-11 items-center rounded-full border px-3 font-medium sm:px-4 ${view === value ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`}
+                className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-bold ${view === value ? 'bg-primary text-on-primary' : 'text-ink'}`}
               >
                 {value === 'cards' ? 'Cards' : 'List'}
               </button>
             ))}
           </div>
         </div>
-        <Deck key={current.id} tripId={current.id} view={view} />
+        <Deck key={current.id} tripId={current.id} destination={current.destCity.name} view={view} />
       </>
     ) : (
-      <div className="card">
-        <p className="font-medium">Post your trip to start matching</p>
-        <p className="mt-1">Travellers are matched on trips: the same destination and overlapping dates, from any starting city.</p>
-        <Link to="/trips/new" className="btn mt-3">Post a trip</Link>
-      </div>
+      <EmptyState title="Post your trip to start matching" action={<Link to="/trips/new" className="btn">Post a trip</Link>}>
+        <p>Travellers are matched on trips: the same destination and overlapping dates, from any starting city.</p>
+      </EmptyState>
     )
   }
 
   return (
     <div>
-      <h1 className="sr-only text-2xl font-bold sm:not-sr-only">Find travellers</h1>
-      <div className="sm:mt-4">{content}</div>
+      <h1 className="sr-only">Find travellers</h1>
+      <div>{content}</div>
     </div>
   )
 }

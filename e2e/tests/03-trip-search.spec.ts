@@ -60,7 +60,10 @@ test('the deck card shows the traveller and the trip', async ({ browser }) => {
   const page = await openPage(browser, viewer, '/search')
   const card = page.getByRole('article', { name: owner.name, exact: true })
   await expect(card).toContainText('Udaipur → Rishikesh')
-  await expect(card).toContainText('Speaks English')
+  // Languages are in the profile sheet behind the card's "About" button.
+  await card.getByRole('button', { name: `About ${owner.name}` }).click()
+  await expect(page.getByRole('dialog', { name: owner.name })).toContainText('Speaks English')
+  await page.getByRole('button', { name: 'Close' }).click()
   await expect(card.getByRole('img', { name: `Photo of ${owner.name}` })).toBeVisible()
 })
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorMessages } from '../api'
-import { ErrorList, LoadFailed, nameOrFallback } from '../components'
+import { Avatar, EmptyState, ErrorList, LoadFailed, Loading, nameOrFallback } from '../components'
 import { formatDateTime } from '../dates'
 import { useRealtime, type NotificationItem } from '../realtime'
 
@@ -37,26 +37,39 @@ export default function Notifications() {
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">Notifications</h1>
+        <h1 className="h1">Notifications</h1>
         {notifications && notifications.unreadCount > 0 && (
-          <button type="button" className="btn-secondary" disabled={busy} onClick={markAllRead}>Mark all read</button>
+          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={markAllRead}>Mark all read</button>
         )}
       </div>
       <div className="mt-4">
         <ErrorList messages={errors} />
-        {!notifications && !notificationsError && <p role="status">Loading…</p>}
+        {!notifications && !notificationsError && <Loading />}
         {!notifications && notificationsError && <LoadFailed messages={notificationsError} onRetry={reloadNotifications} />}
-        {notifications && notifications.items.length === 0 && <p>No notifications yet.</p>}
+        {notifications && notifications.items.length === 0 && (
+          <EmptyState title="No notifications yet.">
+            <p>Matches and new messages show up here.</p>
+          </EmptyState>
+        )}
         {notifications && notifications.items.length > 0 && (
-          <ul className="space-y-3">
+          <ul>
             {notifications.items.map((item) => {
               const { text, to } = describe(item)
               return (
                 <li key={item.id}>
-                  <Link to={to} className={`card block hover:bg-surface-muted ${item.read ? '' : 'border-primary'}`}>
-                    <span className={item.read ? '' : 'font-semibold'}>{text}</span>
-                    {!item.read && <span className="ml-2 rounded-full bg-primary-soft px-2 text-sm font-medium text-link">New</span>}
-                    <span className="mt-1 block text-sm text-muted">{formatDateTime(item.createdAt)}</span>
+                  <Link to={to} className="flex min-h-18 items-center gap-3 border-b border-line py-3 hover:bg-surface-muted">
+                    <Avatar url={null} name={item.otherUser.name} className="size-12" />
+                    <span className="min-w-0 grow">
+                      <span className={`block text-[1.0625rem] leading-snug ${item.read ? '' : 'font-bold'}`}>{text}</span>
+                      <span className="block text-sm text-muted">{formatDateTime(item.createdAt)}</span>
+                    </span>
+                    {/* A dot for sighted readers and the word "unread" for everyone else, so it is not colour alone. */}
+                    {!item.read && (
+                      <>
+                        <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-badge" />
+                        <span className="sr-only">unread</span>
+                      </>
+                    )}
                   </Link>
                 </li>
               )

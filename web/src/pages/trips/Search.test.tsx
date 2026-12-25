@@ -93,14 +93,30 @@ describe('Find travellers (deck)', () => {
   })
 
   describe('the card', () => {
-    it('shows photo, name, age, gender, Verified, their route and dates, mode, languages and bio', async () => {
+    it('shows photo, name, age, Verified, their route and dates, and mode on the card', async () => {
       serveDeck([deckItem('d1', { note: 'Window seat please' })])
       renderApp('/search')
       const card = await topCard()
       expect(within(card).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/d1.jpg`)
-      for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus', 'English, Hindi', 'Pune, Maharashtra', 'Love hill stations and chai.', 'Window seat please']) {
+      for (const text of ['Meera Nair, 29', 'Verified', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus']) {
         expect(card).toHaveTextContent(text)
       }
+    })
+
+    it('puts gender, home city, languages, bio and the note in the profile sheet behind "About"', async () => {
+      serveDeck([deckItem('d1', { note: 'Window seat please' })])
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      expect(card).not.toHaveTextContent('Love hill stations and chai.')
+      await user.click(within(card).getByRole('button', { name: 'About Meera Nair' }))
+      const sheet = await screen.findByRole('dialog', { name: 'Meera Nair' })
+      for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', 'English, Hindi', 'Pune, Maharashtra', 'Love hill stations and chai.', 'Window seat please']) {
+        expect(sheet).toHaveTextContent(text)
+      }
+      await user.click(within(sheet).getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(within(card).getByRole('button', { name: 'About Meera Nair' })).toHaveFocus()
     })
 
     it('leaves out Verified, bio and languages when missing, and shows "Unnamed user" for no name', async () => {

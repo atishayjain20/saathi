@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { api, errorMessages, type City, type Gender, type User } from '../api'
 import { useAuth } from '../auth'
 import CityPicker from '../CityPicker'
+import { AlertIcon, Verified } from '../components'
+import { useGuestTrips } from '../guestTrips'
 import { ageFrom } from '../dates'
 import { uploadImage, validateImageFile } from '../image'
 import { isAdult, latestAdultDob } from '../validation'
@@ -33,6 +35,7 @@ const FIELDS: [Field, string][] = [
 export default function Profile() {
   const { user, setUser } = useAuth()
   const navigate = useNavigate()
+  const savedTrips = useGuestTrips().length
   const [name, setName] = useState(user!.name ?? '')
   const [dob, setDob] = useState(user!.dob?.slice(0, 10) ?? '')
   const [gender, setGender] = useState<Gender | null>(user!.gender)
@@ -101,19 +104,24 @@ export default function Profile() {
     }
   }
 
-  const fieldError = (field: Field) => errors[field] && <p id={`${field}-error`} className="error">{errors[field]}</p>
+  const fieldError = (field: Field) => errors[field] && <p id={`${field}-error`} className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors[field]}</p>
   /** Space-separated ids of the hint and the error, so a screen reader reads both. */
   const describedBy = (field: Field, hintId?: string) =>
     [hintId, errors[field] && `${field}-error`].filter(Boolean).join(' ') || undefined
   const chip = (on: boolean) =>
-    `min-h-11 rounded-full border px-4 text-base disabled:border-line disabled:bg-surface-muted disabled:text-muted ${on ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
+    `inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-base disabled:border-line disabled:bg-surface-muted disabled:text-muted ${on ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">{user!.profileComplete ? 'Edit your profile' : 'Set up your profile'}</h1>
+      <h1 className="h1">{user!.profileComplete ? 'Edit your profile' : 'Set up your profile'}</h1>
       <p className="mt-1 text-muted">Other travellers see this once you connect. All fields except bio are required.</p>
-      <form onSubmit={save} noValidate className="mt-5 space-y-4">
-        <section aria-label="Profile preview" className="card overflow-hidden p-0">
+      {!user!.profileComplete && savedTrips > 0 && (
+        <p className="mt-3 rounded-2xl bg-primary-soft p-3 text-sm font-medium">
+          You have {savedTrips} {savedTrips === 1 ? 'trip' : 'trips'} saved on this phone. {savedTrips === 1 ? 'It' : 'They'} will be added to your account when you finish your profile.
+        </p>
+      )}
+      <form onSubmit={save} noValidate className="mt-6 space-y-8">
+        <section aria-label="Profile preview" className="overflow-hidden rounded-3xl bg-surface">
           <div className="relative h-64 sm:h-80">
             {shownPhoto ? (
               <img src={shownPhoto} alt="Your profile photo" className="size-full object-cover" />
@@ -123,7 +131,7 @@ export default function Profile() {
             <div className="absolute inset-x-0 bottom-0 space-y-1 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-3xl font-extrabold tracking-tight">{trimmedName || 'Your name'}</p>
-                {user!.verificationStatus === 'APPROVED' && <p className="rounded-full bg-primary-soft px-2 text-sm font-semibold text-link">Verified</p>}
+                {user!.verificationStatus === 'APPROVED' && <Verified />}
               </div>
               {previewLine && <p>{previewLine}</p>}
             </div>
@@ -136,8 +144,8 @@ export default function Profile() {
           </div>
         </section>
 
-        <section aria-labelledby="about-heading" className="card space-y-5">
-          <h2 id="about-heading" className="text-lg font-semibold">About you</h2>
+        <section aria-labelledby="about-heading" className="space-y-5 border-t border-line pt-6">
+          <h2 id="about-heading" className="text-xl font-bold">About you</h2>
           <div>
             <label htmlFor="name" className="label">Name</label>
             <input id="name" className="field" autoComplete="name" maxLength={NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} aria-describedby={describedBy('name')} aria-invalid={!!errors.name || undefined} />
@@ -154,7 +162,7 @@ export default function Profile() {
             <legend className="label">Gender</legend>
             <div className="space-y-2">
               {GENDERS.map(({ value, label }) => (
-                <label key={value} htmlFor={`gender-${value}`} className="flex min-h-11 items-center gap-3 rounded-xl border border-line px-3 py-2">
+                <label key={value} htmlFor={`gender-${value}`} className="flex min-h-13 items-center gap-3 rounded-2xl border border-line-strong bg-surface px-4 py-2">
                   <input id={`gender-${value}`} type="radio" name="gender" value={value} className="size-5 accent-primary" checked={gender === value} onChange={() => setGender(value)} />
                   {label}
                 </label>
@@ -170,7 +178,7 @@ export default function Profile() {
           </div>
         </section>
 
-        <section className="card">
+        <section className="border-t border-line pt-6">
           <fieldset aria-describedby={describedBy('languages', 'languages-hint')}>
             <legend className="label">Languages you speak</legend>
             <p id="languages-hint" className="hint mb-2">Pick up to {LANGUAGES_MAX} ({languages.length} picked).</p>
@@ -187,6 +195,7 @@ export default function Profile() {
                     className={chip(on)}
                     onClick={() => setLanguages(on ? languages.filter((l) => l !== language) : [...languages, language])}
                   >
+                    {on && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
                     {language}
                   </button>
                 )
@@ -196,23 +205,25 @@ export default function Profile() {
           </fieldset>
         </section>
 
-        <section className="card">
+        <section className="border-t border-line pt-6">
           <label htmlFor="bio" className="label">Bio (optional)</label>
-          <textarea id="bio" className="field" rows={4} maxLength={BIO_MAX} value={bio} onChange={(e) => setBio(e.target.value)} aria-describedby="bio-count" />
+          <textarea id="bio" className="field" rows={4} maxLength={BIO_MAX} placeholder="What are you like to travel with?" value={bio} onChange={(e) => setBio(e.target.value)} aria-describedby="bio-count" />
           <p id="bio-count" className="hint text-right">{`${bio.length} / ${BIO_MAX}`}</p>
         </section>
 
         {changesIdDetails && (
-          <p role="status" className="card border-warn-line text-sm">
+          <p role="status" className="rounded-2xl border border-warn-line bg-warn-soft p-4 text-sm">
             Changing these sends your ID for re-check.
           </p>
         )}
         {formErrors.length > 0 && (
           <div role="alert" className="error">
-            {formErrors.map((message) => <p key={message}>{message}</p>)}
+            {formErrors.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
           </div>
         )}
-        <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-5 bg-canvas px-5 py-3 shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] md:static md:mx-0 md:px-0 md:shadow-none">
+          <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
+        </div>
       </form>
     </div>
   )

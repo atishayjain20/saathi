@@ -4,11 +4,11 @@ import type { ReactNode } from 'react'
 
 function LegalPage({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return (
-    <article>
-      <p role="note" className="mb-4 rounded-lg border border-warn-line bg-warn-soft p-3 font-medium">Draft — needs legal review before launch</p>
-      <h1 className="text-2xl font-bold">{title}</h1>
+    <article className="leading-relaxed [&_a]:underline">
+      <p role="note" className="mb-4 rounded-2xl border border-warn-line bg-warn-soft p-3 font-medium">Draft — needs legal review before launch</p>
+      <h1 className="h1">{title}</h1>
       <p className="hint">Last updated: {updated}</p>
-      <div className="mt-4 space-y-6">{children}</div>
+      <div className="mt-4 space-y-8">{children}</div>
     </article>
   )
 }
@@ -16,14 +16,14 @@ function LegalPage({ title, updated, children }: { title: string; updated: strin
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <h2 className="text-xl font-bold">{title}</h2>
       {children}
     </section>
   )
 }
 
 const bullets = (items: string[]) => (
-  <ul className="list-disc space-y-1 pl-5">
+  <ul className="list-disc space-y-2 pl-5">
     {items.map((item) => <li key={item}>{item}</li>)}
   </ul>
 )

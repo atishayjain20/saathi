@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { api, ApiError, type Tokens, type User } from '../api'
 import { useAuth } from '../auth'
+import { AlertIcon } from '../components'
+import { DestinationPhoto } from '../destinations'
+import { useGuestTrips } from '../guestTrips'
 import { isValidIndianMobile } from '../validation'
 
 const RESEND_AFTER_SECONDS = 30
@@ -28,8 +31,19 @@ function verifyOtpMessage(error: unknown) {
   return 'We could not check the code. Check your connection and try again.'
 }
 
+/** Where to go after logging in: the page the person was sent from, if it is a page of this app. */
+function returnPath(state: unknown) {
+  const from = (state as { from?: unknown } | null)?.from
+  return typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && !from.startsWith('/login') ? from : null
+}
+
+/** An error line: icon and words, so it does not rely on colour. */
+const ErrorLine = ({ children }: { children: string }) => <p role="alert" className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{children}</p>
+
 export default function Login() {
-  const { user, ready, notice, signIn } = useAuth()
+  const { user, ready, notice, signIn, acknowledgeSessionEnd } = useAuth()
+  const from = returnPath(useLocation().state)
+  const savedTrips = useGuestTrips().length
   const [step, setStep] = useState<'phone' | 'code'>('phone')
   const [digits, setDigits] = useState('')
   const [code, setCode] = useState('')
@@ -42,13 +56,15 @@ export default function Login() {
   const [resendAt, setResendAt] = useState(0)
   const [now, setNow] = useState(() => Date.now())
 
+  useEffect(acknowledgeSessionEnd, [acknowledgeSessionEnd]) // the notice is on screen now; guest pages open again
+
   useEffect(() => {
     if (step !== 'code') return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [step])
 
-  if (ready && user) return <Navigate to="/home" replace />
+  if (ready && user) return <Navigate to={from ?? '/home'} replace />
 
   const secondsLeft = Math.max(0, Math.ceil((resendAt - now) / 1000))
   const phone = `+91${digits}`
@@ -104,84 +120,94 @@ export default function Login() {
   }
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold">Log in</h1>
-      {notice && <p role="alert" className="error mt-2">{notice}</p>}
-      {step === 'phone' ? (
-        <form onSubmit={sendOtp} noValidate className="mt-4 space-y-4">
-          <div>
-            <label htmlFor="phone" className="label">Mobile number</label>
-            <div className="flex gap-2">
-              <span className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface-muted px-3 text-base">+91</span>
+    // A photo on top, then the form on a rounded panel that overlaps it. Centred and narrow on a wide screen.
+    <div className="mx-auto max-w-sm">
+      <DestinationPhoto city="Goa" eager className="-mx-5 h-52 md:mx-0 md:rounded-3xl" />
+      <div className="relative -mx-5 -mt-8 rounded-t-3xl bg-canvas px-5 pt-6 md:mx-0 md:mt-4 md:px-0">
+        {from && (
+          <p role="status" className="mb-3 rounded-2xl bg-primary-soft p-3 text-sm font-medium">
+            Log in to find travellers and chat.{savedTrips > 0 && ' Trips saved on this phone will be added to your account.'}
+          </p>
+        )}
+        <h1 className="h1">Log in</h1>
+        <p className="mt-1 text-muted">Use your mobile number. No password needed.</p>
+        {notice && <ErrorLine>{notice}</ErrorLine>}
+        {step === 'phone' ? (
+          <form onSubmit={sendOtp} noValidate className="mt-4 space-y-4">
+            <div>
+              <label htmlFor="phone" className="label">Mobile number</label>
+              <div className="flex gap-2">
+                <span className="inline-flex min-h-13 items-center rounded-2xl border border-line-strong bg-surface-muted px-4 text-base font-semibold">+91</span>
+                <input
+                  id="phone"
+                  className="field"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  value={digits}
+                  onChange={(e) => setDigits(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  aria-describedby="phone-hint"
+                  aria-invalid={error ? true : undefined}
+                />
+              </div>
+              <p id="phone-hint" className="hint">We will send a one-time code (OTP) by SMS.</p>
+            </div>
+            {error && <ErrorLine>{error}</ErrorLine>}
+            <button type="submit" className="btn w-full" disabled={busy}>Send OTP</button>
+          </form>
+        ) : (
+          <form onSubmit={verifyOtp} noValidate className="mt-4 space-y-4">
+            <p>
+              We sent a code to <strong>+91 {digits}</strong>.{' '}
+              <button type="button" className="min-h-11 font-medium text-link underline" onClick={() => { setStep('phone'); setError('') }}>
+                Change number
+              </button>
+            </p>
+            <div>
+              <label htmlFor="code" className="label">6-digit code</label>
               <input
-                id="phone"
-                className="field"
-                type="tel"
+                id="code"
+                className="field tracking-widest"
                 inputMode="numeric"
-                autoComplete="tel-national"
-                value={digits}
-                onChange={(e) => setDigits(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                aria-describedby="phone-hint"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 aria-invalid={error ? true : undefined}
               />
             </div>
-            <p id="phone-hint" className="hint">We will send a one-time code (OTP) by SMS.</p>
-          </div>
-          {error && <p role="alert" className="error">{error}</p>}
-          <button type="submit" className="btn w-full" disabled={busy}>Send OTP</button>
-        </form>
-      ) : (
-        <form onSubmit={verifyOtp} noValidate className="mt-4 space-y-4">
-          <p>
-            We sent a code to <strong>+91 {digits}</strong>.{' '}
-            <button type="button" className="min-h-11 font-medium text-link underline" onClick={() => { setStep('phone'); setError('') }}>
-              Change number
-            </button>
-          </p>
-          <div>
-            <label htmlFor="code" className="label">6-digit code</label>
-            <input
-              id="code"
-              className="field tracking-widest"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              aria-invalid={error ? true : undefined}
-            />
-          </div>
-          {needsConsent && (
-            <label className="flex min-h-11 items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-1 size-6 shrink-0 accent-primary"
-                checked={agreed}
-                onChange={(e) => (setAgreed(e.target.checked), setConsentMissing(false))}
-                aria-invalid={consentMissing ? true : undefined}
-              />
-              <span>
-                I am 18 or older and agree to the{' '}
-                <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
-                <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>
-              </span>
-            </label>
-          )}
-          {error && <p role="alert" className="error">{error}</p>}
-          <button type="submit" className="btn w-full" disabled={busy}>Verify and log in</button>
-          {secondsLeft > 0 ? (
-            <p className="hint">You can resend in {secondsLeft} s</p>
-          ) : (
-            <button type="button" className="btn-secondary w-full" onClick={() => sendOtp()} disabled={busy}>
-              Resend OTP
-            </button>
-          )}
-        </form>
-      )}
-      <p className="hint mt-4">
-        By continuing you agree to the{' '}
-        <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
-        <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>.
-      </p>
+            {needsConsent && (
+              <label className="flex min-h-11 items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-6 shrink-0 accent-primary"
+                  checked={agreed}
+                  onChange={(e) => (setAgreed(e.target.checked), setConsentMissing(false))}
+                  aria-invalid={consentMissing ? true : undefined}
+                />
+                <span>
+                  I am 18 or older and agree to the{' '}
+                  <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
+                  <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>
+                </span>
+              </label>
+            )}
+            {error && <ErrorLine>{error}</ErrorLine>}
+            <button type="submit" className="btn w-full" disabled={busy}>Verify and log in</button>
+            {secondsLeft > 0 ? (
+              <p className="hint">You can resend in {secondsLeft} s</p>
+            ) : (
+              <button type="button" className="btn-secondary w-full" onClick={() => sendOtp()} disabled={busy}>
+                Resend OTP
+              </button>
+            )}
+          </form>
+        )}
+        <p className="hint mt-4">
+          By continuing you agree to the{' '}
+          <Link to="/terms" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Terms</Link> and{' '}
+          <Link to="/privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-link underline">Privacy Policy</Link>.
+        </p>
+      </div>
     </div>
   )
 }

@@ -30,7 +30,7 @@ describe('Chats page', () => {
     renderApp('/requests')
     const meera = await screen.findByRole('article', { name: 'Meera Nair' })
     expect(within(meera).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/o1.jpg`)
-    for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', '20–24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
+    for (const text of ['Verified', 'Jaipur → Manali', '20–24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
     expect(within(meera).getByRole('link', { name: /open chat/i })).toHaveAttribute('href', '/chat/r1')
     expect(within(meera).getByText('3 new')).toBeInTheDocument()
   })

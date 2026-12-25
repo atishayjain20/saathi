@@ -1,4 +1,5 @@
 import CityPicker from '../../CityPicker'
+import { AlertIcon } from '../../components'
 import type { City, LookingFor } from '../../api'
 import type { TripErrors } from '../../validation'
 
@@ -31,13 +32,13 @@ interface Props {
 
 /** The "Where" and "When" sections of the trip form: cities and dates. */
 export function RouteFields({ route, onChange, errors, minDate, maxDate }: Props) {
-  const error = (field: keyof TripErrors) => errors[field] && <p id={`${field}-error`} className="error">{errors[field]}</p>
+  const error = (field: keyof TripErrors) => errors[field] && <p id={`${field}-error`} className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors[field]}</p>
   const describedBy = (field: keyof TripErrors) => (errors[field] ? `${field}-error` : undefined)
 
   return (
     <>
-      <section aria-labelledby="where-heading" className="card space-y-4">
-        <h2 id="where-heading" className="text-lg font-semibold">Where</h2>
+      <section aria-labelledby="where-heading" className="space-y-4">
+        <h2 id="where-heading" className="text-xl font-bold">Where</h2>
         <div>
           <label htmlFor="source" className="label">Leaving from</label>
           <CityPicker id="source" value={route.source} onChange={(source) => onChange({ ...route, source })} describedBy={describedBy('source')} invalid={!!errors.source} />
@@ -49,9 +50,9 @@ export function RouteFields({ route, onChange, errors, minDate, maxDate }: Props
           {error('dest')}
         </div>
       </section>
-      <section aria-labelledby="when-heading" className="card space-y-4">
-        <h2 id="when-heading" className="text-lg font-semibold">When</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
+      <section aria-labelledby="when-heading" className="space-y-4 border-t border-line pt-6">
+        <h2 id="when-heading" className="text-xl font-bold">When</h2>
+        <div className="grid grid-cols-2 gap-3 max-[359px]:grid-cols-1">
           <div>
             <label htmlFor="dateFrom" className="label">Start date</label>
             <input id="dateFrom" className="field" type="date" min={minDate} max={maxDate} value={route.dateFrom} onChange={(e) => onChange({ ...route, dateFrom: e.target.value })} aria-describedby={describedBy('dateFrom')} aria-invalid={!!errors.dateFrom || undefined} />

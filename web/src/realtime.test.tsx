@@ -24,7 +24,7 @@ describe('chat socket', () => {
 
   it('does not connect for a visitor who is not logged in', async () => {
     renderApp('/')
-    await screen.findByRole('link', { name: /get started/i })
+    await screen.findAllByRole('link', { name: /plan a trip/i })
     expect(sockets).toHaveLength(0)
   })
 
@@ -32,8 +32,8 @@ describe('chat socket', () => {
     signedInAs(completeUser)
     server.use(http.post(`${API}/auth/logout`, () => new HttpResponse(null, { status: 204 })))
     const user = userEvent.setup()
-    renderApp('/home')
-    await screen.findByText(/hi, asha/i)
+    renderApp('/me')
+    await screen.findByRole('heading', { name: /asha rao/i })
     const socket = await connectedSocket()
     await user.click(screen.getByRole('button', { name: 'Log out' }))
     await screen.findByRole('heading', { name: /log in/i })
@@ -221,8 +221,8 @@ describe('chat socket', () => {
     it('stops retrying after logout', async () => {
       signedInAs(completeUser)
       server.use(http.post(`${API}/auth/logout`, () => new HttpResponse(null, { status: 204 })))
-      renderApp('/home')
-      await screen.findByText(/hi, asha/i)
+      renderApp('/me')
+      await screen.findByRole('heading', { name: /asha rao/i })
       const socket = await connectedSocket()
       vi.useFakeTimers({ shouldAdvanceTime: true })
       let refreshes = 0

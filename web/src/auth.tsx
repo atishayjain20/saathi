@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { clearGuestTrips } from './guestTrips'
 import { api, ApiError, clearTokens, getRefreshToken, saveTokens, setOnSessionExpired, type Tokens, type User } from './api'
 
 interface Auth {
@@ -9,6 +10,11 @@ interface Auth {
   unreachable: boolean
   /** Why the user was signed out against their will, shown on the login page. */
   notice: string | null
+  /** The session ended against the person's will and they have not seen the login page yet; guest pages then lead there first. */
+  sessionEnded: boolean
+  /** The person chose to log out and has not seen the login page yet; a protected page then must not remember where they were. */
+  loggedOut: boolean
+  acknowledgeSessionEnd: () => void
   retry: () => void
   signIn: (tokens: Tokens, user: User) => void
   signOut: () => void
@@ -24,6 +30,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(!getRefreshToken())
   const [unreachable, setUnreachable] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [sessionEnded, setSessionEnded] = useState(false)
+  const [loggedOut, setLoggedOut] = useState(false)
+  const acknowledgeSessionEnd = useCallback(() => (setSessionEnded(false), setLoggedOut(false)), [])
 
   // No access token after a reload: /me gets a 401, the wrapper refreshes, then retries.
   const loadSession = useCallback(() => {
@@ -38,8 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnSessionExpired((message) => {
+      clearGuestTrips() // same reason as log out: the next person on this phone must not upload them
       setUser(null)
       setNotice(message ?? null)
+      setSessionEnded(true)
     })
     if (getRefreshToken()) loadSession()
   }, [loadSession])
@@ -53,24 +64,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback((tokens: Tokens, signedInUser: User) => {
     saveTokens(tokens)
     setNotice(null)
+    setSessionEnded(false)
+    setLoggedOut(false)
     setUser(signedInUser)
   }, [])
 
+  // Trips still on the device did not reach this person's account; they must not show up for the next person on a shared phone.
   const endSession = useCallback(() => {
     clearTokens()
+    clearGuestTrips()
     setUser(null)
   }, [])
 
   const signOut = useCallback(() => {
     const refreshToken = getRefreshToken()
+    setLoggedOut(true)
     endSession()
     // Tell the server in the background; the user is already signed out here whatever it answers.
     if (refreshToken) api('/auth/logout', { method: 'POST', body: { refreshToken } }).catch(() => {})
   }, [endSession])
 
   const value = useMemo(
-    () => ({ user, ready, unreachable, notice, retry, signIn, signOut, endSession, setUser }),
-    [user, ready, unreachable, notice, retry, signIn, signOut, endSession],
+    () => ({ user, ready, unreachable, notice, sessionEnded, loggedOut, acknowledgeSessionEnd, retry, signIn, signOut, endSession, setUser }),
+    [user, ready, unreachable, notice, sessionEnded, loggedOut, acknowledgeSessionEnd, retry, signIn, signOut, endSession],
   )
   return <AuthContext value={value}>{children}</AuthContext>
 }

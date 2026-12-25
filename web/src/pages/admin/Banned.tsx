@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, ApiError, errorMessages } from '../../api'
-import { Avatar, Card, CardList, LoadFailed, nameOrFallback } from '../../components'
+import { Avatar, Card, CardList, LoadFailed, Loading, nameOrFallback } from '../../components'
 import { formatDateTime } from '../../dates'
 import { useApiData } from '../../useApiData'
 
@@ -37,7 +37,7 @@ function BannedCard({ user, onDone, onReload }: { user: BannedUser; onDone: () =
       <div className="flex gap-3">
         <Avatar url={user.photoUrl} name={user.name} />
         <div>
-          <h2 className="text-lg font-semibold">{name}</h2>
+          <h2 className="text-[1.0625rem] font-bold">{name}</h2>
           <p className="hint">Banned {formatDateTime(user.bannedAt)}</p>
           {user.banReason && <p>{user.banReason}</p>}
         </div>
@@ -66,7 +66,7 @@ function BannedCard({ user, onDone, onReload }: { user: BannedUser; onDone: () =
 export default function Banned() {
   const { data, error, loading, setData, retry } = useApiData<BannedUser[]>('/admin/users?banned=true')
 
-  if (loading) return <p role="status">Loading…</p>
+  if (loading) return <Loading />
   if (error) return <LoadFailed messages={error} onRetry={retry} />
   return (
     <CardList

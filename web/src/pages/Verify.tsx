@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { api, errorMessages, type IdType, type User } from '../api'
 import { useAuth } from '../auth'
+import { AlertIcon } from '../components'
 import { uploadImage, validateImageFile } from '../image'
 import { ID_TYPES } from '../labels'
 import { sanitizeLast4 } from '../validation'
@@ -46,13 +47,20 @@ export default function Verify() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Verify your ID</h1>
+      <h1 className="h1">Verify your ID</h1>
       <p className="mt-1 text-muted">
         Only verified travellers can like others. We check each ID by hand, usually within 24 hours.
       </p>
 
       {status !== 'NONE' && (
-        <div role="status" className="card mt-4">
+        <div role="status" className="mt-5 flex items-start gap-4 rounded-3xl bg-surface p-5">
+          {/* One icon per state, so the status is not shown by colour alone. */}
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-14 shrink-0 text-primary" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            {status === 'PENDING' && <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}
+            {status === 'APPROVED' && <><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>}
+            {status === 'REJECTED' && <><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M12 8v5M12 16.5v.01" /></>}
+          </svg>
+          <div>
           {status === 'PENDING' && <p>Your ID is under review. We will finish within 24 hours.</p>}
           {status === 'APPROVED' && <p>You are verified. You can like travellers.</p>}
           {status === 'REJECTED' && <p>Your ID was rejected. Upload a clearer image or a different ID and try again.</p>}
@@ -60,11 +68,12 @@ export default function Verify() {
           {user!.idNumberMasked && (
             <p className="mt-1 text-sm text-muted">{idLabel}: {user!.idNumberMasked}</p>
           )}
+          </div>
         </div>
       )}
 
       {canSubmit && (
-        <form onSubmit={submit} noValidate className="mt-5 space-y-5">
+        <form onSubmit={submit} noValidate className="mt-6 space-y-6">
           <div>
             <label htmlFor="idType" className="label">ID type</label>
             <select id="idType" className="field" value={idType} onChange={(e) => setIdType(e.target.value as IdType)}>
@@ -97,7 +106,7 @@ export default function Verify() {
               }}
             />
             <p id="image-hint" className="hint">JPEG, PNG or WebP. Large photos are shrunk before upload. Only our verification team can see it.</p>
-            {errors.image && <p id="image-error" className="error">{errors.image}</p>}
+            {errors.image && <p id="image-error" className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors.image}</p>}
           </div>
 
           <div>
@@ -116,15 +125,17 @@ export default function Verify() {
               aria-invalid={!!errors.last4 || undefined}
             />
             <p id="last4-hint" className="hint">We never store your full ID number, only these 4 characters.</p>
-            {errors.last4 && <p id="last4-error" className="error">{errors.last4}</p>}
+            {errors.last4 && <p id="last4-error" className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors.last4}</p>}
           </div>
 
           {formErrors.length > 0 && (
             <div role="alert" className="error">
-              {formErrors.map((message) => <p key={message}>{message}</p>)}
+              {formErrors.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
             </div>
           )}
-          <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Uploading…' : 'Submit for verification'}</button>
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-5 bg-canvas px-5 py-3 shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] md:static md:mx-0 md:px-0 md:shadow-none">
+            <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Uploading…' : 'Submit for verification'}</button>
+          </div>
         </form>
       )}
     </div>

@@ -194,7 +194,9 @@ export async function openPage(browser: Browser, session?: Session, path = '/'):
   await page.goto(path)
   // Wait until the app has swapped the refresh token for a session. Navigating away mid-refresh would lose the
   // rotated token and the next load would count as token reuse and end the session (documented limit, docs section 8).
-  if (session) await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible()
+  // The Profile tab is only in the page for a signed-in person (a guest has "Log in" in its place). It is attached
+  // but not visible inside a chat on a phone, where the tab bar is hidden, so check the DOM and not visibility.
+  if (session) await expect(page.locator('nav[aria-label="Main"] a[href="/me"]')).toBeAttached() // a CSS locator: role queries skip hidden elements
   return page
 }
 

@@ -7,7 +7,7 @@ import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedIn
 
 describe('route guards', () => {
   it('sends a visitor who is not logged in to /login', async () => {
-    renderApp('/home')
+    renderApp('/search')
     expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
   })
 
@@ -31,7 +31,8 @@ describe('route guards', () => {
 
   it('shows the landing page to everyone', async () => {
     renderApp('/')
-    expect(await screen.findByRole('link', { name: /get started/i })).toHaveAttribute('href', '/login')
+    expect((await screen.findAllByRole('link', { name: /plan a trip/i }))[0]).toHaveAttribute('href', '/trips/new')
+    expect(screen.getAllByRole('link', { name: /^log in$/i })[0]).toHaveAttribute('href', '/login')
   })
 })
 
@@ -88,7 +89,7 @@ describe('log out', () => {
         await delay('infinite')
       }),
     )
-    renderApp('/home')
+    renderApp('/me')
     await userEvent.click(await screen.findByRole('button', { name: /log out/i }))
     expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
     expect(localStorage.getItem('saathi.refreshToken')).toBeNull()
@@ -121,15 +122,15 @@ describe('Chats tab badge', () => {
 describe('admin area and navigation', () => {
   it('shows the Admin link only to admins', async () => {
     signedInAs(adminUser)
-    renderApp('/home')
+    renderApp('/me')
     expect(await screen.findByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin/verifications')
   })
 
-  it('has a Main nav with Home, Find, Chats and Profile tabs, and marks the current one', async () => {
+  it('has a Main nav with Home, Trips, Find, Chats and Profile tabs, and marks the current one', async () => {
     signedInAs(completeUser)
     renderApp('/requests')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    for (const [name, href] of [['Home', '/home'], ['Find', '/search'], ['Chats', '/requests'], ['Profile', '/profile']]) {
+    for (const [name, href] of [['Home', '/home'], ['Trips', '/trips'], ['Find', '/search'], ['Chats', '/requests'], ['Profile', '/me']]) {
       expect(within(nav).getByRole('link', { name })).toHaveAttribute('href', href)
     }
     expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
@@ -149,11 +150,12 @@ describe('admin area and navigation', () => {
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
-  it('leaves Find and Chats out of the Main nav until the profile is complete', async () => {
+  it('leaves Trips, Find and Chats out of the Main nav until the profile is complete', async () => {
     signedInAs(newUser)
     renderApp('/profile')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Profile' })).toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Trips' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Find' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Chats' })).not.toBeInTheDocument()
   })

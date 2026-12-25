@@ -11,7 +11,8 @@ test('an unverified user cannot like, can skip and undo, also not while the ID i
 
   const page = await openPage(browser, newbie, '/home')
   await expect(page.getByRole('status')).toContainText('You are not verified yet')
-  await page.getByRole('link', { name: 'Find travellers' }).click()
+  // With an open trip, Home offers "Find companions" for it (the Find tab is the other way in).
+  await page.getByRole('link', { name: 'Find companions' }).click()
 
   // Browsing works: the card is there.
   const card = page.getByRole('article', { name: owner.name, exact: true })

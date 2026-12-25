@@ -52,15 +52,16 @@ describe('Footer', () => {
     expect(within(footer).getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
   })
 
-  it('is also on logged-in pages', async () => {
+  it('is left off logged-in app pages, whose links live in Settings', async () => {
     localStorage.setItem('saathi.refreshToken', 'x')
     server.use(
       http.post(`${API}/auth/refresh`, () => HttpResponse.json({ accessToken: 'a', refreshToken: 'r' })),
       http.get(`${API}/me`, () => HttpResponse.json({ id: 'u1', name: 'Asha Rao', profileComplete: true, verificationStatus: 'NONE', role: 'USER' })),
       http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })),
+      http.get(`${API}/trips/mine`, () => HttpResponse.json([])),
     )
     renderApp('/home')
     await screen.findByText(/hi, asha/i)
-    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Terms' })).toBeInTheDocument()
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument()
   })
 })

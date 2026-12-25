@@ -13,34 +13,38 @@
 }
 
 @theme {
-  --color-canvas: #fff8f0;
+  /* "Deccan" palette: teal, saffron, warm sand. Contrast ratios are in docs/ui-redesign-spec.md section 3.1. */
+  --color-canvas: #fbf7f1;
   --color-surface: #ffffff;
-  --color-surface-muted: #f5eeff;
-  --color-line: #e9ddf5;
-  --color-line-strong: #8a78a6;
-  --color-ink: #1e1033;
-  --color-muted: #5b4b70;
-  --color-primary: #7c3aed;
-  --color-primary-hover: #6d28d9;
+  --color-surface-muted: #f2ece2;
+  --color-line: #e6ddcf;
+  --color-line-strong: #80766a;
+  --color-ink: #17211f;
+  --color-muted: #4f5b58;
+  --color-primary: #0b6b63;
+  --color-primary-hover: #095a53;
   --color-on-primary: #ffffff;
-  --color-primary-soft: #ede4ff;
-  --color-link: #6d28d9;
-  --color-focus: #6d28d9;
-  --color-badge: #e11d48;
-  --color-danger: #b91c1c;
-  --color-warn-soft: #fff4d6;
-  --color-warn-line: #d97706;
-  --color-pop-from: #6d28d9;
-  --color-pop-to: #be185d;
-  --color-confetti-1: #ff5a1f;
-  --color-confetti-2: #facc15;
-  --color-confetti-3: #22d3ee;
-  --color-confetti-4: #ec4899;
-  --shadow-card: 0 12px 32px -8px rgb(30 16 51 / 0.35);
-  --shadow-fab: 0 6px 16px rgb(30 16 51 / 0.25);
+  --color-primary-soft: #ddf1ec;
+  --color-link: #0b6b63;
+  --color-focus: #0b6b63;
+  --color-accent: #f2a33a;
+  --color-on-accent: #2a1700;
+  --color-badge: #c2410c;
+  --color-danger: #b42318;
+  --color-warn-soft: #fff3d6;
+  --color-warn-line: #b7791f;
+  /* Solid stand-in behind white text on a photo, shown while a photo loads or when its file is missing. */
+  --color-photo: #14423d;
+  --color-confetti-1: #0b6b63;
+  --color-confetti-2: #f2a33a;
+  --color-confetti-3: #e4572e;
+  --color-confetti-4: #38bdf8;
+  --shadow-card: 0 12px 32px -8px rgb(23 33 31 / 0.3);
+  --shadow-fab: 0 6px 16px rgb(23 33 31 / 0.2);
   --animate-fade-in: fade-in 200ms ease-out;
   --animate-pop: pop 400ms cubic-bezier(0.34, 1.56, 0.64, 1);
   --animate-confetti: confetti 1.6s ease-in var(--delay, 0ms) 1 both;
+  --animate-shimmer: shimmer 1.6s ease-in-out infinite;
   @keyframes fade-in {
     from {
       opacity: 0;
@@ -50,6 +54,11 @@
     from {
       opacity: 0;
       transform: scale(0.5);
+    }
+  }
+  @keyframes shimmer {
+    50% {
+      opacity: 0.55;
     }
   }
   /* --delay, --drift and --spin are set per piece by Confetti in components.tsx. */
@@ -68,21 +77,23 @@
     color-scheme: light;
     @variant dark {
       color-scheme: dark;
-      --color-canvas: #140a26;
-      --color-surface: #1f1238;
-      --color-surface-muted: #2a1a4a;
-      --color-line: #3b2763;
-      --color-line-strong: #8c78b8;
-      --color-ink: #f6f0ff;
-      --color-muted: #c4b5e0;
-      --color-primary: #ff4fd8;
-      --color-primary-hover: #ff7ae2;
-      --color-on-primary: #1a0b2e;
-      --color-primary-soft: #3a1f5e;
-      --color-link: #ff8ae6;
-      --color-focus: #5eead4;
-      --color-danger: #ff8a9b;
-      --color-warn-soft: #3a2a12;
+      --color-canvas: #0e1514;
+      --color-surface: #16211f;
+      --color-surface-muted: #1f2d2a;
+      --color-line: #2c3e3a;
+      --color-line-strong: #6f8a84;
+      --color-ink: #f1f5f3;
+      --color-muted: #a9bab5;
+      --color-primary: #3fc1b0;
+      --color-primary-hover: #6fd9ca;
+      --color-on-primary: #06231f;
+      --color-primary-soft: #17332f;
+      --color-link: #6fd9ca;
+      --color-focus: #ffc857;
+      --color-accent: #f5b547;
+      --color-badge: #d92d20;
+      --color-danger: #ff9c8f;
+      --color-warn-soft: #2e2410;
       --color-warn-line: #f59e0b;
       --shadow-card: 0 12px 32px -8px rgb(0 0 0 / 0.6);
       --shadow-fab: 0 6px 16px rgb(0 0 0 / 0.6);
@@ -97,18 +108,23 @@
 }
 
 @layer components {
+  /* Main button: 52px, pill, one per screen. */
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 py-2 text-base font-bold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted motion-safe:transition motion-safe:active:scale-95;
+    @apply inline-flex min-h-13 items-center justify-center gap-2 rounded-full bg-primary px-6 py-2 text-base font-bold text-on-primary hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted motion-safe:transition motion-safe:active:scale-[0.97];
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 items-center justify-center rounded-full border-2 border-line-strong bg-surface px-5 py-2 text-base font-bold text-ink hover:bg-surface-muted;
+    @apply inline-flex min-h-13 items-center justify-center gap-2 rounded-full border-[1.5px] border-line-strong bg-surface px-6 py-2 text-base font-bold text-ink hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60 motion-safe:transition motion-safe:active:scale-[0.97];
+  }
+  /* Smaller buttons still keep the 44px touch target. */
+  .btn-sm {
+    @apply min-h-11 px-4;
   }
   .label {
-    @apply mb-1 block text-base font-medium;
+    @apply mb-1 block text-sm font-semibold;
   }
   /* 16px text stops iOS Safari from zooming in when an input is focused. */
   .field {
-    @apply min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-base text-ink placeholder:text-muted;
+    @apply min-h-13 w-full rounded-2xl border border-line-strong bg-surface px-4 py-2 text-base text-ink placeholder:text-muted;
   }
   .hint {
     @apply mt-1 text-sm text-muted;
@@ -116,11 +132,29 @@
   .error {
     @apply mt-1 text-sm font-medium text-danger;
   }
+  /* A block on the canvas (a sheet, a panel): no border, no heavy shadow. Lists use flat rows instead. */
   .card {
-    @apply rounded-3xl border border-line bg-surface p-4 shadow-card;
+    @apply rounded-3xl bg-surface p-4;
   }
-  /* Stand-in for a missing photo: playful gradient with the initial in white. */
+  /* A flat list row with a hairline divider. */
+  .row {
+    @apply flex min-h-14 items-center gap-3 border-b border-line py-3 last:border-b-0;
+  }
+  .chip {
+    @apply inline-flex min-h-8 items-center gap-1 rounded-full bg-surface-muted px-3 text-sm font-semibold;
+  }
+  /* A tappable choice (radio or toggle) drawn as a pill; the selected one is filled and shows a check. */
+  .choice {
+    @apply inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-base font-medium has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus;
+  }
+  /* Stand-in for a missing person photo: the initial on a muted disc. */
   .photo-fallback {
-    @apply flex items-center justify-center bg-linear-to-br from-pop-from to-pop-to font-extrabold text-white;
+    @apply flex items-center justify-center bg-surface-muted font-extrabold text-muted;
+  }
+  .skeleton {
+    @apply rounded-2xl bg-surface-muted motion-safe:animate-shimmer;
+  }
+  .h1 {
+    @apply text-[1.75rem] leading-8 font-extrabold tracking-tight;
   }
 }

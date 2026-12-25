@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { api, ApiError, errorMessages, type LookingFor, type TripMode } from '../../api'
-import { addDays, todayIST } from '../../dates'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { api, ApiError, errorMessages, type City, type LookingFor, type TripMode } from '../../api'
+import { useAuth } from '../../auth'
+import { AlertIcon } from '../../components'
+import { addDays, formatDateRangeShort, isOpenTrip, todayIST } from '../../dates'
+import { addGuestTrip, LIMIT_MESSAGE, loadGuestTrips, MAX_OPEN_TRIPS, tripBody } from '../../guestTrips'
 import { LOOKING_FOR, TRIP_MODES } from '../../labels'
 import { validateTrip } from '../../validation'
 import { emptyRoute, focusFirstInvalid, RouteFields } from './RouteFields'
@@ -10,12 +13,34 @@ const NOTE_MAX = 500
 
 export default function NewTrip() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [route, setRoute] = useState(emptyRoute)
   const [mode, setMode] = useState<TripMode>('BUS')
   const [note, setNote] = useState('')
   const [submitted, setSubmitted] = useState(false)
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  /** Counts up when a destination arrives from the link, so the city field redraws with its name. */
+  const [prefilled, setPrefilled] = useState(0)
+
+  // A destination picked on the landing page or Home arrives as ?to=Name.
+  const wanted = useSearchParams()[0].get('to')
+  useEffect(() => {
+    if (!wanted) return
+    let stale = false
+    api<City[]>(`/cities?q=${encodeURIComponent(wanted)}`)
+      .then((cities) => {
+        const dest = cities.find((city) => city.name.toLowerCase() === wanted.toLowerCase())
+        if (dest && !stale) {
+          setRoute((now) => (now.dest ? now : { ...now, dest }))
+          setPrefilled((n) => n + 1)
+        }
+      })
+      .catch(() => {}) // the form still works: the person picks the city by hand
+    return () => {
+      stale = true
+    }
+  }, [wanted])
 
   const today = todayIST()
   const problems = validateTrip({ sourceCityId: route.source?.id ?? null, destCityId: route.dest?.id ?? null, dateFrom: route.dateFrom, dateTo: route.dateTo }, today)
@@ -32,39 +57,38 @@ export default function NewTrip() {
     }
     setBusy(true)
     try {
-      await api('/trips', {
-        method: 'POST',
-        body: {
-          sourceCityId: route.source!.id,
-          destCityId: route.dest!.id,
-          dateFrom: route.dateFrom,
-          dateTo: route.dateTo,
-          mode,
-          lookingFor: route.lookingFor,
-          ...(note.trim() && { note: note.trim() }),
-        },
-      })
+      const trip = { sourceCity: route.source!, destCity: route.dest!, dateFrom: route.dateFrom, dateTo: route.dateTo, mode, lookingFor: route.lookingFor, note: note.trim() || null }
+      if (user) {
+        await api('/trips', { method: 'POST', body: tripBody(trip) })
+      } else {
+        // A guest's trip stays on this device until they log in (docs/guest-mode-plan.md).
+        if (loadGuestTrips().filter(isOpenTrip).length >= MAX_OPEN_TRIPS) throw new ApiError(409, [LIMIT_MESSAGE])
+        addGuestTrip(trip)
+      }
       navigate('/trips')
     } catch (error) {
-      setFormErrors(error instanceof ApiError && error.status === 409 ? ['You already have 10 open trips. Close one to post another.'] : errorMessages(error))
+      setFormErrors(error instanceof ApiError && error.status === 409 ? [LIMIT_MESSAGE] : errorMessages(error))
       setBusy(false)
     }
   }
 
+  const summary = route.source && route.dest && route.dateFrom && route.dateTo && !problems.dateFrom && !problems.dateTo ? `${route.source.name} → ${route.dest.name}, ${formatDateRangeShort(route.dateFrom, route.dateTo)}` : null
   return (
     <div>
-      <h1 className="text-2xl font-bold">Post a trip</h1>
+      <h1 className="h1">Post a trip</h1>
       <p className="mt-1 text-muted">Travellers going the same way on the same dates can find you.</p>
-      <form onSubmit={post} noValidate className="mt-5 space-y-4">
-        <RouteFields route={route} onChange={setRoute} errors={errors} minDate={today} maxDate={addDays(today, 365)} />
-        <section aria-labelledby="details-heading" className="card space-y-4">
-          <h2 id="details-heading" className="text-lg font-semibold">Trip details</h2>
+      {!user && <p className="mt-1 text-sm font-medium">Saved on this phone. Log in later to find travellers.</p>}
+      <form onSubmit={post} noValidate className="mt-6 space-y-8">
+        <RouteFields key={prefilled} route={route} onChange={setRoute} errors={errors} minDate={today} maxDate={addDays(today, 365)} />
+        <section aria-labelledby="details-heading" className="space-y-5 border-t border-line pt-6">
+          <h2 id="details-heading" className="text-xl font-bold">Trip details</h2>
           <fieldset>
             <legend className="label">Travel mode</legend>
             <div className="flex flex-wrap gap-2">
               {TRIP_MODES.map(({ value, label }) => (
-                <label key={value} className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-line-strong bg-surface px-4 has-checked:border-primary has-checked:bg-primary has-checked:text-on-primary has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
+                <label key={value} className="choice">
                   <input type="radio" name="mode" value={value} className="sr-only" checked={mode === value} onChange={() => setMode(value)} />
+                  {mode === value && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
                   {label}
                 </label>
               ))}
@@ -78,12 +102,21 @@ export default function NewTrip() {
           </div>
           <div>
             <label htmlFor="note" className="label">Note (optional)</label>
-            <textarea id="note" className="field" rows={3} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="note-count" />
+            <textarea id="note" className="field" rows={3} maxLength={NOTE_MAX} placeholder="Anything that helps, e.g. early starts, budget stay" value={note} onChange={(e) => setNote(e.target.value)} aria-describedby="note-count" />
             <p id="note-count" className="hint text-right">{`${note.length} / ${NOTE_MAX}`}</p>
           </div>
         </section>
-        {formErrors.length > 0 && <div role="alert" className="error">{formErrors.map((message) => <p key={message}>{message}</p>)}</div>}
-        <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Posting…' : 'Post trip'}</button>
+        {/* Stays above the tab bar on a phone, so Post trip is always in reach. */}
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-5 space-y-2 bg-canvas px-5 py-3 shadow-[0_-8px_12px_-8px_rgb(0_0_0/0.15)] md:static md:mx-0 md:px-0 md:shadow-none">
+          {summary && <p className="font-semibold">{summary}</p>}
+          {formErrors.length > 0 && (
+            <div role="alert" className="error">
+              {formErrors.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
+              {formErrors.includes(LIMIT_MESSAGE) && <Link to="/trips" className="btn-secondary btn-sm mt-2">Go to My trips</Link>}
+            </div>
+          )}
+          <button type="submit" className="btn w-full" disabled={busy}>{busy ? 'Posting…' : 'Post trip'}</button>
+        </div>
       </form>
     </div>
   )

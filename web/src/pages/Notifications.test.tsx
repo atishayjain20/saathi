@@ -42,17 +42,17 @@ describe('Notifications bell in the header', () => {
     expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
   })
 
-  it('puts Chats and Settings in the main navigation', async () => {
-    renderApp('/home')
+  it('puts Chats in the main navigation, and Settings on the Profile hub', async () => {
+    renderApp('/me')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
     expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('href', '/requests')
     expect(within(nav).queryByRole('link', { name: 'Requests' })).not.toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
+    expect(await screen.findByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings')
   })
 
   it('has no bell for a visitor who is not logged in', async () => {
     localStorage.removeItem('saathi.refreshToken')
-    renderApp('/home')
+    renderApp('/search')
     await screen.findByRole('heading', { name: /log in/i })
     expect(screen.queryByRole('link', { name: /^Notifications/ })).not.toBeInTheDocument()
   })
@@ -70,10 +70,10 @@ describe('Notifications page', () => {
     renderApp('/notifications')
     const match = await screen.findByRole('link', { name: /it's a match with priya/i })
     expect(match).toHaveAttribute('href', '/chat/req-1')
-    expect(within(match).getByText('New')).toBeInTheDocument()
+    expect(within(match).getByText('unread')).toBeInTheDocument()
     const read = screen.getByRole('link', { name: /it's a match with unnamed user/i })
     expect(read).toHaveAttribute('href', '/chat/req-2')
-    expect(within(read).queryByText('New')).not.toBeInTheDocument()
+    expect(within(read).queryByText('unread')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: /new message from unnamed user/i })).toHaveAttribute('href', '/chat/req-3')
   })
 
@@ -88,7 +88,7 @@ describe('Notifications page', () => {
     expect(await screen.findByRole('link', { name: 'Notifications, 1 unread' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Mark all read' }))
     expect(await screen.findByRole('link', { name: 'Notifications' })).toBeInTheDocument()
-    expect(within(within(screen.getByRole('main')).getByRole('link', { name: /new message from asha/i })).queryByText('New')).not.toBeInTheDocument()
+    expect(within(within(screen.getByRole('main')).getByRole('link', { name: /new message from asha/i })).queryByText('unread')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Mark all read' })).not.toBeInTheDocument()
   })
 

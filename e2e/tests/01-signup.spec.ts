@@ -7,7 +7,7 @@ test('new user signs up with OTP, accepts terms once, completes the profile and 
   const name = newName('Riya')
 
   await page.goto('/')
-  await page.getByRole('link', { name: 'Get started' }).click()
+  await page.getByRole('link', { name: 'Log in', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
 
   await requestOtpInUi(page, phone)
@@ -49,6 +49,7 @@ test('new user signs up with OTP, accepts terms once, completes the profile and 
   await expect(page.getByRole('status')).toContainText('Your ID is under review')
 
   // Same number again: an existing account is not asked for consent a second time.
+  await page.getByRole('link', { name: 'Profile' }).click() // Log out lives on the Profile hub
   await page.getByRole('button', { name: 'Log out' }).click()
   await requestOtpInUi(page, phone)
   await page.getByLabel('6-digit code').fill(await readOtp(phone))

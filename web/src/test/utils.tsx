@@ -49,12 +49,14 @@ export function signedInAs(user: User) {
     ),
     http.get(`${API}/me`, () => HttpResponse.json(user)),
     http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })), // every page's header asks for it
+    http.get(`${API}/trips/mine`, () => HttpResponse.json([])), // Home asks for the next trip
   )
 }
 
-export function renderApp(path: string) {
+/** `entry` is a path, or `{ pathname, state }` for a page reached with router state (e.g. the `from` of a login redirect). */
+export function renderApp(entry: string | { pathname: string; state: unknown }) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={[entry]}>
       <AuthProvider>
         <AppRoutes />
       </AuthProvider>

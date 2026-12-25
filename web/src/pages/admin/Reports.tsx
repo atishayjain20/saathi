@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, errorMessages, type VerificationStatus } from '../../api'
-import { Avatar, Card, CardList, LoadFailed, nameOrFallback } from '../../components'
+import { Avatar, Card, CardList, LoadFailed, Loading, nameOrFallback } from '../../components'
 import { formatDateTime } from '../../dates'
 import { useApiData } from '../../useApiData'
 
@@ -40,7 +40,7 @@ function ReportCard({ report, onDone }: { report: Report; onDone: () => void }) 
       <div className="flex gap-3">
         <Avatar url={reported.photoUrl} name={reported.name} />
         <div>
-          <h2 className="text-lg font-semibold">{reportedName}</h2>
+          <h2 className="text-[1.0625rem] font-bold">{reportedName}</h2>
           <p className="hint">
             ID status: {reported.verificationStatus.toLowerCase()}
             {reported.bannedAt && ', already banned'}
@@ -80,7 +80,7 @@ function ReportCard({ report, onDone }: { report: Report; onDone: () => void }) 
 export default function Reports() {
   const { data, error, loading, setData, retry } = useApiData<Report[]>('/admin/reports?status=OPEN')
 
-  if (loading) return <p role="status">Loading…</p>
+  if (loading) return <Loading />
   if (error) return <LoadFailed messages={error} onRetry={retry} />
   return (
     <CardList

@@ -35,8 +35,8 @@ test('deleting the account signs out, frees the number for a brand new sign-up a
   await expect(stayerPage.getByRole('heading', { name: 'Deleted user' })).toBeVisible()
   await expect(stayerPage.getByText(leaver.name)).toHaveCount(0)
 
-  // Old session is dead after a reload.
-  await leaverPage.goto('/home')
+  // Old session is dead after a reload: a page that needs a login leads to the login page. (/home is open to guests now.)
+  await leaverPage.goto('/requests')
   await expect(leaverPage).toHaveURL(/\/login$/)
 
   // Same number again is a new account: it is asked for consent and starts with an empty profile.

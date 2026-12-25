@@ -1,4 +1,4 @@
-import { LoadFailed } from '../../components'
+import { LoadFailed, Loading } from '../../components'
 import { formatDateTime } from '../../dates'
 import { useApiData } from '../../useApiData'
 
@@ -16,7 +16,7 @@ const detailsText = (details: unknown) => (details == null ? '' : typeof details
 export default function AuditLog() {
   const { data, error, loading, retry } = useApiData<Entry[]>('/admin/audit-log?limit=100')
 
-  if (loading) return <p role="status">Loading…</p>
+  if (loading) return <Loading />
   if (error) return <LoadFailed messages={error} onRetry={retry} />
   if (data!.length === 0) return <p>Nothing has been logged yet.</p>
   return (

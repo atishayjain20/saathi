@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { api, type RequestItem } from '../../api'
 import { useAuth } from '../../auth'
-import { Card, LoadFailed, otherUserName, UserSummary } from '../../components'
+import { Avatar, EmptyState, LoadFailed, Loading, otherUserName, Verified } from '../../components'
 import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import { useSocketEvent } from '../../realtime'
@@ -14,38 +14,47 @@ function MatchCard({ item }: { item: RequestItem }) {
   const { trip, lastMessage } = item
   const { user } = useAuth()
   const gone = lastMessage && (lastMessage.deleted || lastMessage.body === null)
+  const cancelled = item.status === 'CANCELLED'
+  const name = otherUserName(item.otherUser)
   return (
-    <Card title={otherUserName(item.otherUser)}>
-      <div className="relative flex items-center gap-3">
-        <div className="min-w-0 grow">
-          <UserSummary user={item.otherUser} />
-          <p className="mt-2 font-medium">{trip.sourceCity.name} → {trip.destCity.name}</p>
-          <p>{formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
-          {lastMessage && (
-            <p className={`mt-1 truncate ${gone ? 'italic text-muted' : ''}`}>
-              {gone ? 'Message deleted' : `${lastMessage.senderId === user!.id ? 'You: ' : ''}${lastMessage.body}`}
-            </p>
-          )}
+    // A flat row: the ::after on the link stretches it over the whole row, so a tap anywhere opens the chat.
+    <article aria-label={name} className={`relative flex items-center gap-3 border-b border-line py-3 ${cancelled ? 'text-muted' : ''}`}>
+      <Avatar url={item.otherUser.photoUrl} name={name} className="size-14" />
+      <div className="min-w-0 grow">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <h2 className="text-[1.0625rem] leading-snug font-bold">{name}</h2>
+          {item.otherUser.verified && <Verified />}
         </div>
-        {item.status === 'CANCELLED' ? (
-          <p className="font-medium text-muted">Cancelled</p>
+        <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        {lastMessage ? (
+          <p className={`truncate ${gone ? 'italic text-muted' : item.unreadCount > 0 ? 'font-bold' : ''}`}>
+            {gone ? 'Message deleted' : `${lastMessage.senderId === user!.id ? 'You: ' : ''}${lastMessage.body}`}
+          </p>
         ) : (
-          // The ::after stretches the link over the whole row, so a tap anywhere opens the chat.
-          <Link to={`/chat/${item.id}`} className="flex shrink-0 flex-col items-end gap-1 text-link after:absolute after:inset-0">
-            <span className="sr-only">Open chat</span>
-            {lastMessage && (
-              <time dateTime={lastMessage.createdAt} className="text-sm text-muted">
-                {formatDay(lastMessage.createdAt) === formatDay(new Date().toISOString()) ? formatTime(lastMessage.createdAt) : formatDay(lastMessage.createdAt)}
-              </time>
-            )}
-            <span className="flex items-center gap-2">
-              {item.unreadCount > 0 && <span className="rounded-full bg-badge px-2 text-sm font-semibold text-white">{item.unreadCount} new</span>}
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
-            </span>
-          </Link>
+          !cancelled && <p className="font-semibold text-link">Say hello</p>
         )}
       </div>
-    </Card>
+      {cancelled ? (
+        <p className="font-medium text-muted">Cancelled</p>
+      ) : (
+        <Link to={`/chat/${item.id}`} className="flex shrink-0 flex-col items-end gap-1 text-link after:absolute after:inset-0">
+          <span className="sr-only">Open chat</span>
+          {lastMessage && (
+            <time dateTime={lastMessage.createdAt} className="text-sm text-muted">
+              {formatDay(lastMessage.createdAt) === formatDay(new Date().toISOString()) ? formatTime(lastMessage.createdAt) : formatDay(lastMessage.createdAt)}
+            </time>
+          )}
+          <span className="flex items-center gap-2">
+            {item.unreadCount > 0 && (
+              <span className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                <span aria-hidden="true" className="size-2.5 rounded-full bg-badge" />{item.unreadCount} new
+              </span>
+            )}
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M9 5l7 7-7 7" /></svg>
+          </span>
+        </Link>
+      )}
+    </article>
   )
 }
 
@@ -66,15 +75,17 @@ export default function Requests() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Chats</h1>
+      <h1 className="h1">Chats</h1>
       <div className="mt-4">
-        {loading && <p role="status">Loading…</p>}
+        {loading && <Loading />}
         {error && <LoadFailed messages={error} onRetry={retry} />}
         {data && data.length === 0 && (
-          <p>No matches yet. <Link to="/search" className="underline">Find travellers</Link> and like the ones you would travel with.</p>
+          <EmptyState title="No matches yet." action={<Link to="/search" className="btn">Find travellers</Link>}>
+            <p>Find travellers and like the ones you would travel with.</p>
+          </EmptyState>
         )}
         {data && data.length > 0 && (
-          <ul className="space-y-4">
+          <ul>
             {data.map((item) => <li key={item.id}><MatchCard item={item} /></li>)}
           </ul>
         )}

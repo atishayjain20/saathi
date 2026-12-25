@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, ApiError, errorMessages, type City, type Gender, type IdType, type VerificationStatus } from '../../api'
-import { Avatar, Card, CardList, LoadFailed, nameOrFallback } from '../../components'
+import { Avatar, Card, CardList, LoadFailed, Loading, nameOrFallback } from '../../components'
 import { formatDateTime } from '../../dates'
 import { GENDER_LABEL, ID_TYPE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
@@ -111,7 +111,7 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
       <div className="flex gap-3">
         <Avatar url={submission.photoUrl} name={submission.name} />
         <div>
-          <h2 className="text-lg font-semibold">{name}</h2>
+          <h2 className="text-[1.0625rem] font-bold">{name}</h2>
           <p>{submission.age}, {GENDER_LABEL[submission.gender]}</p>
           <p>{submission.homeCity.name}, {submission.homeCity.state}</p>
         </div>
@@ -173,7 +173,7 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
 export default function Verifications() {
   const { data, error, loading, setData, retry } = useApiData<Submission[]>('/admin/verifications?status=PENDING')
 
-  if (loading) return <p role="status">Loading…</p>
+  if (loading) return <Loading />
   if (error) return <LoadFailed messages={error} onRetry={retry} />
   return (
     <CardList

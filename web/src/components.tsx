@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { errorMessages, type OtherUser } from './api'
+import { DestinationPhoto } from './destinations'
 import { GENDER_LABEL } from './labels'
 
 export const nameOrFallback = (name: string | null) => name ?? 'Unnamed user'
@@ -7,11 +8,54 @@ export const nameOrFallback = (name: string | null) => name ?? 'Unnamed user'
 /** A deleted account comes back with no name and no age; that is told apart from a user who just has no name. */
 export const otherUserName = (user: OtherUser) => user.name ?? (user.age === null ? 'Deleted user' : 'Unnamed user')
 
+const ICON_PROPS = { 'aria-hidden': true, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
+
+/** Shapes and words carry meaning, never colour alone: an icon goes with every error. */
+export function AlertIcon({ className = 'size-5' }: { className?: string }) {
+  return <svg {...ICON_PROPS} className={`${className} shrink-0`}><circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5v.01" /></svg>
+}
+
 export function LoadFailed({ messages, onRetry }: { messages: string[]; onRetry: () => void }) {
   return (
     <div role="alert" className="space-y-3">
-      {messages.map((message) => <p key={message} className="error">{message}</p>)}
+      {messages.map((message) => <p key={message} className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
       <button type="button" className="btn-secondary" onClick={onRetry}>Try again</button>
+    </div>
+  )
+}
+
+/** Placeholder blocks while something loads. Screen readers hear "Loading…". */
+export function Loading({ rows = 3, className = 'h-16' }: { rows?: number; className?: string }) {
+  return (
+    <div role="status" className="space-y-3">
+      <span className="sr-only">Loading…</span>
+      {Array.from({ length: rows }, (_, i) => <div key={i} aria-hidden="true" className={`skeleton ${className}`} />)}
+    </div>
+  )
+}
+
+/** Check-in-circle icon plus the word, so "verified" never relies on colour. */
+export function Verified({ className = '' }: { className?: string }) {
+  return (
+    <p className={`inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-link ${className}`}>
+      <svg {...ICON_PROPS} className="size-4"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></svg>
+      Verified
+    </p>
+  )
+}
+
+/** A captioned photo, a line of text and one action: what a list shows when it has nothing to show. */
+export function EmptyState({ city, title, children, action }: { city?: string; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-3xl bg-surface text-center">
+      <DestinationPhoto city={city} className="h-40">
+        <p className="absolute inset-x-4 bottom-3 text-left text-sm font-semibold">{city ?? 'On the road'}</p>
+      </DestinationPhoto>
+      <div className="space-y-2 p-5">
+        <p className="text-lg font-bold">{title}</p>
+        {children && <div className="text-muted">{children}</div>}
+        {action && <div className="pt-2">{action}</div>}
+      </div>
     </div>
   )
 }
@@ -65,7 +109,7 @@ export function CardList<T>({ heading, items, setItems, getId, empty, renderCard
 
   return (
     <section>
-      <h2 id={headingId} tabIndex={-1} className="text-lg font-semibold">{heading}</h2>
+      <h2 id={headingId} tabIndex={-1} className="text-xl font-bold">{heading}</h2>
       {items.length === 0 ? (
         <p className="mt-3">{empty}</p>
       ) : (
@@ -91,8 +135,8 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
     <div className="flex gap-3">
       <Avatar url={user.photoUrl} name={otherUserName(user)} />
       <div>
-        <Heading className="text-lg font-semibold">{otherUserName(user)}</Heading>
-        {user.verified && <p className="inline-block rounded-full bg-primary-soft px-2 text-sm font-medium text-link">Verified</p>}
+        <Heading className="text-[1.0625rem] leading-snug font-bold">{otherUserName(user)}</Heading>
+        {user.verified && <Verified />}
         {user.age !== null && user.gender !== null && <p>{user.age}, {GENDER_LABEL[user.gender]}</p>}
       </div>
     </div>
@@ -156,15 +200,16 @@ export function Dialog({ title, onClose, children, variant }: { title: string; o
 
   const celebrate = variant === 'celebrate'
   return (
-    <div className={celebrate ? 'fixed inset-0 z-50 flex items-center justify-center bg-linear-to-b from-pop-from to-pop-to p-6 motion-safe:animate-fade-in' : 'fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4'}>
+    <div className={celebrate ? 'fixed inset-0 z-50 flex items-center justify-center bg-accent p-6 motion-safe:animate-fade-in' : 'fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4'}>
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={celebrate ? 'max-h-full w-full max-w-md overflow-y-auto text-center text-white' : 'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl bg-surface p-4 sm:rounded-xl'}
+        className={celebrate ? 'max-h-full w-full max-w-md overflow-y-auto text-center text-on-accent' : 'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-surface p-5 shadow-card sm:rounded-3xl'}
       >
-        <h2 id={titleId} className={celebrate ? 'text-4xl font-extrabold' : 'text-lg font-semibold'}>{title}</h2>
+        {!celebrate && <div aria-hidden="true" className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line-strong sm:hidden" />}
+        <h2 id={titleId} className={celebrate ? 'text-4xl leading-10 font-extrabold tracking-tight' : 'text-xl font-bold'}>{title}</h2>
         <div className="mt-3">{children}</div>
       </div>
       {celebrate && <Confetti />}
@@ -211,8 +256,8 @@ export function ConfirmDialog({ title, confirmLabel, cancelLabel = 'Cancel', onC
   )
 }
 
-/** A small "More" button that opens a list of actions. */
-export function Menu({ items }: { items: { label: string; onSelect: () => void }[] }) {
+/** A ⋯ button (named "More") that opens a list of actions. */
+export function Menu({ items, toggleClassName = 'inline-flex size-11 items-center justify-center rounded-full text-ink hover:bg-surface-muted' }: { items: { label: string; onSelect: () => void }[]; toggleClassName?: string }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
@@ -226,9 +271,11 @@ export function Menu({ items }: { items: { label: string; onSelect: () => void }
 
   return (
     <div ref={root} className="relative" onKeyDown={(event) => event.key === 'Escape' && (setOpen(false), toggle.current?.focus())}>
-      <button ref={toggle} type="button" className="btn-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>More</button>
+      <button ref={toggle} type="button" aria-label="More" aria-expanded={open} className={toggleClassName} onClick={() => setOpen(!open)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+      </button>
       {open && (
-        <ul className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-line bg-surface py-1 shadow-lg">
+        <ul className="absolute right-0 z-10 mt-1 w-56 rounded-2xl bg-surface py-1 text-ink shadow-card ring-1 ring-line">
           {items.map((item) => (
             <li key={item.label}>
               <button
