@@ -13,11 +13,15 @@ services:
     # Same sequence as the "migrate" service in deploy/docker-compose.prod.yml, then the API (the image's own CMD).
     dockerCommand: sh -c "./node_modules/.bin/prisma migrate deploy && node prisma/seed.ts && node dist/main.js"
     envVars:
-      # Trial only: the API refuses SMS_PROVIDER=console when NODE_ENV=production (api/src/config/env.validation.ts).
       - key: NODE_ENV
         value: development
+      # MSG91 OTP widget with its default template (no DLT needed). Key and widget id are typed in the Render dashboard.
       - key: SMS_PROVIDER
-        value: console
+        value: msg91widget
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_WIDGET_ID
+        sync: false
       - key: WEB_ORIGIN
         value: https://atishayjain20.github.io
       # PORT is set by Render itself.

@@ -301,11 +301,13 @@ A free trial of the API without the Oracle VM. The Oracle steps above stay the r
    (both from `openssl rand -hex 32`), `ADMIN_PHONES`, and the five `S3_*` values (`S3_ENDPOINT` is `https://s3.<region>.backblazeb2.com`, `S3_REGION` is that region).
 4. GitHub, Settings, Variables: set `API_URL` to the `https://saathi-api-<id>.onrender.com` address, then re-run the **Deploy** workflow.
 
-To try real SMS on the trial, create the OTP widget (section 0, the "No business registered" steps). Then, in one step, change `SMS_PROVIDER` in
-`render.yaml` from `console` to `msg91widget` and add `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID` there as `sync: false` variables (paste their values in the
-Render dashboard). `render.yaml` stays on `console` until the keys exist.
+Real SMS on the trial: since 2026-12-26 `render.yaml` uses `SMS_PROVIDER=msg91widget` (the OTP widget from section 0, "No business registered").
+`MSG91_AUTH_KEY` and `MSG91_WIDGET_ID` are `sync: false`, typed in the Render dashboard. The MSG91 auth key has IP security off, because Render's
+free plan sends from shared IP ranges that MSG91 cannot whitelist; the widget's monthly spending limit caps the cost of a leaked key.
+The widget's Country Wise Restriction must allow **Singapore** as well as India: MSG91 checks the country of the calling server
+(Render Singapore), not the phone number, and answers `403 Invalid request` otherwise. The API itself still accepts only +91 numbers.
+To go back to codes in the logs, set `SMS_PROVIDER` to `console` (dashboard and `render.yaml`).
 
-**Warning:** this trial uses `SMS_PROVIDER=console`, so every login code is printed in the Render logs. Trial testers only; no real users.
 The free service sleeps after 15 minutes idle and the first request takes about a minute.
 
 Moving to Oracle later: `pg_dump` from Neon, restore on the VM, and keep the same `PHONE_HASH_SECRET` and `JWT_SECRET`.
