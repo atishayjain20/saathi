@@ -32,6 +32,22 @@ Phone browser
    `MSG91 refused the SMS` gives the HTTP status and MSG91's reason (it never contains the code or the key).
    The first real send has not been tested against MSG91 (no account existed when this was built): test it once with your own
    phone before launch, and confirm the template variable name matches `MSG91_OTP_VAR`.
+   **No business registered, so no DLT? Use the MSG91 OTP widget instead** (`SMS_PROVIDER=msg91widget`). Its default setup sends the
+   login SMS without a DLT template, and MSG91 makes and checks the code itself. Founder steps:
+   1. Create the MSG91 account and complete its KYC.
+   2. In the MSG91 dashboard, OTP, Widget: create an OTP widget with the **default setup**. Settings: **captcha OFF** (the server
+      calls the widget directly and cannot solve a captcha), invisible OTP off, **OTP length 6** (the app only accepts 6 digits),
+      SMS as the channel.
+   3. Set a **monthly cap** on spending or messages (MSG91 billing / widget limits), because the widget sends real paid SMS.
+   4. Copy two values: `MSG91_AUTH_KEY` (dashboard, API / authkey) and `MSG91_WIDGET_ID` (the widget's id). Put them in
+      `.env.production` on the VM (section 5), or in the Render environment (Temporary section), and set `SMS_PROVIDER=msg91widget`.
+      `MSG91_OTP_TEMPLATE_ID` and `MSG91_OTP_VAR` are not used with the widget.
+   5. Redeploy (section 7). The API refuses to boot if the key or the widget id is missing; check `dc logs api`.
+   The failure behaviour is the same as above (503 "We could not send the code"; a send that fails does not count against the limits).
+   If MSG91 cannot be reached while a user types the code, the user sees "We could not check the code" (503); that attempt still counts
+   toward the 5 allowed. The log lines starting `MSG91 refused the OTP`, `MSG91 did not approve an OTP`, `MSG91 failed`, `MSG91 did not answer` or `MSG91 request failed` give the HTTP status and MSG91's reason (never the code, the key or the phone number).
+   The widget path has only been tested with mocks: MSG91's published API description shows only its error answers, so the success
+   answer (`type: "success"`, request id in `message`) is an assumption. Test one real login with your own phone before launch.
 2. **Addresses.** No domain is needed to start.
    - Website: `https://<github-user>.github.io/<repository>/` (GitHub Pages). Its origin is `https://<github-user>.github.io`,
      with no path. `WEB_ORIGIN` and the R2 CORS rule use that origin.
@@ -284,6 +300,10 @@ A free trial of the API without the Oracle VM. The Oracle steps above stay the r
 3. Render: New, Blueprint, pick this repository (`render.yaml`). Paste the values it asks for: `DATABASE_URL`, `JWT_SECRET`, `PHONE_HASH_SECRET`
    (both from `openssl rand -hex 32`), `ADMIN_PHONES`, and the five `S3_*` values (`S3_ENDPOINT` is `https://s3.<region>.backblazeb2.com`, `S3_REGION` is that region).
 4. GitHub, Settings, Variables: set `API_URL` to the `https://saathi-api-<id>.onrender.com` address, then re-run the **Deploy** workflow.
+
+To try real SMS on the trial, create the OTP widget (section 0, the "No business registered" steps). Then, in one step, change `SMS_PROVIDER` in
+`render.yaml` from `console` to `msg91widget` and add `MSG91_AUTH_KEY` and `MSG91_WIDGET_ID` there as `sync: false` variables (paste their values in the
+Render dashboard). `render.yaml` stays on `console` until the keys exist.
 
 **Warning:** this trial uses `SMS_PROVIDER=console`, so every login code is printed in the Render logs. Trial testers only; no real users.
 The free service sleeps after 15 minutes idle and the first request takes about a minute.

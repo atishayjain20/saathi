@@ -65,6 +65,26 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('SMS provider msg91widget', () => {
+    const widget = { ...valid, SMS_PROVIDER: 'msg91widget', MSG91_AUTH_KEY: 'key', MSG91_WIDGET_ID: 'widget-1' };
+
+    it('accepts msg91widget with its auth key and widget id, also in production', () => {
+      expect(() => validateEnv(widget)).not.toThrow();
+      expect(() => validateEnv({ ...widget, NODE_ENV: 'production' })).not.toThrow();
+    });
+
+    it('names every missing MSG91 widget value, and does not ask for a template id', () => {
+      expect(() => validateEnv({ ...valid, SMS_PROVIDER: 'msg91widget' })).toThrow(/MSG91_AUTH_KEY[\s\S]*MSG91_WIDGET_ID/);
+      expect(() => validateEnv({ ...widget, MSG91_AUTH_KEY: '' })).toThrow(/MSG91_AUTH_KEY/);
+      expect(() => validateEnv({ ...widget, MSG91_WIDGET_ID: '' })).toThrow(/MSG91_WIDGET_ID/);
+      expect(() => validateEnv({ ...widget, MSG91_OTP_TEMPLATE_ID: undefined })).not.toThrow();
+    });
+
+    it('does not ask for the widget id with the flow provider', () => {
+      expect(() => validateEnv({ ...valid, SMS_PROVIDER: 'msg91', MSG91_AUTH_KEY: 'key', MSG91_OTP_TEMPLATE_ID: 'tpl-1' })).not.toThrow();
+    });
+  });
+
   it('refuses to boot in production with the console SMS sender', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER.*console.*production/);
   });

@@ -27,7 +27,9 @@ export class OtpService {
   async request(phone: string) {
     await this.assertNotBanned(phone);
 
-    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    // The widget provider makes and checks the code itself; then we keep its request id instead of a code hash.
+    const providerOwnsCode = !!this.sms.verifyOtp;
+    const code = providerOwnsCode ? '' : randomInt(0, 1_000_000).toString().padStart(6, '0');
 
     // The lock makes "count, then create" atomic per phone, so parallel requests cannot all pass the limit.
     const stored = await this.prisma.$transaction(async (tx) => {
@@ -46,11 +48,16 @@ export class OtpService {
       }
 
       return tx.otpCode.create({
-        data: { phone, codeHash: this.hash(code), expiresAt: new Date(now + OTP_TTL_MS) },
+        data: { phone, codeHash: providerOwnsCode ? '' : this.hash(code), expiresAt: new Date(now + OTP_TTL_MS) },
       });
     });
     try {
-      await this.sms.sendOtp(phone, code);
+      const requestId = await this.sms.sendOtp(phone, code);
+      if (providerOwnsCode) {
+        if (!requestId) throw new Error('The provider returned no request id');
+        // shortcut: the request id lives in codeHash (no schema change); empty until the send succeeds.
+        await this.prisma.otpCode.update({ where: { id: stored.id }, data: { codeHash: requestId } });
+      }
     } catch (error) {
       // The user got no code, so it must not use up one of their requests. The sender has already logged the reason.
       await this.prisma.otpCode.deleteMany({ where: { id: stored.id } });
@@ -67,7 +74,8 @@ export class OtpService {
       where: { phone, consumedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    if (!otp || otp.expiresAt <= new Date()) throw invalidCode();
+    const providerOwnsCode = !!this.sms.verifyOtp;
+    if (!otp || otp.expiresAt <= new Date() || (providerOwnsCode && !otp.codeHash)) throw invalidCode();
 
     // The database counts the attempt, so parallel guesses cannot exceed the limit.
     const counted = await this.prisma.otpCode.updateMany({
@@ -76,7 +84,19 @@ export class OtpService {
     });
     if (counted.count === 0) throw invalidCode();
 
-    if (!timingSafeEqual(Buffer.from(this.hash(code)), Buffer.from(otp.codeHash))) throw invalidCode();
+    if (this.sms.verifyOtp) {
+      let approved: boolean;
+      try {
+        approved = await this.sms.verifyOtp(otp.codeHash, code);
+      } catch (error) {
+        // MSG91 could not be asked, which is not the user's mistake. The attempt is counted anyway, so this cannot be used to guess for free.
+        this.logger.error(`Could not check an OTP: ${(error as Error).message}`);
+        throw new ServiceUnavailableException('We could not check the code. Please try again in a moment.');
+      }
+      if (!approved) throw invalidCode();
+    } else if (!timingSafeEqual(Buffer.from(this.hash(code)), Buffer.from(otp.codeHash))) {
+      throw invalidCode();
+    }
 
     await beforeConsume?.();
 

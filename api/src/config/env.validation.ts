@@ -22,13 +22,18 @@ class EnvVars {
   @IsUrl({ require_tld: false })
   WEB_ORIGIN: string;
 
-  @IsIn(['console', 'msg91'])
+  @IsIn(['console', 'msg91', 'msg91widget'])
   SMS_PROVIDER: string;
 
-  // Only for SMS_PROVIDER=msg91. Values come from the MSG91 dashboard (auth key; template id of the DLT-approved OTP template).
-  @ValidateIf((env) => env.SMS_PROVIDER === 'msg91')
+  // For SMS_PROVIDER=msg91 and msg91widget. Values come from the MSG91 dashboard (auth key; for msg91, the template id of the DLT-approved OTP template).
+  @ValidateIf((env) => env.SMS_PROVIDER === 'msg91' || env.SMS_PROVIDER === 'msg91widget')
   @IsNotEmpty()
   MSG91_AUTH_KEY?: string;
+
+  // Only for SMS_PROVIDER=msg91widget: the id of the OTP widget (captcha off) in the MSG91 dashboard.
+  @ValidateIf((env) => env.SMS_PROVIDER === 'msg91widget')
+  @IsNotEmpty()
+  MSG91_WIDGET_ID?: string;
 
   @ValidateIf((env) => env.SMS_PROVIDER === 'msg91')
   @IsNotEmpty()

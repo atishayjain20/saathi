@@ -15,6 +15,7 @@ function setup() {
       create: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       findFirst: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
   };
@@ -221,5 +222,137 @@ describe('OtpService.verify', () => {
       .mockResolvedValueOnce({ count: 0 }); // consume lost the race
 
     await expect(service.verify('+919876543210', '123456')).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});
+
+// With the MSG91 widget, MSG91 makes and checks the code. We store its request id and keep our own limits around it.
+describe('OtpService with a provider-owned code', () => {
+  function setupManaged() {
+    const base = setup();
+    const sms = { sendOtp: jest.fn().mockResolvedValue('req-1'), verifyOtp: jest.fn().mockResolvedValue(true) };
+    base.prisma.otpCode.create.mockResolvedValue({ id: 'otp-1' });
+    const config = { getOrThrow: () => SECRET };
+    const service = new OtpService(base.prisma as never, sms as never, config as never);
+    return { prisma: base.prisma, sms, service };
+  }
+  const row = (overrides = {}) => ({ id: 'otp-1', codeHash: 'req-1', expiresAt: new Date(Date.now() + 60_000), ...overrides });
+  const consumed = (prisma: ReturnType<typeof setupManaged>['prisma']) => prisma.otpCode.updateMany.mock.calls.some((c) => c[0].data.consumedAt);
+
+  it('asks the provider to send, makes no code of its own, and keeps the request id with the 5 minute expiry', async () => {
+    const { prisma, sms, service } = setupManaged();
+    const before = Date.now();
+
+    await service.request('+919876543210');
+
+    expect(sms.sendOtp).toHaveBeenCalledWith('+919876543210', '');
+    const created = prisma.otpCode.create.mock.calls[0][0].data;
+    expect(created.expiresAt.getTime() - before).toBeGreaterThanOrEqual(5 * 60 * 1000 - 50);
+    expect(prisma.otpCode.update).toHaveBeenCalledWith({ where: { id: 'otp-1' }, data: { codeHash: 'req-1' } });
+  });
+
+  it('still applies the request limits', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findMany.mockResolvedValue([1, 2, 9].map((m) => ({ createdAt: new Date(Date.now() - m * 60 * 1000) })));
+
+    const error = await service.request('+919876543210').catch((e) => e);
+
+    expect(error.getStatus()).toBe(429);
+    expect(sms.sendOtp).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 and takes the row back when the provider cannot send', async () => {
+    const { prisma, sms, service } = setupManaged();
+    sms.sendOtp.mockRejectedValue(new Error('MSG91 answered 401'));
+
+    const error = await service.request('+919876543210').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.otpCode.deleteMany).toHaveBeenCalledWith({ where: { id: 'otp-1' } });
+    expect(prisma.otpCode.update).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 and takes the row back when the provider sends but returns no request id', async () => {
+    const { prisma, sms, service } = setupManaged();
+    sms.sendOtp.mockResolvedValue(undefined);
+
+    await expect(service.request('+919876543210')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.otpCode.deleteMany).toHaveBeenCalledWith({ where: { id: 'otp-1' } });
+  });
+
+  it('accepts a code the provider approves, counts the attempt, and consumes the row once', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+
+    await expect(service.verify('+919876543210', '123456')).resolves.toBeUndefined();
+
+    expect(sms.verifyOtp).toHaveBeenCalledWith('req-1', '123456');
+    expect(prisma.otpCode.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: 'otp-1', consumedAt: null, attempts: { lt: 5 } },
+      data: { attempts: { increment: 1 } },
+    });
+    const consume = prisma.otpCode.updateMany.mock.calls.find((c) => c[0].data.consumedAt);
+    expect(consume?.[0].where).toEqual({ id: 'otp-1', consumedAt: null });
+  });
+
+  it('rejects a code the provider refuses with the same 401 and does not consume the row', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+    sms.verifyOtp.mockResolvedValue(false);
+
+    const error = await service.verify('+919876543210', '000000').catch((e) => e);
+
+    expect(error).toBeInstanceOf(UnauthorizedException);
+    expect(error.message).toBe('Invalid or expired code');
+    expect(consumed(prisma)).toBe(false);
+  });
+
+  it('locks out after 5 attempts: the provider is not asked, even for the right code', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+    prisma.otpCode.updateMany.mockResolvedValue({ count: 0 }); // the database found attempts >= 5
+
+    await expect(service.verify('+919876543210', '123456')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(sms.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('answers 503, not "wrong code", when the provider cannot be reached, and does not consume the row', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+    sms.verifyOtp.mockRejectedValue(new Error('MSG91 timed out'));
+
+    const error = await service.verify('+919876543210', '123456').catch((e) => e);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect(error.message).toBe('We could not check the code. Please try again in a moment.');
+    expect(consumed(prisma)).toBe(false);
+  });
+
+  it('rejects an expired row without asking the provider', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row({ expiresAt: new Date(Date.now() - 1) }));
+
+    await expect(service.verify('+919876543210', '123456')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(sms.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('rejects a row whose request id is not stored yet without asking the provider', async () => {
+    const { prisma, sms, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row({ codeHash: '' }));
+
+    await expect(service.verify('+919876543210', '123456')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(sms.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('still runs beforeConsume after approval and before the row is used up', async () => {
+    const { prisma, service } = setupManaged();
+    prisma.otpCode.findFirst.mockResolvedValue(row());
+
+    await expect(
+      service.verify('+919876543210', '123456', async () => {
+        expect(consumed(prisma)).toBe(false);
+        throw new Error('stop here');
+      }),
+    ).rejects.toThrow('stop here');
+    expect(consumed(prisma)).toBe(false);
   });
 });
