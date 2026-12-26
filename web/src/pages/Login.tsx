@@ -111,7 +111,7 @@ export default function Login() {
     } catch (e) {
       if (e instanceof ApiError && e.code === 'TERMS_REQUIRED') {
         setNeedsConsent(true)
-        setError('Tick the box below to confirm you are 18 or older and agree to the Terms and Privacy Policy, then tap Verify again.')
+        setError('Tick the box above to confirm you are 18 or older and agree to the Terms and Privacy Policy, then tap Verify and log in.')
       } else {
         setError(verifyOtpMessage(e))
       }

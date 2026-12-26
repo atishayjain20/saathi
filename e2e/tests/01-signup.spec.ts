@@ -16,7 +16,7 @@ test('new user signs up with OTP, accepts terms once, completes the profile and 
   // The consent box is not there until the server says this number is new.
 
   await page.getByRole('button', { name: 'Verify and log in' }).click()
-  await expect(page.getByRole('alert')).toContainText('Tick the box below')
+  await expect(page.getByRole('alert')).toContainText('Tick the box above')
   const consent = page.getByRole('checkbox', { name: /I am 18 or older and agree/ })
   await expect(consent).toBeVisible()
   await consent.check()
