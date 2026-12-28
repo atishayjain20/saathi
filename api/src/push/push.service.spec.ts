@@ -1,5 +1,7 @@
 import { Logger } from '@nestjs/common';
+import { generateKeyPairSync } from 'node:crypto';
 import * as webpush from 'web-push';
+import { FcmSender } from './fcm';
 import { PushService } from './push.service';
 
 jest.mock('web-push', () => ({ ...jest.requireActual('web-push'), sendNotification: jest.fn() }));
@@ -8,6 +10,13 @@ const sendNotification = webpush.sendNotification as jest.Mock;
 // Throwaway keys, made fresh for each run.
 const keys = webpush.generateVAPIDKeys();
 const VAPID = { VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, VAPID_SUBJECT: 'mailto:dev@example.com' };
+
+const FCM_JSON = JSON.stringify({
+  project_id: 'saathi-test',
+  client_email: 'push@saathi-test.iam.gserviceaccount.com',
+  private_key: generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey,
+});
+const FCM = { FCM_SERVICE_ACCOUNT_JSON: FCM_JSON };
 
 const PUSH = { title: 'T', body: 'B', url: 'chat/r1', tag: 'chat-r1' };
 const row = (id: string, overrides = {}) => ({ id, userId: 'u1', kind: 'WEB', endpoint: `https://fcm.googleapis.com/${id}`, p256dh: 'p', auth: 'a', ...overrides });
@@ -37,6 +46,14 @@ describe('PushService.config', () => {
     expect(setup().service.config()).toEqual({ webPushKey: keys.publicKey, fcm: false });
     expect(setup({}).service.config()).toEqual({ webPushKey: null, fcm: false });
     expect(JSON.stringify(setup().service.config())).not.toContain(keys.privateKey);
+  });
+
+  it('says fcm true only when the service account is set and usable', () => {
+    expect(setup(FCM).service.config()).toEqual({ webPushKey: null, fcm: true });
+    expect(setup({ ...VAPID, ...FCM }).service.config()).toEqual({ webPushKey: keys.publicKey, fcm: true });
+    expect(setup({ FCM_SERVICE_ACCOUNT_JSON: '' }).service.config().fcm).toBe(false);
+    expect(setup({ FCM_SERVICE_ACCOUNT_JSON: '{"project_id":"x"}' }).service.config().fcm).toBe(false);
+    expect(JSON.stringify(setup(FCM).service.config())).not.toContain('PRIVATE KEY');
   });
 
   it('treats empty variables (docker compose passes "") as not set', () => {
@@ -78,11 +95,49 @@ describe('PushService.deliver', () => {
     });
   });
 
-  it('skips FCM rows (slice 2) and web rows without keys', async () => {
+  it('skips web rows without keys, and FCM rows when FCM is not configured', async () => {
     const { service, prisma } = setup();
+    const send = jest.spyOn(FcmSender.prototype, 'send');
     prisma.pushSubscription.findMany.mockResolvedValue([row('f', { kind: 'FCM', p256dh: null, auth: null }), row('w', { p256dh: null })]);
     await service.deliver(['u1'], PUSH);
     expect(sendNotification).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('queries and sends to FCM rows when only FCM is configured, and skips web rows', async () => {
+    const { service, prisma } = setup(FCM);
+    const send = jest.spyOn(FcmSender.prototype, 'send').mockResolvedValue('sent');
+    prisma.pushSubscription.findMany.mockResolvedValue([row('f', { kind: 'FCM', endpoint: 'tok-1', p256dh: null, auth: null }), row('w')]);
+
+    await service.deliver(['u1'], PUSH);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('tok-1', PUSH);
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(prisma.pushSubscription.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('sends web and FCM rows each through their own sender', async () => {
+    const { service, prisma } = setup({ ...VAPID, ...FCM });
+    const send = jest.spyOn(FcmSender.prototype, 'send').mockResolvedValue('sent');
+    prisma.pushSubscription.findMany.mockResolvedValue([row('f', { kind: 'FCM', endpoint: 'tok-1', p256dh: null, auth: null }), row('w')]);
+    await service.deliver(['u1'], PUSH);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes an FCM row when the token is gone, and keeps it when the send only failed', async () => {
+    const { service, prisma } = setup(FCM);
+    jest.spyOn(FcmSender.prototype, 'send').mockImplementation(async (token) => (token === 'tok-gone' ? 'gone' : 'failed'));
+    prisma.pushSubscription.findMany.mockResolvedValue([
+      row('a', { kind: 'FCM', endpoint: 'tok-gone', p256dh: null, auth: null }),
+      row('b', { kind: 'FCM', endpoint: 'tok-failed', p256dh: null, auth: null }),
+    ]);
+
+    await service.deliver(['u1'], PUSH);
+
+    expect(prisma.pushSubscription.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prisma.pushSubscription.deleteMany).toHaveBeenCalledWith({ where: { endpoint: 'tok-gone' } });
   });
 
   it.each([404, 410])('deletes the subscription when the push service answers %i', async (statusCode) => {

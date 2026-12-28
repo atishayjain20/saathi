@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { validateEnv } from './env.validation';
 
 const valid = {
@@ -38,6 +39,35 @@ describe('validateEnv', () => {
   it('rejects an ADMIN_PHONES entry that is not a valid +91 number', () => {
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '+919876543210,98765' })).toThrow(/ADMIN_PHONES/);
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
+  });
+
+  describe('FCM service account', () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+    const account = { project_id: 'saathi-test', client_email: 'push@saathi-test.iam.gserviceaccount.com', private_key: privateKey };
+
+    it('boots with no FCM variable, an empty one, and a one-line service account JSON', () => {
+      expect(() => validateEnv(valid)).not.toThrow();
+      expect(() => validateEnv({ ...valid, FCM_SERVICE_ACCOUNT_JSON: '' })).not.toThrow();
+      expect(() => validateEnv({ ...valid, FCM_SERVICE_ACCOUNT_JSON: JSON.stringify(account) })).not.toThrow();
+    });
+
+    it.each([
+      ['text that is not JSON', 'not json'],
+      ['a missing project_id', JSON.stringify({ ...account, project_id: undefined })],
+      ['a missing client_email', JSON.stringify({ ...account, client_email: undefined })],
+      ['a missing private_key', JSON.stringify({ ...account, private_key: undefined })],
+      ['a private_key that is not a key', JSON.stringify({ ...account, private_key: 'abc' })],
+    ])('refuses to boot with %s, and never prints the value', (_name, value) => {
+      let message = '';
+      try {
+        validateEnv({ ...valid, FCM_SERVICE_ACCOUNT_JSON: value });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/FCM_SERVICE_ACCOUNT_JSON/);
+      expect(message).not.toContain(value);
+      expect(message).not.toContain('BEGIN PRIVATE KEY');
+    });
   });
 
   describe('web push (VAPID)', () => {

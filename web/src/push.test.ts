@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs'
-import { enablePush, disablePush, pushSupport, savedPushEndpoint, syncPush } from './push'
+import { Capacitor } from '@capacitor/core'
+import { http, HttpResponse } from 'msw'
+import { enablePush, disablePush, forgetPushLocally, onPushTap, pushSupport, savedPushEndpoint, syncPush } from './push'
+import { server } from './test/setup'
+import { API } from './test/utils'
 import { ENDPOINT, servePush, stubPushBrowser, WEB_PUSH_KEY } from './test/push'
+import { emit, PushNotifications, removed, stubNativePush, TOKEN } from './test/fakePushPlugin'
+
+vi.mock('@capacitor/push-notifications', async () => await import('./test/fakePushPlugin'))
 
 describe('pushSupport', () => {
   it('is unsupported in a browser with no service worker or push', () => {
@@ -83,6 +90,145 @@ describe('syncPush', () => {
     await syncPush()
     expect(calls.registered).toEqual([])
     expect(savedPushEndpoint()).toBeNull()
+  })
+})
+
+describe('native (Android app)', () => {
+  const fcmOn = { webPushKey: null, fcm: true }
+  beforeEach(() => stubNativePush())
+
+  it('is native on the Android app, whatever the WebView offers', () => {
+    expect(pushSupport()).toBe('native')
+  })
+
+  it('asks permission, creates the channel, gets a token and registers it as FCM, in that order', async () => {
+    const calls = servePush(fcmOn)
+    await expect(enablePush(null)).resolves.toBe('granted')
+    expect(PushNotifications.createChannel).toHaveBeenCalledWith({ id: 'saathi', name: 'Matches and messages', importance: 4 })
+    const order = [PushNotifications.requestPermissions, PushNotifications.createChannel, PushNotifications.register].map((fn) => fn.mock.invocationCallOrder[0])
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(calls.registered).toEqual([{ kind: 'FCM', endpoint: TOKEN }])
+    expect(savedPushEndpoint()).toBe(TOKEN)
+    expect(removed).toEqual(['registration', 'registrationError']) // no listener is left behind
+  })
+
+  it('does not register when the person blocks the permission', async () => {
+    stubNativePush({ answer: 'denied' })
+    const calls = servePush(fcmOn)
+    await expect(enablePush(null)).resolves.toBe('denied')
+    expect(PushNotifications.register).not.toHaveBeenCalled()
+    expect(calls.registered).toEqual([])
+    expect(savedPushEndpoint()).toBeNull()
+  })
+
+  it('throws and registers nothing when Firebase cannot give a token', async () => {
+    stubNativePush({ registrationError: 'SERVICE_NOT_AVAILABLE' })
+    const calls = servePush(fcmOn)
+    await expect(enablePush(null)).rejects.toThrow('SERVICE_NOT_AVAILABLE')
+    expect(calls.registered).toEqual([])
+    expect(savedPushEndpoint()).toBeNull()
+  })
+
+  it('gives the token back to Firebase when the server refuses the registration', async () => {
+    servePush(fcmOn)
+    server.use(http.post(`${API}/push/subscriptions`, () => HttpResponse.json({ statusCode: 400, message: 'bad' }, { status: 400 })))
+    await expect(enablePush(null)).rejects.toThrow()
+    expect(PushNotifications.unregister).toHaveBeenCalledTimes(1)
+    expect(savedPushEndpoint()).toBeNull()
+  })
+
+  it('on turn off, deletes the registration, deletes the Firebase token and forgets it', async () => {
+    const calls = servePush(fcmOn)
+    localStorage.setItem('saathi.pushEndpoint', TOKEN)
+    await disablePush()
+    expect(calls.removed).toEqual([{ endpoint: TOKEN }])
+    expect(PushNotifications.unregister).toHaveBeenCalledTimes(1)
+    expect(savedPushEndpoint()).toBeNull()
+  })
+
+  it('on sign out, forgets the token and deletes it in Firebase', () => {
+    localStorage.setItem('saathi.pushEndpoint', TOKEN)
+    forgetPushLocally()
+    expect(savedPushEndpoint()).toBeNull()
+    expect(PushNotifications.unregister).toHaveBeenCalledTimes(1)
+  })
+
+  it('on sign out with push never turned on, leaves Firebase alone (it may not be set up, and the call would crash the app)', () => {
+    forgetPushLocally()
+    expect(PushNotifications.unregister).not.toHaveBeenCalled()
+  })
+
+  describe('syncPush', () => {
+    it('does nothing when push was never turned on on this device', async () => {
+      stubNativePush({ permission: 'granted' })
+      const calls = servePush(fcmOn)
+      await syncPush()
+      expect(PushNotifications.register).not.toHaveBeenCalled()
+      expect(calls.registered).toEqual([])
+    })
+
+    it('registers the current token again when push is on', async () => {
+      stubNativePush({ permission: 'granted' })
+      const calls = servePush(fcmOn)
+      localStorage.setItem('saathi.pushEndpoint', 'old-token')
+      await syncPush()
+      expect(calls.registered).toEqual([{ kind: 'FCM', endpoint: TOKEN }])
+      expect(savedPushEndpoint()).toBe(TOKEN)
+    })
+
+    it('never calls register() while the server has FCM off (the app would crash without Firebase set up)', async () => {
+      stubNativePush({ permission: 'granted' })
+      const calls = servePush({ webPushKey: null, fcm: false })
+      localStorage.setItem('saathi.pushEndpoint', TOKEN)
+      await syncPush()
+      expect(PushNotifications.register).not.toHaveBeenCalled()
+      expect(calls.registered).toEqual([])
+      expect(savedPushEndpoint()).toBe(TOKEN)
+    })
+
+    it('forgets the saved token when the permission was taken back', async () => {
+      stubNativePush({ permission: 'denied' })
+      const calls = servePush(fcmOn)
+      localStorage.setItem('saathi.pushEndpoint', TOKEN)
+      await syncPush()
+      expect(PushNotifications.register).not.toHaveBeenCalled()
+      expect(calls.registered).toEqual([])
+      expect(savedPushEndpoint()).toBeNull()
+    })
+  })
+
+  describe('onPushTap', () => {
+    const tap = (url: unknown) => emit('pushNotificationActionPerformed', { notification: { data: { url } } })
+
+    it('opens the page named by the notification inside the app', async () => {
+      const go = vi.fn()
+      onPushTap(go)
+      await vi.waitFor(() => expect(PushNotifications.addListener).toHaveBeenCalled())
+      tap('chat/r1')
+      tap('/search?from=1')
+      expect(go.mock.calls).toEqual([['/chat/r1'], ['/search?from=1']])
+    })
+
+    it.each(['https://evil.example/x', '//evil.example/x', '\\\\evil.example', 'javascript:alert(1)', undefined, 42])('ignores %s, which is not a page of the app', async (url) => {
+      const go = vi.fn()
+      onPushTap(go)
+      await vi.waitFor(() => expect(PushNotifications.addListener).toHaveBeenCalled())
+      tap(url)
+      expect(go).not.toHaveBeenCalled()
+    })
+
+    it('stops listening when the screen goes away', async () => {
+      const stop = onPushTap(vi.fn())!
+      await vi.waitFor(() => expect(PushNotifications.addListener).toHaveBeenCalled())
+      stop()
+      await vi.waitFor(() => expect(removed).toEqual(['pushNotificationActionPerformed']))
+    })
+
+    it('does nothing outside the Android app', () => {
+      vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false)
+      expect(onPushTap(vi.fn())).toBeUndefined()
+      expect(PushNotifications.addListener).not.toHaveBeenCalled()
+    })
   })
 })
 

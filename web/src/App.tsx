@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from './auth'
 import { loadGuestTrips, syncGuestTrips, type SyncResult } from './guestTrips'
-import { syncPush } from './push'
+import { onPushTap, syncPush } from './push'
 import { RealtimeProvider, useRealtime } from './realtime'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
@@ -137,6 +137,8 @@ function Layout() {
   useEffect(() => {
     if (userId) syncPush().catch(() => {}) // quiet: push is best effort
   }, [userId])
+  const navigate = useNavigate()
+  useEffect(() => onPushTap(navigate), [navigate]) // Android app: a tap on a notification opens its page
   // A chat fills the screen between the top bar and the message box, and only its message list scrolls.
   // `relative` so that sr-only text (absolutely positioned) is clipped with the rest instead of stretching the page.
   const onChat = useMatch('/chat/:requestId') !== null

@@ -4,7 +4,10 @@ import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
 import { connectedSocket } from './test/fakeSocket'
 import { ENDPOINT, servePush, stubPushBrowser } from './test/push'
+import { emit, PushNotifications, stubNativePush, TOKEN } from './test/fakePushPlugin'
 import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedInAs } from './test/utils'
+
+vi.mock('@capacitor/push-notifications', async () => await import('./test/fakePushPlugin'))
 
 describe('route guards', () => {
   it('sends a visitor who is not logged in to /login', async () => {
@@ -135,6 +138,19 @@ describe('push sync', () => {
     localStorage.setItem('saathi.pushEndpoint', 'https://fcm.googleapis.com/fcm/send/old')
     renderApp('/home')
     await vi.waitFor(() => expect(calls.registered).toEqual([{ kind: 'WEB', endpoint: ENDPOINT, p256dh: 'P256', auth: 'AUTH' }]))
+  })
+
+  it('in the Android app, registers the current token again and opens the page of a tapped notification', async () => {
+    signedInAs(completeUser)
+    stubNativePush({ permission: 'granted' })
+    const calls = servePush({ webPushKey: null, fcm: true })
+    localStorage.setItem('saathi.pushEndpoint', 'old-token')
+    renderApp('/home')
+    await vi.waitFor(() => expect(calls.registered).toEqual([{ kind: 'FCM', endpoint: TOKEN }]))
+    server.use(http.get(`${API}/blocks`, () => HttpResponse.json([])))
+    await vi.waitFor(() => expect(vi.mocked(PushNotifications.addListener).mock.calls.some(([name]) => name === 'pushNotificationActionPerformed')).toBe(true))
+    act(() => emit('pushNotificationActionPerformed', { notification: { data: { url: 'settings' } } }))
+    expect(await screen.findByRole('heading', { name: 'Blocked people' })).toBeInTheDocument()
   })
 })
 

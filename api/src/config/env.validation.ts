@@ -1,5 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { IsIn, IsNotEmpty, IsString, IsUrl, Matches, MinLength, ValidateIf, validateSync } from 'class-validator';
+import { parseServiceAccount } from '../push/fcm';
 
 class EnvVars {
   @IsIn(['development', 'test', 'production'])
@@ -82,6 +83,9 @@ class EnvVars {
   @Matches(/^(https:|mailto:)\S+$/, { message: 'VAPID_SUBJECT must start with https: or mailto: (required when the VAPID keys are set)' })
   VAPID_SUBJECT?: string;
 
+  // Optional Android push: the Google service account key file as one line (jq -c). Checked in validateEnv, which never prints it.
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+
   @IsUrl({ require_tld: false })
   S3_ENDPOINT: string;
 
@@ -110,6 +114,9 @@ export function validateEnv(config: Record<string, unknown>) {
   const admins = (env.ADMIN_PHONES ?? '').split(',').map((phone) => phone.trim());
   if (env.REVIEW_LOGIN_PHONE && admins.includes(env.REVIEW_LOGIN_PHONE)) {
     problems.push('REVIEW_LOGIN_PHONE: must not be in ADMIN_PHONES');
+  }
+  if (env.FCM_SERVICE_ACCOUNT_JSON && !parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON)) {
+    problems.push('FCM_SERVICE_ACCOUNT_JSON: must be the service account key as one-line JSON with project_id, client_email and a valid private_key');
   }
   if (problems.length > 0) {
     throw new Error(`Invalid environment:\n${problems.join('\n')}`);

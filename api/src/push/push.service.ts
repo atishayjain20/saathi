@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterPushDto } from './dto';
+import { FcmSender, parseServiceAccount } from './fcm';
 
 export interface PushPayload {
   title: string;
@@ -25,6 +26,7 @@ export const firstName = (name: string | null | undefined) => name?.trim().split
 export class PushService {
   private readonly logger = new Logger(PushService.name);
   private readonly vapid?: { publicKey: string; privateKey: string; subject: string };
+  private readonly fcm?: FcmSender;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -35,10 +37,14 @@ export class PushService {
     const privateKey = config.get<string>('VAPID_PRIVATE_KEY');
     const subject = config.get<string>('VAPID_SUBJECT');
     if (publicKey && privateKey && subject) this.vapid = { publicKey, privateKey, subject };
+    // The environment check already refused an unusable value, so null here only means not set.
+    const accountJson = config.get<string>('FCM_SERVICE_ACCOUNT_JSON');
+    const account = accountJson ? parseServiceAccount(accountJson) : null;
+    if (account) this.fcm = new FcmSender(account);
   }
 
   config() {
-    return { webPushKey: this.vapid?.publicKey ?? null, fcm: false };
+    return { webPushKey: this.vapid?.publicKey ?? null, fcm: this.fcm !== undefined };
   }
 
   // Called after the commit of the event it announces. Not awaited by callers and never throws: a push can never fail a request.
@@ -47,18 +53,22 @@ export class PushService {
   }
 
   async deliver(userIds: string[], push: PushPayload) {
-    if (!this.vapid) return;
-    const vapidDetails = this.vapid;
+    const { vapid, fcm } = this;
+    if (!vapid && !fcm) return;
     const subscriptions = await this.prisma.pushSubscription.findMany({
       where: { userId: { in: userIds }, user: { bannedAt: null, deletedAt: null } },
     });
     // No retries: push is best effort, and the in-app notification still shows the event.
     await Promise.allSettled(
       subscriptions.map(async ({ kind, endpoint, p256dh, auth }) => {
-        if (kind !== 'WEB' || !p256dh || !auth) return;
+        if (kind === 'FCM') {
+          if (fcm && (await fcm.send(endpoint, push)) === 'gone') await this.prisma.pushSubscription.deleteMany({ where: { endpoint } });
+          return;
+        }
+        if (!vapid || !p256dh || !auth) return;
         try {
           await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(push), {
-            vapidDetails,
+            vapidDetails: vapid,
             TTL: ONE_DAY_SECONDS,
             urgency: 'high',
             timeout: SEND_TIMEOUT_MS,

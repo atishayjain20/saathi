@@ -4,6 +4,9 @@ import { http, HttpResponse } from 'msw'
 import { API, completeUser, renderApp, signedInAs } from '../test/utils'
 import { server } from '../test/setup'
 import { ENDPOINT, servePush, stubPushBrowser } from '../test/push'
+import { PushNotifications, stubNativePush, TOKEN } from '../test/fakePushPlugin'
+
+vi.mock('@capacitor/push-notifications', async () => await import('../test/fakePushPlugin'))
 
 const blocked = (userId: string, name: string | null) => ({ userId, name, photoUrl: null, createdAt: '2027-01-06T09:30:00.000Z' })
 const serveBlocks = (items: unknown[]) => server.use(http.get(`${API}/blocks`, () => HttpResponse.json(items)))
@@ -143,6 +146,43 @@ describe('Settings', () => {
       const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
       expect(toggle).toBeDisabled()
       expect(toggle).toHaveAccessibleDescription('On iPhone, first add Saathi to your Home Screen (Share, then Add to Home Screen), then turn this on here.')
+    })
+
+    describe('in the Android app', () => {
+      it('has a switch that asks for permission, registers the device, then turns off and gives the token back', async () => {
+        stubNativePush()
+        const calls = servePush({ webPushKey: null, fcm: true })
+        const user = userEvent.setup()
+        await settingsWith()
+        const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+        expect(toggle).toBeEnabled()
+        expect(toggle).not.toBeChecked()
+        await user.click(toggle)
+        await vi.waitFor(() => expect(toggle).toBeChecked())
+        expect(calls.registered).toEqual([{ kind: 'FCM', endpoint: TOKEN }])
+        await user.click(toggle)
+        await vi.waitFor(() => expect(toggle).not.toBeChecked())
+        expect(calls.removed).toEqual([{ endpoint: TOKEN }])
+        expect(PushNotifications.unregister).toHaveBeenCalledTimes(1)
+      })
+
+      it('is disabled with an explanation once the person has blocked notifications', async () => {
+        stubNativePush({ permission: 'denied' })
+        servePush({ webPushKey: null, fcm: true })
+        await settingsWith()
+        const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+        expect(toggle).toBeDisabled()
+        expect(toggle).toHaveAccessibleDescription('Notifications are blocked. Allow them for Saathi in your browser or phone settings.')
+      })
+
+      it('shows no push section, and never calls register(), while the server has FCM off', async () => {
+        stubNativePush()
+        servePush({ webPushKey: 'key', fcm: false })
+        await settingsWith()
+        await vi.waitFor(() => expect(PushNotifications.checkPermissions).toHaveBeenCalled())
+        expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+        expect(PushNotifications.register).not.toHaveBeenCalled()
+      })
     })
 
     it('shows the message and stays off when the server refuses the registration', async () => {

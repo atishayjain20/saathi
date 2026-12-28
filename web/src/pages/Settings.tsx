@@ -142,7 +142,7 @@ function Notifications() {
           role="switch"
           className="size-6 shrink-0 accent-primary"
           checked={push.enabled}
-          disabled={push.busy || push.support !== 'web' || push.permission === 'denied'}
+          disabled={push.busy || push.support === 'ios-home-screen' || push.permission === 'denied'}
           aria-describedby="notifications-hint"
           onChange={push.enabled ? push.disable : push.enable}
         />

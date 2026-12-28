@@ -7,7 +7,7 @@ export default function PushPrompt({ question, className = '' }: { question: str
   const push = usePush()
   const [dismissed, setDismissed] = useState(() => localStorage.getItem(PROMPT_DISMISSED_KEY) === 'yes')
   // iPhone Safari tabs cannot show the permission dialog, so only Settings (which explains the Home Screen step) offers it there.
-  if (dismissed || !push.available || push.support !== 'web' || push.permission !== 'default' || push.enabled) return null
+  if (dismissed || !push.available || push.support === 'ios-home-screen' || push.permission !== 'default' || push.enabled) return null
   return (
     <section aria-label="Notifications" className={`bg-primary-soft ${className}`}>
       <p className="font-medium">{question}</p>
