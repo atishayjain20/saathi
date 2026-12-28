@@ -21,7 +21,7 @@ function setup() {
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const sms = { sendOtp: jest.fn().mockResolvedValue(undefined) };
-  const config = { getOrThrow: () => SECRET };
+  const config = { getOrThrow: () => SECRET, get: () => undefined };
   const service = new OtpService(prisma as never, sms as never, config as never);
   return { prisma, sms, service };
 }
@@ -231,7 +231,7 @@ describe('OtpService with a provider-owned code', () => {
     const base = setup();
     const sms = { sendOtp: jest.fn().mockResolvedValue('req-1'), verifyOtp: jest.fn().mockResolvedValue(true) };
     base.prisma.otpCode.create.mockResolvedValue({ id: 'otp-1' });
-    const config = { getOrThrow: () => SECRET };
+    const config = { getOrThrow: () => SECRET, get: () => undefined };
     const service = new OtpService(base.prisma as never, sms as never, config as never);
     return { prisma: base.prisma, sms, service };
   }
@@ -354,5 +354,175 @@ describe('OtpService with a provider-owned code', () => {
       }),
     ).rejects.toThrow('stop here');
     expect(consumed(prisma)).toBe(false);
+  });
+});
+
+// Store review: one fixed phone gets a fixed code from the environment, with no SMS. Every other rule stays.
+describe('OtpService with a review login', () => {
+  const REVIEW_PHONE = '+919000000001'; // test fixtures, not real values
+  const REVIEW_CODE = '246810';
+  const OTHER_PHONE = '+919876543210';
+
+  function setupReview(env: Record<string, string | undefined> = { REVIEW_LOGIN_PHONE: REVIEW_PHONE, REVIEW_LOGIN_CODE: REVIEW_CODE }, managed = true) {
+    const base = setup();
+    const verifyOtp = jest.fn().mockResolvedValue(true);
+    const sms = { sendOtp: jest.fn().mockResolvedValue(managed ? 'req-1' : undefined), verifyOtp };
+    // A local-code provider (console) has no verifyOtp at all.
+    const smsForService = managed ? sms : { sendOtp: sms.sendOtp };
+    base.prisma.otpCode.create.mockResolvedValue({ id: 'otp-1' });
+    const config = { getOrThrow: () => SECRET, get: (key: string) => env[key] };
+    const service = new OtpService(base.prisma as never, smsForService as never, config as never);
+    return { prisma: base.prisma, sms, service };
+  }
+  const row = (overrides = {}) => ({ id: 'otp-1', codeHash: hash(REVIEW_CODE), expiresAt: new Date(Date.now() + 60_000), ...overrides });
+  const consumed = (prisma: ReturnType<typeof setupReview>['prisma']) => prisma.otpCode.updateMany.mock.calls.some((c) => c[0].data.consumedAt);
+
+  describe('request', () => {
+    it('stores the hash of the review code and sends no SMS', async () => {
+      const { prisma, sms, service } = setupReview();
+
+      await service.request(REVIEW_PHONE);
+
+      expect(sms.sendOtp).not.toHaveBeenCalled();
+      expect(prisma.otpCode.create.mock.calls[0][0].data.codeHash).toBe(hash(REVIEW_CODE));
+      expect(JSON.stringify(prisma.otpCode.create.mock.calls[0][0].data)).not.toContain(REVIEW_CODE);
+      expect(prisma.otpCode.update).not.toHaveBeenCalled();
+    });
+
+    it('still applies the 3 per 10 minutes limit', async () => {
+      const { prisma, service } = setupReview();
+      prisma.otpCode.findMany.mockResolvedValue([1, 2, 9].map((m) => ({ createdAt: new Date(Date.now() - m * 60 * 1000) })));
+
+      const error = await service.request(REVIEW_PHONE).catch((e) => e);
+
+      expect(error.getStatus()).toBe(429);
+      expect(prisma.otpCode.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a banned review phone with 403', async () => {
+      const { prisma, service } = setupReview();
+      prisma.bannedPhone.findFirst.mockResolvedValue({ phone: REVIEW_PHONE });
+
+      await expect(service.request(REVIEW_PHONE)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.otpCode.create).not.toHaveBeenCalled();
+    });
+
+    it('sends through the provider for any other phone', async () => {
+      const { sms, service } = setupReview();
+
+      await service.request(OTHER_PHONE);
+
+      expect(sms.sendOtp).toHaveBeenCalledWith(OTHER_PHONE, '');
+    });
+
+    it.each([
+      ['only the phone is set', { REVIEW_LOGIN_PHONE: REVIEW_PHONE }],
+      ['only the code is set', { REVIEW_LOGIN_CODE: REVIEW_CODE }],
+    ])('uses the provider when %s', async (_name, env) => {
+      const { sms, service } = setupReview(env);
+
+      await service.request(REVIEW_PHONE);
+
+      expect(sms.sendOtp).toHaveBeenCalledWith(REVIEW_PHONE, '');
+    });
+  });
+
+  describe('verify', () => {
+    it('accepts the review code locally, never asks the provider, and consumes the row once', async () => {
+      const { prisma, sms, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).resolves.toBeUndefined();
+
+      expect(sms.verifyOtp).not.toHaveBeenCalled();
+      expect(prisma.otpCode.updateMany.mock.calls.filter((c) => c[0].data.consumedAt)).toHaveLength(1);
+    });
+
+    it('rejects a wrong code with 401, without the code in the message, and does not ask the provider', async () => {
+      const { prisma, sms, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+
+      const error = await service.verify(REVIEW_PHONE, '000000').catch((e) => e);
+
+      expect(error).toBeInstanceOf(UnauthorizedException);
+      expect(error.message).not.toContain(REVIEW_CODE);
+      expect(sms.verifyOtp).not.toHaveBeenCalled();
+      expect(consumed(prisma)).toBe(false);
+    });
+
+    it('rejects the right code once the 5 attempts are used up', async () => {
+      const { prisma, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+      prisma.otpCode.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects an expired row, and a row consumed by a parallel request', async () => {
+      const { prisma, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row({ expiresAt: new Date(Date.now() - 1) }));
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(UnauthorizedException);
+
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+      prisma.otpCode.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('rejects a leftover provider row (request id in codeHash) as a wrong code', async () => {
+      const { prisma, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row({ codeHash: 'req-1' }));
+
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('runs beforeConsume after the code is proven right and before the row is used up', async () => {
+      const { prisma, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+
+      await expect(
+        service.verify(REVIEW_PHONE, REVIEW_CODE, async () => {
+          expect(consumed(prisma)).toBe(false);
+          throw new Error('stop here');
+        }),
+      ).rejects.toThrow('stop here');
+      expect(consumed(prisma)).toBe(false);
+    });
+
+    it('rejects a banned review phone with 403', async () => {
+      const { prisma, service } = setupReview();
+      prisma.bannedPhone.findFirst.mockResolvedValue({ phone: REVIEW_PHONE });
+
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('asks the provider for any other phone, even with the review code', async () => {
+      const { prisma, sms, service } = setupReview();
+      prisma.otpCode.findFirst.mockResolvedValue({ id: 'otp-2', codeHash: 'req-2', expiresAt: new Date(Date.now() + 60_000) });
+      sms.verifyOtp.mockResolvedValue(false);
+
+      await expect(service.verify(OTHER_PHONE, REVIEW_CODE)).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(sms.verifyOtp).toHaveBeenCalledWith('req-2', REVIEW_CODE);
+    });
+
+    it.each([
+      ['only the phone is set', { REVIEW_LOGIN_PHONE: REVIEW_PHONE }],
+      ['only the code is set', { REVIEW_LOGIN_CODE: REVIEW_CODE }],
+    ])('uses the provider when %s', async (_name, env) => {
+      const { prisma, sms, service } = setupReview(env);
+      prisma.otpCode.findFirst.mockResolvedValue({ id: 'otp-2', codeHash: 'req-2', expiresAt: new Date(Date.now() + 60_000) });
+
+      await service.verify(REVIEW_PHONE, REVIEW_CODE);
+
+      expect(sms.verifyOtp).toHaveBeenCalledWith('req-2', REVIEW_CODE);
+    });
+
+    it('works the same with a local-code provider (console)', async () => {
+      const { prisma, sms, service } = setupReview(undefined, false);
+      prisma.otpCode.findFirst.mockResolvedValue(row());
+
+      await service.request(REVIEW_PHONE);
+      expect(sms.sendOtp).not.toHaveBeenCalled();
+      await expect(service.verify(REVIEW_PHONE, REVIEW_CODE)).resolves.toBeUndefined();
+    });
   });
 });

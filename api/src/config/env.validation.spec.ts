@@ -40,6 +40,40 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
   });
 
+  describe('review login (store review only)', () => {
+    const review = { REVIEW_LOGIN_PHONE: '+919000000001', REVIEW_LOGIN_CODE: '246810' }; // test fixtures, not real values
+
+    it('accepts a valid pair, or neither (also empty)', () => {
+      expect(() => validateEnv({ ...valid, ...review })).not.toThrow();
+      expect(() => validateEnv({ ...valid, ...review, NODE_ENV: 'production', SMS_PROVIDER: 'msg91widget', MSG91_AUTH_KEY: 'k', MSG91_WIDGET_ID: 'w' })).not.toThrow();
+      expect(() => validateEnv(valid)).not.toThrow();
+      expect(() => validateEnv({ ...valid, REVIEW_LOGIN_PHONE: '', REVIEW_LOGIN_CODE: '' })).not.toThrow();
+    });
+
+    it('rejects a bad phone', () => {
+      expect(() => validateEnv({ ...valid, ...review, REVIEW_LOGIN_PHONE: '9000000001' })).toThrow(/REVIEW_LOGIN_PHONE/);
+      expect(() => validateEnv({ ...valid, ...review, REVIEW_LOGIN_PHONE: '+915000000001' })).toThrow(/REVIEW_LOGIN_PHONE/);
+    });
+
+    it('rejects a code that is not exactly 6 digits', () => {
+      for (const code of ['12345', '1234567', '12345a', '12 456']) {
+        expect(() => validateEnv({ ...valid, ...review, REVIEW_LOGIN_CODE: code })).toThrow(/REVIEW_LOGIN_CODE/);
+      }
+    });
+
+    it('rejects only one of the two being set, so a half-set config is not silently off', () => {
+      expect(() => validateEnv({ ...valid, REVIEW_LOGIN_PHONE: review.REVIEW_LOGIN_PHONE })).toThrow(/REVIEW_LOGIN_CODE/);
+      expect(() => validateEnv({ ...valid, REVIEW_LOGIN_CODE: review.REVIEW_LOGIN_CODE })).toThrow(/REVIEW_LOGIN_PHONE/);
+    });
+
+    it('rejects a review phone that is also an admin phone, and does not print the code', () => {
+      const clash = { ...valid, ...review, ADMIN_PHONES: `+919876543210, ${review.REVIEW_LOGIN_PHONE}` };
+      expect(() => validateEnv(clash)).toThrow(/REVIEW_LOGIN_PHONE.*ADMIN_PHONES/);
+      expect(() => validateEnv(clash)).not.toThrow(new RegExp(review.REVIEW_LOGIN_CODE));
+      expect(() => validateEnv({ ...valid, ...review, ADMIN_PHONES: '+919876543210' })).not.toThrow();
+    });
+  });
+
   it('accepts no Gemini settings, or a key with a model name', () => {
     expect(() => validateEnv(valid)).not.toThrow();
     expect(() => validateEnv({ ...valid, GEMINI_API_KEY: '', GEMINI_MODEL: '' })).not.toThrow();

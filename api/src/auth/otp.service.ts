@@ -28,8 +28,10 @@ export class OtpService {
     await this.assertNotBanned(phone);
 
     // The widget provider makes and checks the code itself; then we keep its request id instead of a code hash.
-    const providerOwnsCode = !!this.sms.verifyOtp;
-    const code = providerOwnsCode ? '' : randomInt(0, 1_000_000).toString().padStart(6, '0');
+    // The store-review phone is the exception: it has a fixed code, which is hashed and stored like any other, and no SMS is sent.
+    const review = this.reviewCode(phone);
+    const providerOwnsCode = !!this.sms.verifyOtp && !review;
+    const code = review ?? (providerOwnsCode ? '' : randomInt(0, 1_000_000).toString().padStart(6, '0'));
 
     // The lock makes "count, then create" atomic per phone, so parallel requests cannot all pass the limit.
     const stored = await this.prisma.$transaction(async (tx) => {
@@ -51,9 +53,10 @@ export class OtpService {
         data: { phone, codeHash: providerOwnsCode ? '' : this.hash(code), expiresAt: new Date(now + OTP_TTL_MS) },
       });
     });
+    if (review) return;
     try {
       const requestId = await this.sms.sendOtp(phone, code);
-      if (providerOwnsCode) {
+      if (providerOwnsCode && this.sms.verifyOtp) {
         if (!requestId) throw new Error('The provider returned no request id');
         // shortcut: the request id lives in codeHash (no schema change); empty until the send succeeds.
         await this.prisma.otpCode.update({ where: { id: stored.id }, data: { codeHash: requestId } });
@@ -74,7 +77,7 @@ export class OtpService {
       where: { phone, consumedAt: null },
       orderBy: { createdAt: 'desc' },
     });
-    const providerOwnsCode = !!this.sms.verifyOtp;
+    const providerOwnsCode = !!this.sms.verifyOtp && !this.reviewCode(phone);
     if (!otp || otp.expiresAt <= new Date() || (providerOwnsCode && !otp.codeHash)) throw invalidCode();
 
     // The database counts the attempt, so parallel guesses cannot exceed the limit.
@@ -84,7 +87,7 @@ export class OtpService {
     });
     if (counted.count === 0) throw invalidCode();
 
-    if (this.sms.verifyOtp) {
+    if (providerOwnsCode && this.sms.verifyOtp) {
       let approved: boolean;
       try {
         approved = await this.sms.verifyOtp(otp.codeHash, code);
@@ -94,8 +97,11 @@ export class OtpService {
         throw new ServiceUnavailableException('We could not check the code. Please try again in a moment.');
       }
       if (!approved) throw invalidCode();
-    } else if (!timingSafeEqual(Buffer.from(this.hash(code)), Buffer.from(otp.codeHash))) {
-      throw invalidCode();
+    } else {
+      // timingSafeEqual throws on different lengths, e.g. a provider request id left over from before the review login was set.
+      const expected = Buffer.from(this.hash(code));
+      const stored = Buffer.from(otp.codeHash);
+      if (expected.length !== stored.length || !timingSafeEqual(expected, stored)) throw invalidCode();
     }
 
     await beforeConsume?.();
@@ -113,6 +119,13 @@ export class OtpService {
     const phoneHash = hashPhone(this.config.getOrThrow<string>('PHONE_HASH_SECRET'), phone);
     const banned = await this.prisma.bannedPhone.findFirst({ where: { OR: [{ phone }, { phoneHash }] } });
     if (banned) throw new AccountSuspendedException();
+  }
+
+  // shortcut: fixed code for one store-review account; remove the env vars after review. Both must be set; validateEnv enforces it.
+  private reviewCode(phone: string) {
+    const reviewPhone = this.config.get<string>('REVIEW_LOGIN_PHONE');
+    const reviewCode = this.config.get<string>('REVIEW_LOGIN_CODE');
+    return reviewPhone && reviewCode && phone === reviewPhone ? reviewCode : undefined;
   }
 
   // Keyed hash: a leaked table alone cannot be brute-forced over the 1,000,000 possible codes.

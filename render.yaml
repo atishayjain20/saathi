@@ -33,6 +33,11 @@ services:
         sync: false
       - key: ADMIN_PHONES
         sync: false
+      # Temporary, for store review only; delete after review. Set both or neither; the phone must not be in ADMIN_PHONES.
+      - key: REVIEW_LOGIN_PHONE
+        sync: false
+      - key: REVIEW_LOGIN_CODE
+        sync: false
       - key: GEMINI_API_KEY # Google AI Studio free-tier key; without it demo travellers use canned replies
         sync: false
       - key: S3_ENDPOINT # Backblaze B2: https://s3.<region>.backblazeb2.com

@@ -49,6 +49,15 @@ class EnvVars {
   @Matches(/^\+91[6-9]\d{9}(\s*,\s*\+91[6-9]\d{9})*$/, { message: 'ADMIN_PHONES must be comma-separated +91 numbers' })
   ADMIN_PHONES?: string;
 
+  // Temporary, for store review only: for this one phone the code is REVIEW_LOGIN_CODE and no SMS is sent. Set both or neither; remove after review.
+  @ValidateIf((env) => env.REVIEW_LOGIN_PHONE || env.REVIEW_LOGIN_CODE)
+  @Matches(/^\+91[6-9]\d{9}$/, { message: 'REVIEW_LOGIN_PHONE must be one +91 number, and REVIEW_LOGIN_CODE must be set too' })
+  REVIEW_LOGIN_PHONE?: string;
+
+  @ValidateIf((env) => env.REVIEW_LOGIN_PHONE || env.REVIEW_LOGIN_CODE)
+  @Matches(/^\d{6}$/, { message: 'REVIEW_LOGIN_CODE must be exactly 6 digits, and REVIEW_LOGIN_PHONE must be set too' })
+  REVIEW_LOGIN_CODE?: string;
+
   // Optional. With a key, demo travellers answer through Google Gemini; without one they use the canned lines.
   @ValidateIf((env) => env.GEMINI_API_KEY)
   @IsString()
@@ -82,6 +91,11 @@ export function validateEnv(config: Record<string, unknown>) {
   const problems = errors.map((e) => `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`);
   if (env.NODE_ENV === 'production' && env.SMS_PROVIDER === 'console') {
     problems.push('SMS_PROVIDER: console is not allowed in production (it prints OTP codes to the logs)');
+  }
+  // A leaked review code must never give admin access, because admins are made on every login.
+  const admins = (env.ADMIN_PHONES ?? '').split(',').map((phone) => phone.trim());
+  if (env.REVIEW_LOGIN_PHONE && admins.includes(env.REVIEW_LOGIN_PHONE)) {
+    problems.push('REVIEW_LOGIN_PHONE: must not be in ADMIN_PHONES');
   }
   if (problems.length > 0) {
     throw new Error(`Invalid environment:\n${problems.join('\n')}`);
