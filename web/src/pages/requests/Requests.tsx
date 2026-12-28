@@ -21,10 +21,7 @@ function MatchCard({ item }: { item: RequestItem }) {
     <article aria-label={name} className={`relative flex items-center gap-3 border-b border-line py-3 ${cancelled ? 'text-muted' : ''}`}>
       <Avatar url={item.otherUser.photoUrl} name={name} className="size-14" />
       <div className="min-w-0 grow">
-        <div className="flex flex-wrap items-center gap-x-2">
-          <h2 className="text-[1.0625rem] leading-snug font-bold">{name}</h2>
-          {item.otherUser.verified && <Verified />}
-        </div>
+        <h2 className="text-[1.0625rem] leading-snug font-bold">{name}{item.otherUser.verified && <Verified />}</h2>
         <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
         {lastMessage ? (
           <p className={`truncate ${gone ? 'italic text-muted' : item.unreadCount > 0 ? 'font-bold' : ''}`}>

@@ -231,6 +231,17 @@ describe('moving guest trips into the account', () => {
     expect(await screen.findByRole('link', { name: 'Find companions' })).toBeInTheDocument()
     expect(screen.queryByText('Plan your first trip')).not.toBeInTheDocument()
   })
+
+  it('closes the notice with the Close button', async () => {
+    saveTrip()
+    signedInAs(completeUser)
+    serveMine()
+    server.use(http.post(`${API}/trips`, () => HttpResponse.json(myTrip('t1'), { status: 201 })))
+    renderApp('/home')
+    await screen.findByText('Added 1 trip to your account.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByText('Added 1 trip to your account.')).not.toBeInTheDocument()
+  })
 })
 
 describe('guest trips and the session', () => {

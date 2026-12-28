@@ -22,7 +22,7 @@ import Chat from './pages/requests/Chat'
 import Notifications from './pages/Notifications'
 import Settings from './pages/Settings'
 import { Privacy, Terms } from './pages/Legal'
-import { Loading } from './components'
+import { CloseButton, Loading } from './components'
 
 const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', stroke: 'currentColor' } as const
 
@@ -114,11 +114,13 @@ function GuestTripSync() {
   if (!problem && !good) return null
   return (
     <div role={problem ? 'alert' : 'status'} className={`mb-4 rounded-2xl p-4 ${problem ? 'border border-warn-line bg-warn-soft' : 'bg-primary-soft'}`}>
-      <p className="font-medium">{problem ?? good}</p>
-      <div className="mt-2 flex flex-wrap gap-x-4">
+      <div className="flex items-start gap-2">
+        <p className="grow pt-2.5 font-medium">{problem ?? good}</p>
+        <CloseButton label="Close" onClick={dismiss} className="-mr-2 -mt-2" />
+      </div>
+      <div className="flex flex-wrap gap-x-4">
         {problem && <button type="button" className="min-h-11 font-bold text-link underline" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
         {!error && <Link to="/trips" className="inline-flex min-h-11 items-center font-bold text-link underline">See my trips</Link>}
-        <button type="button" className="min-h-11 font-bold text-link underline" onClick={dismiss}>Dismiss</button>
       </div>
     </div>
   )

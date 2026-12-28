@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { type Trip } from '../api'
 import { useAuth } from '../auth'
+import { Verified } from '../components'
 import { DestinationPhoto, PopularPlaces } from '../destinations'
 import { formatDateRangeShort, isOpenTrip } from '../dates'
 import { useGuestTrips, useReloadWhenGuestTripsMove } from '../guestTrips'
@@ -11,7 +12,6 @@ import { useApiData } from '../useApiData'
 const bannerText = {
   NONE: 'You are not verified yet. Verify your ID to like travellers.',
   PENDING: 'Your ID is under review. We will finish within 24 hours.',
-  APPROVED: 'You are verified.',
   REJECTED: 'Your ID was rejected. Please try again with a clearer image or a different ID.',
 }
 
@@ -80,7 +80,7 @@ function MemberHome() {
     <div className="space-y-6 md:grid md:grid-cols-3 md:gap-6 md:space-y-0">
       <div className="space-y-6 md:col-span-2">
         <div>
-          <h1 className="h1">Hi, {firstName}</h1>
+          <h1 className="h1">Hi, {firstName}{status === 'APPROVED' && <Verified />}</h1>
           <p className="text-sm font-medium text-muted">Where to next?</p>
         </div>
         {next ? (
@@ -97,10 +97,12 @@ function MemberHome() {
         )}
       </div>
       <div className="space-y-4">
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-3xl bg-surface p-4">
-          <p className="grow">{bannerText[status]}</p>
-          {(status === 'NONE' || status === 'REJECTED') && <Link to="/verify" className="btn-secondary btn-sm">Verify my ID</Link>}
-        </div>
+        {status !== 'APPROVED' && (
+          <div role="status" className="flex flex-wrap items-center gap-3 rounded-3xl bg-surface p-4">
+            <p className="grow">{bannerText[status]}</p>
+            {(status === 'NONE' || status === 'REJECTED') && <Link to="/verify" className="btn-secondary btn-sm">Verify my ID</Link>}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3">
           {next ? <Tile to="/trips/new" icon="post">Post a trip</Tile> : <Tile to="/search" icon="find">Find travellers</Tile>}
           <Tile to="/trips" icon="trips">My trips</Tile>

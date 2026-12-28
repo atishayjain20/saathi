@@ -23,6 +23,22 @@ describe('route guards', () => {
     expect(await screen.findByText(/hi, asha/i)).toBeInTheDocument()
   })
 
+  it('shows the tick next to the name and no status card once the ID is approved', async () => {
+    signedInAs({ ...completeUser, verificationStatus: 'APPROVED' })
+    renderApp('/home')
+    const heading = await screen.findByRole('heading', { name: /hi, asha/i })
+    expect(within(heading).getByRole('img', { name: 'Verified' })).toBeInTheDocument()
+    expect(screen.queryByText('You are verified.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('shows the status card and no tick while the ID is not approved', async () => {
+    signedInAs({ ...completeUser, verificationStatus: 'NONE' })
+    renderApp('/home')
+    expect(await screen.findByText(/you are not verified yet/i)).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Verified' })).not.toBeInTheDocument()
+  })
+
   it('moves a logged-in user away from /login', async () => {
     signedInAs(completeUser)
     renderApp('/login')

@@ -34,13 +34,24 @@ export function Loading({ rows = 3, className = 'h-16' }: { rows?: number; class
   )
 }
 
-/** Check-in-circle icon plus the word, so "verified" never relies on colour. */
-export function Verified({ className = '' }: { className?: string }) {
+/** A filled seal with a tick, sized to the text beside it. Put it inside the name's heading. The label keeps "verified" off colour alone. */
+export function Verified() {
   return (
-    <p className={`inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-bold text-link ${className}`}>
-      <svg {...ICON_PROPS} className="size-4"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l3 3 5-6" /></svg>
-      Verified
-    </p>
+    <span role="img" aria-label="Verified" title="Verified" className="ml-1 inline-block size-[1.1em] shrink-0 align-[-0.17em] text-primary">
+      <svg aria-hidden="true" viewBox="0 0 24 24" className="size-full">
+        <path fill="currentColor" d="M12 1.5l2.6 2 3.2-.3 1.2 3 2.9 1.4-.5 3.2 1.6 2.8-2.2 2.4-.2 3.2-3.1.8-2 2.6L12 21.4l-2.9 1.2-2-2.6-3.1-.8-.2-3.2-2.2-2.4 1.6-2.8-.5-3.2 2.9-1.4 1.2-3 3.2.3z" />
+        <path fill="none" stroke="var(--color-on-primary)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M7.8 12.4l3 3 5.6-6.2" />
+      </svg>
+    </span>
+  )
+}
+
+/** The × that closes a tip or notice. 44px touch target; takes its colour from the text around it. */
+export function CloseButton({ onClick, label = 'Close', className = '' }: { onClick: () => void; label?: string; className?: string }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick} className={`flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-current/10 ${className}`}>
+      <svg {...ICON_PROPS} className="size-5"><path d="M6 6l12 12M18 6L6 18" /></svg>
+    </button>
   )
 }
 
@@ -135,8 +146,7 @@ export function UserSummary({ user, heading: Heading = 'h2' }: { user: OtherUser
     <div className="flex gap-3">
       <Avatar url={user.photoUrl} name={otherUserName(user)} />
       <div>
-        <Heading className="text-[1.0625rem] leading-snug font-bold">{otherUserName(user)}</Heading>
-        {user.verified && <Verified />}
+        <Heading className="text-[1.0625rem] leading-snug font-bold">{otherUserName(user)}{user.verified && <Verified />}</Heading>
         {user.age !== null && user.gender !== null && <p>{user.age}, {GENDER_LABEL[user.gender]}</p>}
       </div>
     </div>

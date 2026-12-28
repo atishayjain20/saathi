@@ -92,15 +92,27 @@ describe('Find travellers (deck)', () => {
     })
   })
 
+  it('closes the swipe tip with the Close button and keeps it closed', async () => {
+    serveDeck()
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    expect(screen.getByText(/swipe right to like/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close tip' }))
+    expect(screen.queryByText(/swipe right to like/i)).not.toBeInTheDocument()
+    expect(localStorage.getItem('saathi.deckTipSeen')).toBe('yes')
+  })
+
   describe('the card', () => {
     it('shows photo, name, age, Verified, their route and dates, and mode on the card', async () => {
       serveDeck([deckItem('d1', { note: 'Window seat please' })])
       renderApp('/search')
       const card = await topCard()
       expect(within(card).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/d1.jpg`)
-      for (const text of ['Meera Nair, 29', 'Verified', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus']) {
+      for (const text of ['Meera Nair, 29', 'Jaipur → Manali', '20 Jan 2027 to 24 Jan 2027', 'Bus']) {
         expect(card).toHaveTextContent(text)
       }
+      expect(within(card).getByRole('img', { name: 'Verified' })).toBeInTheDocument()
     })
 
     it('puts gender, home city, languages, bio and the note in the profile sheet behind "About"', async () => {
@@ -111,7 +123,7 @@ describe('Find travellers (deck)', () => {
       expect(card).not.toHaveTextContent('Love hill stations and chai.')
       await user.click(within(card).getByRole('button', { name: 'About Meera Nair' }))
       const sheet = await screen.findByRole('dialog', { name: 'Meera Nair' })
-      for (const text of ['29, Female', 'Verified', 'Jaipur → Manali', 'English, Hindi', 'Pune, Maharashtra', 'Love hill stations and chai.', 'Window seat please']) {
+      for (const text of ['29, Female', 'Jaipur → Manali', 'English, Hindi', 'Pune, Maharashtra', 'Love hill stations and chai.', 'Window seat please']) {
         expect(sheet).toHaveTextContent(text)
       }
       await user.click(within(sheet).getByRole('button', { name: 'Close' }))
@@ -123,7 +135,7 @@ describe('Find travellers (deck)', () => {
       serveDeck([deckItem('d1', {}, { name: null, verified: false, bio: null, languages: [], homeCity: null })])
       renderApp('/search')
       const card = await topCard('Unnamed user')
-      expect(card).not.toHaveTextContent('Verified')
+      expect(within(card).queryByRole('img', { name: 'Verified' })).not.toBeInTheDocument()
       expect(card).not.toHaveTextContent(/speaks/i)
       expect(card).not.toHaveTextContent(/^about|about unnamed/i)
     })
@@ -244,7 +256,7 @@ describe('Find travellers (deck)', () => {
       await topCard()
       await user.click(screen.getByRole('button', { name: 'Like Meera Nair' }))
       await user.click(await screen.findByRole('link', { name: 'Start chatting' }))
-      expect(await screen.findByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: /^Meera Nair/ })).toBeInTheDocument()
     })
 
     it('for an unverified user keeps the card, says to verify, and links to /verify', async () => {

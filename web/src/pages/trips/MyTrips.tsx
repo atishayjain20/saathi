@@ -43,7 +43,8 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
     }
   }
 
-  const open = trip.status === 'OPEN'
+  // A trip past its end date counts as closed, even though it was never closed by hand.
+  const open = isOpenTrip(trip)
   return (
     <article aria-label={title} className="overflow-hidden rounded-3xl bg-surface">
       {open ? (
@@ -79,7 +80,7 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {kind === 'guest' && <Link to="/login" state={{ from: '/trips' }} className="btn grow">Log in to find companions</Link>}
-            {kind === 'account' && isOpenTrip(trip) && <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>}
+            {kind === 'account' && <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>}
             <button ref={closeButton} type="button" className="inline-flex min-h-11 items-center px-3 font-bold text-link underline-offset-4 hover:underline" onClick={() => setConfirming(true)}>{onDevice ? 'Remove' : 'Close trip'}</button>
           </div>
         ))}
@@ -90,8 +91,8 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
 
 /** Open trips first as photo cards, closed ones folded away underneath. */
 function TripList({ trips, kind, close }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void> }) {
-  const open = trips.filter((trip) => trip.status === 'OPEN')
-  const closed = trips.filter((trip) => trip.status !== 'OPEN')
+  const open = trips.filter(isOpenTrip)
+  const closed = trips.filter((trip) => !isOpenTrip(trip))
   const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} /></li>
   return (
     <>

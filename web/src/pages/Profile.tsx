@@ -129,10 +129,7 @@ export default function Profile() {
               <div aria-hidden="true" className="photo-fallback size-full text-8xl">{trimmedName.charAt(0).toUpperCase()}</div>
             )}
             <div className="absolute inset-x-0 bottom-0 space-y-1 bg-linear-to-t from-black/80 via-black/60 to-transparent p-4 pt-20 text-white">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-3xl font-extrabold tracking-tight">{trimmedName || 'Your name'}</p>
-                {user!.verificationStatus === 'APPROVED' && <Verified />}
-              </div>
+              <p className="text-3xl font-extrabold tracking-tight">{trimmedName || 'Your name'}{user!.verificationStatus === 'APPROVED' && <Verified />}</p>
               {previewLine && <p>{previewLine}</p>}
             </div>
           </div>

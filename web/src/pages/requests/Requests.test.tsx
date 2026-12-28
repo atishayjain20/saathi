@@ -30,7 +30,8 @@ describe('Chats page', () => {
     renderApp('/requests')
     const meera = await screen.findByRole('article', { name: 'Meera Nair' })
     expect(within(meera).getByRole('img', { name: /meera nair/i })).toHaveAttribute('src', `${API}/photos/o1.jpg`)
-    for (const text of ['Verified', 'Jaipur → Manali', '20–24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
+    for (const text of ['Jaipur → Manali', '20–24 Jan 2027', 'Bus']) expect(meera).toHaveTextContent(text)
+    expect(within(meera).getByRole('img', { name: 'Verified' })).toBeInTheDocument()
     expect(within(meera).getByRole('link', { name: /open chat/i })).toHaveAttribute('href', '/chat/r1')
     expect(within(meera).getByText('3 new')).toBeInTheDocument()
   })
@@ -58,9 +59,10 @@ describe('Chats page', () => {
     ])
     renderApp('/requests')
     const unnamed = await screen.findByRole('article', { name: 'Unnamed user' })
-    expect(unnamed).not.toHaveTextContent('Verified')
+    expect(within(unnamed).queryByRole('img', { name: 'Verified' })).not.toBeInTheDocument()
     const gone = screen.getByRole('article', { name: 'Deleted user' })
-    expect(gone).not.toHaveTextContent(/null|undefined|Verified/)
+    expect(gone).not.toHaveTextContent(/null|undefined/)
+    expect(within(gone).queryByRole('img', { name: 'Verified' })).not.toBeInTheDocument()
   })
 
   describe('last message preview', () => {

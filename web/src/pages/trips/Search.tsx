@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
 import { useAuth } from '../../auth'
-import { AlertIcon, Avatar, ConfirmDialog, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
+import { AlertIcon, Avatar, CloseButton, ConfirmDialog, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
 import { formatDate, formatDateRangeShort, isOpenTrip } from '../../dates'
 import ReportDialog from '../../ReportDialog'
 import { useApiData } from '../../useApiData'
@@ -169,7 +169,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
             <DeckCard key={top.id} item={top} tip={tipSeen ? null : (
               <div role="note" className="flex items-center gap-3 rounded-2xl bg-ink p-3 pl-4 text-sm font-medium text-canvas shadow-card">
                   <p className="grow">Swipe right to like, left to skip. Or use the buttons.</p>
-                  <button type="button" className="min-h-11 shrink-0 rounded-full px-3 font-bold underline" onClick={() => (localStorage.setItem(TIP_KEY, 'yes'), setTipSeen(true))}>Got it</button>
+                  <CloseButton label="Close tip" onClick={() => (localStorage.setItem(TIP_KEY, 'yes'), setTipSeen(true))} />
                 </div>
             )} leaving={leaving?.id === top.id ? leaving.action : null} disabled={busy} {...handlers(top)} />
           </div>

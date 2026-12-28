@@ -32,9 +32,9 @@ export default function Me() {
     <div>
       <div className="flex flex-col items-center gap-2 pt-4 text-center">
         <Avatar url={me.photoUrl} name={me.name} className="size-30 text-5xl" />
-        <h1 className="h1">{me.name ?? 'Your profile'}</h1>
+        <h1 className="h1">{me.name ?? 'Your profile'}{me.verificationStatus === 'APPROVED' && <Verified />}</h1>
         {facts && <p className="text-muted">{facts}</p>}
-        {me.verificationStatus === 'APPROVED' ? <Verified /> : me.profileComplete && <p className="text-sm font-medium text-muted">ID check: {ID_STATUS[me.verificationStatus]}</p>}
+        {me.verificationStatus !== 'APPROVED' && me.profileComplete && <p className="text-sm font-medium text-muted">ID check: {ID_STATUS[me.verificationStatus]}</p>}
       </div>
       <ul className="mt-6 border-t border-line">
         <HubRow to="/profile" label={me.profileComplete ? 'Edit profile' : 'Set up your profile'} />

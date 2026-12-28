@@ -100,11 +100,11 @@ describe('Profile setup', () => {
       signedInAs({ ...completeUser, verificationStatus: 'NONE' })
       const { unmount } = renderApp('/profile')
       await screen.findByRole('region', { name: 'Profile preview' })
-      expect(screen.queryByText('Verified')).not.toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'Verified' })).not.toBeInTheDocument()
       unmount()
       signedInAs({ ...completeUser, verificationStatus: 'APPROVED' })
       renderApp('/profile')
-      expect(await screen.findByText('Verified')).toBeInTheDocument()
+      expect(await screen.findByRole('img', { name: 'Verified' })).toBeInTheDocument()
     })
   })
 

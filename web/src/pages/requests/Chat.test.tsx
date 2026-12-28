@@ -69,7 +69,7 @@ describe('Chat', () => {
   it('shows the other person and the trip in the header and loads the latest 50 messages, oldest first', async () => {
     const asked = serveChat()
     await openChat()
-    expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Meera Nair/ })).toBeInTheDocument()
     expect(screen.getByText(/Jaipur → Manali/)).toBeInTheDocument()
     expect(screen.getByText(/20–24 Jan 2027/)).toBeInTheDocument()
     const list = await screen.findByRole('list', { name: 'Messages' })
@@ -362,7 +362,7 @@ describe('Chat', () => {
       http.get(`${API}/requests/r1/messages`, async () => (await delay(150), HttpResponse.json([chatMessage('m1', 'Hello Asha')]))),
     )
     renderApp('/chat/r1')
-    await screen.findByRole('heading', { name: 'Meera Nair' })
+    await screen.findByRole('heading', { name: /^Meera Nair/ })
     await act(async () => {}) // let the conversation's effects subscribe before the message is pushed
     await serverSends('message', { requestId: 'r1', message: chatMessage('m7', 'Early bird') })
     expect(await screen.findByText('Hello Asha')).toBeInTheDocument()
@@ -419,7 +419,7 @@ describe('Chat', () => {
       expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
       expect(screen.queryByRole('checkbox', { name: 'Share my phone number' })).not.toBeInTheDocument()
       expect(screen.queryByText('Hello Asha')).not.toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /^Meera Nair/ })).toBeInTheDocument()
     })
 
     it('closes the chat the same way after a reconnect', async () => {
@@ -529,12 +529,12 @@ describe('Chat', () => {
   describe('safety tip', () => {
     const tip = 'Meet in public places, tell family your plans, never share money or OTPs.'
 
-    it('shows once per chat: gone after "Got it", also after coming back', async () => {
+    it('shows once per chat: gone after Close, also after coming back', async () => {
       serveChat()
       const user = userEvent.setup()
       const { unmount } = renderApp('/chat/r1')
       expect(await screen.findByText(tip)).toBeInTheDocument()
-      await user.click(screen.getByRole('button', { name: 'Got it' }))
+      await user.click(screen.getByRole('button', { name: 'Close tip' }))
       expect(screen.queryByText(tip)).not.toBeInTheDocument()
       unmount()
       renderApp('/chat/r1')
@@ -608,7 +608,7 @@ describe('Chat', () => {
       const dialog = await dialogOf(/block meera nair/i)
       await user.click(within(dialog).getByRole('button', { name: 'Yes, block' }))
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not block')
-      expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /^Meera Nair/ })).toBeInTheDocument()
     })
 
     it('Report opens the same report dialog for this person', async () => {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
-import { Avatar, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Verified } from '../../components'
+import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Verified } from '../../components'
 import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import ReportDialog from '../../ReportDialog'
@@ -29,7 +29,7 @@ function SafetyTip({ requestId }: { requestId: string }) {
   return (
     <div role="note" className="-mx-5 flex shrink-0 items-center gap-2 border-b border-warn-line bg-warn-soft px-5 py-1 text-sm">
       <p className="grow">{SAFETY_TIP}</p>
-      <button type="button" className="min-h-11 shrink-0 px-2 font-semibold text-link" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))}>Got it</button>
+      <CloseButton label="Close tip" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))} />
     </div>
   )
 }
@@ -300,10 +300,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
           </Link>
           <Avatar url={otherUser.photoUrl} name={name} className="size-10" />
-          <div className="flex min-w-0 grow flex-wrap items-center gap-x-2">
-            <h1 className="text-[1.0625rem] leading-tight font-bold">{name}</h1>
-            {otherUser.verified && <Verified />}
-          </div>
+          <h1 className="min-w-0 grow text-[1.0625rem] leading-tight font-bold">{name}{otherUser.verified && <Verified />}</h1>
           <Menu items={items} />
         </div>
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>

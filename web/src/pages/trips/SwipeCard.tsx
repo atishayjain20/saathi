@@ -67,8 +67,7 @@ function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: Dec
       <div className="flex items-center gap-3">
         <Avatar url={owner.photoUrl} name={owner.name} className="size-20" />
         <div>
-          {owner.verified && <Verified />}
-          <p>{owner.age}, {GENDER_LABEL[owner.gender]}{owner.homeCity && <>, {owner.homeCity.name}, {owner.homeCity.state}</>}</p>
+          <p>{owner.age}, {GENDER_LABEL[owner.gender]}{owner.homeCity && <>, {owner.homeCity.name}, {owner.homeCity.state}</>}{owner.verified && <Verified />}</p>
         </div>
       </div>
       <div className="mt-3 space-y-1">
@@ -141,10 +140,7 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
       <div className="relative h-[calc(100vh-19rem)] max-h-[640px] min-h-96 w-full overflow-hidden rounded-3xl supports-[height:1dvh]:h-[calc(100dvh-19rem)]">
         <Photo item={item} />
         <div className="absolute inset-x-0 bottom-0 space-y-2 bg-linear-to-t from-black/80 via-black/65 to-transparent p-5 pt-24 text-white">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[2rem] leading-9 font-extrabold tracking-tight">{name}, {owner.age}</h2>
-            {owner.verified && <Verified />}
-          </div>
+          <h2 className="text-[2rem] leading-9 font-extrabold tracking-tight">{name}, {owner.age}{owner.verified && <Verified />}</h2>
           <p className="flex items-center gap-1.5 font-semibold">
             <svg {...ICON} className="size-4 shrink-0"><circle cx="6" cy="12" r="2" /><circle cx="18" cy="12" r="2" /><path d="M8 12h8" /></svg>
             {item.sourceCity.name} → {item.destCity.name}
@@ -182,8 +178,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
       <div className="flex gap-3">
         <Avatar url={owner.photoUrl} name={owner.name} className="size-18" />
         <div className="min-w-0 grow">
-          <h2 className="text-[1.0625rem] leading-snug font-bold">{name}</h2>
-          {owner.verified && <Verified />}
+          <h2 className="text-[1.0625rem] leading-snug font-bold">{name}{owner.verified && <Verified />}</h2>
           <p className="text-sm text-muted">{owner.age}, {GENDER_LABEL[owner.gender]}</p>
         </div>
         <Menu items={menuItems(handlers)} />

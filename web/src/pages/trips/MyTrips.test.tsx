@@ -35,6 +35,15 @@ describe('My trips', () => {
     expect(within(articles[1]).queryByRole('button', { name: /close trip/i })).not.toBeInTheDocument()
   })
 
+  it('shows a trip past its end date as closed, though nobody closed it', async () => {
+    server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json([trip('t1', { dateFrom: '2026-01-01', dateTo: '2026-01-05T00:00:00.000Z' })])))
+    renderApp('/trips')
+    const [article] = await screen.findAllByRole('article')
+    expect(article).toHaveTextContent('Closed')
+    expect(within(article).queryByRole('button', { name: /close trip/i })).not.toBeInTheDocument()
+    expect(within(article).queryByRole('link', { name: /find companions/i })).not.toBeInTheDocument()
+  })
+
   it('links each open trip to its deck, and a closed trip to nothing', async () => {
     server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json([trip('t1'), trip('t2', { status: 'CLOSED' })])))
     renderApp('/trips')
