@@ -49,8 +49,6 @@ export interface OtherUser {
   gender: Gender | null
   photoUrl: string | null
   verified: boolean
-  /** A demo profile: its chat replies are written by AI. */
-  isDemo: boolean
 }
 /** One card of a trip's deck: another traveller's trip with its owner. */
 export interface DeckItem {

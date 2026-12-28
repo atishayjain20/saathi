@@ -624,20 +624,4 @@ describe('Chat', () => {
       expect(body).toEqual({ reportedUserId: 'o1', reason: 'SAFETY' })
     })
   })
-
-  it('shows a note that replies are written by AI in a demo chat', async () => {
-    serveChat(detail({ otherUser: { ...requestItem('r1').otherUser, isDemo: true } }))
-    await openChat()
-    const note = await screen.findByText(/replies in this demo chat are written by ai/i)
-    expect(note).toHaveAttribute('role', 'note')
-    expect(within(note).queryByRole('button')).not.toBeInTheDocument()
-    await screen.findByText('Hello Asha') // let the messages request finish, so it cannot leak into the next test
-  })
-
-  it('shows no AI note for a real traveller', async () => {
-    serveChat()
-    await openChat()
-    expect(screen.queryByText(/written by ai/i)).not.toBeInTheDocument()
-    await screen.findByText('Hello Asha')
-  })
 })
