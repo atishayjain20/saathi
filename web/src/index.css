@@ -77,27 +77,27 @@
     color-scheme: light;
     @variant dark {
       color-scheme: dark;
-      /* "Dusk" palette: indigo-black neutrals and a soft violet primary. Amber stays for focus, accent and warnings. */
-      --color-canvas: #0f0e17;
-      --color-surface: #181726;
-      --color-surface-muted: #242238;
-      --color-line: #34324d;
-      --color-line-strong: #7f7da3;
-      --color-ink: #f4f3fb;
-      --color-muted: #b4b2cb;
-      --color-primary: #a99bff;
-      --color-primary-hover: #c2b8ff;
-      --color-on-primary: #120d33;
-      --color-primary-soft: #2b2559;
-      --color-link: #c2b8ff;
-      --color-focus: #ffc857;
+      /* "Saffron" palette: warm charcoal neutrals and a saffron primary. Focus is white so it stands apart from the saffron buttons. */
+      --color-canvas: #14110d;
+      --color-surface: #1e1a15;
+      --color-surface-muted: #2a251e;
+      --color-line: #3b342b;
+      --color-line-strong: #8c8272;
+      --color-ink: #f7f3ec;
+      --color-muted: #beb5a6;
+      --color-primary: #f5a43a;
+      --color-primary-hover: #ffbb62;
+      --color-on-primary: #2a1700;
+      --color-primary-soft: #3a2a12;
+      --color-link: #ffbb62;
+      --color-focus: #ffffff;
       --color-accent: #f5b547;
       --color-badge: #d92d20;
       --color-danger: #ff9c8f;
       --color-warn-soft: #2e2410;
       --color-warn-line: #f59e0b;
-      --color-photo: #241f52;
-      --color-confetti-1: #a99bff;
+      --color-photo: #3a2410;
+      --color-confetti-1: #f5a43a;
       --shadow-card: 0 12px 32px -8px rgb(0 0 0 / 0.6);
       --shadow-fab: 0 6px 16px rgb(0 0 0 / 0.6);
     }
