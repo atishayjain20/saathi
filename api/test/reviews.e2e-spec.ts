@@ -1,3 +1,4 @@
+import { PushService } from '../src/push/push.service';
 import { ReviewsService } from '../src/reviews/reviews.service';
 import { addDays, todayIST } from '../src/trips/dates';
 import { bearer, createTestApp, loginAsAdmin, loginVerified, resetDb, TestContext } from './helpers';
@@ -370,6 +371,109 @@ describe('reviews (e2e)', () => {
       expect((await resolve(low.id, { action: 'KEEP' }).expect(409)).body.message).toBe('Review is already checked');
       await resolve('00000000-0000-4000-8000-000000000000', { action: 'KEEP' }).expect(404);
       await resolve(low.id, { action: 'DELETE' }).expect(400);
+    });
+  });
+
+  describe('the "How was your trip?" push', () => {
+    const reviews = () => ctx.app.get(ReviewsService);
+    const MINUTE = 60_000;
+    // Each explicit sweep runs 11 minutes after the last one, so the 10-minute throttle never blocks it.
+    let clock = Date.now();
+    const sweep = () => reviews().sweepPrompts(new Date((clock += 11 * MINUTE)));
+    const pushesFor = (requestId: string) => ctx.pushes.filter((sent) => sent.push.url === `chat/${requestId}`);
+    const promptedAt = async (requestId: string) => (await ctx.prisma.request.findUniqueOrThrow({ where: { id: requestId } })).reviewPromptedAt;
+
+    // Matches left over from earlier tests count as already prompted, so only the ones seeded here are swept.
+    beforeEach(async () => {
+      await ctx.prisma.request.updateMany({ data: { reviewPromptedAt: new Date() } });
+      ctx.pushes.length = 0;
+    });
+
+    it('pushes each person once with the other first name, and never again for the same trip', async () => {
+      const [a, b] = [await user('Asha Rao'), await user('Bina Shah')];
+      const requestId = await seedMatch(a, b, { endedDaysAgo: 1 });
+
+      await sweep();
+
+      expect(pushesFor(requestId)).toEqual([
+        { userIds: [a.user.id], push: { title: 'How was your trip?', body: 'Rate your trip with Bina', url: `chat/${requestId}`, tag: `review-${requestId}` } },
+        { userIds: [b.user.id], push: { title: 'How was your trip?', body: 'Rate your trip with Asha', url: `chat/${requestId}`, tag: `review-${requestId}` } },
+      ]);
+      expect(await promptedAt(requestId)).toBeInstanceOf(Date);
+      await sweep();
+      expect(pushesFor(requestId)).toHaveLength(2);
+    });
+
+    it('leaves out trips not over yet, trips past the 14-day window, and chats with one silent side (claimed, no push)', async () => {
+      const [a, b] = [await user('Asha'), await user('Bina')];
+      const today = await seedMatch(a, b, { endedDaysAgo: 0 });
+      const old = await seedMatch(a, b, { endedDaysAgo: 15 });
+      const edge = await seedMatch(a, b, { endedDaysAgo: 14 });
+      const silent = await seedMatch(a, b, { endedDaysAgo: 2, chatted: false });
+
+      await sweep();
+
+      expect(pushesFor(today)).toHaveLength(0);
+      expect(await promptedAt(today)).toBeNull();
+      expect(pushesFor(old)).toHaveLength(0);
+      expect(await promptedAt(old)).toBeNull();
+      expect(pushesFor(edge)).toHaveLength(2);
+      expect(pushesFor(silent)).toHaveLength(0);
+      expect(await promptedAt(silent)).toBeInstanceOf(Date);
+    });
+
+    it('skips the person who already reviewed, and never pushes about a demo, banned, deleted or blocked person', async () => {
+      const [a, b, banned, blocker, blocked] = await Promise.all(['Asha', 'Bina', 'Bad', 'Blocker', 'Blocked'].map(user));
+      const reviewed = await seedMatch(a, b);
+      await ctx.prisma.review.create({ data: { requestId: reviewed, reviewerId: a.user.id, revieweeId: b.user.id, stars: 5 } });
+      const withBanned = await seedMatch(a, banned);
+      await ctx.prisma.user.update({ where: { id: banned.user.id }, data: { bannedAt: new Date() } });
+      const withBlocked = await seedMatch(blocker, blocked);
+      await ctx.prisma.block.create({ data: { blockerId: blocker.user.id, blockedId: blocked.user.id } });
+
+      await sweep();
+
+      expect(pushesFor(reviewed).map((sent) => sent.userIds)).toEqual([[b.user.id]]);
+      expect(pushesFor(withBanned)).toHaveLength(0);
+      expect(pushesFor(withBlocked)).toHaveLength(0);
+    });
+
+    it('sends one push per person when two server instances sweep at the same time', async () => {
+      const [a, b] = [await user('Asha'), await user('Bina')];
+      const requestId = await seedMatch(a, b);
+      const another = new ReviewsService(ctx.prisma, ctx.app.get(PushService));
+      // Both sweeps read the request before either claims it, which is the race the claim must settle.
+      const realFindMany = ctx.prisma.request.findMany.bind(ctx.prisma.request);
+      let readers = 0;
+      let release: () => void;
+      const bothRead = new Promise<void>((resolve) => (release = resolve));
+      const findMany = jest.spyOn(ctx.prisma.request, 'findMany').mockImplementation(((args: never) =>
+        realFindMany(args).then(async (rows) => {
+          if (++readers === 2) release();
+          await bothRead;
+          return rows;
+        })) as never);
+
+      try {
+        await Promise.all([reviews().sweepPrompts(new Date((clock += 11 * MINUTE))), another.sweepPrompts(new Date(clock))]);
+      } finally {
+        findMany.mockRestore();
+      }
+
+      expect(readers).toBe(2);
+      expect(pushesFor(requestId)).toHaveLength(2);
+    });
+
+    it('starts when someone opens Chats, and the list still answers 200', async () => {
+      const [a, b] = [await user('Asha'), await user('Bina')];
+      const requestId = await seedMatch(a, b);
+      (reviews() as unknown as { lastSweepAt: number }).lastSweepAt = 0;
+
+      await api(a).get('/requests').expect(200);
+
+      // The sweep runs after the response, so wait for it.
+      for (let tries = 0; tries < 50 && pushesFor(requestId).length < 2; tries++) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(pushesFor(requestId)).toHaveLength(2);
     });
   });
 });

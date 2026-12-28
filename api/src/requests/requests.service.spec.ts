@@ -83,6 +83,7 @@ function setup() {
   const demoReply = { reply: jest.fn().mockResolvedValue(undefined) };
   const push = { notify: jest.fn() };
   const reviews = {
+    sweepPrompts: jest.fn().mockResolvedValue(undefined),
     ratingsFor: jest.fn().mockResolvedValue(new Map()),
     statesFor: jest.fn().mockImplementation((_userId: string, rows: { id: string }[]) => Promise.resolve(new Map(rows.map((row) => [row.id, { canReview: false, myReviewStars: null }])))),
   };
@@ -245,6 +246,24 @@ describe('RequestsService.list', () => {
     prisma.$queryRaw.mockResolvedValueOnce(raw.activity ?? []).mockResolvedValueOnce(raw.last ?? []);
   };
   const created = (id: string, iso: string, overrides = {}) => requestRow({ id, createdAt: new Date(iso), ...overrides });
+
+  it('starts the review prompt sweep once the list is ready, without waiting for it', async () => {
+    const { service, prisma, reviews } = setup();
+    given(prisma, [requestRow()]);
+    reviews.sweepPrompts.mockReturnValue(new Promise(() => undefined));
+
+    const items = await service.list(ME);
+
+    expect(items).toHaveLength(1);
+    expect(reviews.sweepPrompts).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the sweep even when I have no matches', async () => {
+    const { service, prisma, reviews } = setup();
+    prisma.request.findMany.mockResolvedValue([]);
+    await expect(service.list(ME)).resolves.toEqual([]);
+    expect(reviews.sweepPrompts).toHaveBeenCalledTimes(1);
+  });
 
   it('finds my matches from either side, leaving out pairs that blocked each other, and loads the chosen rows with their details', async () => {
     const { service, prisma } = setup();

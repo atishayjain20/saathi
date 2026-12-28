@@ -20,13 +20,18 @@ const requestRow = (overrides = {}) => ({
 
 function setup() {
   const prisma = {
-    request: { findFirst: jest.fn().mockResolvedValue(requestRow()) },
+    request: {
+      findFirst: jest.fn().mockResolvedValue(requestRow()),
+      findMany: jest.fn().mockResolvedValue([]),
+      updateManyAndReturn: jest.fn().mockImplementation(({ where }: { where: { id: { in: string[] } } }) => Promise.resolve(where.id.in.map((id) => ({ id })))),
+    },
     block: { count: jest.fn().mockResolvedValue(0) },
     message: { groupBy: jest.fn().mockResolvedValue([{ requestId: REQ, senderId: ME }, { requestId: REQ, senderId: OTHER }]) },
     review: { createMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
-  return { prisma, service: new ReviewsService(prisma as never) };
+  const push = { notify: jest.fn() };
+  return { prisma, push, service: new ReviewsService(prisma as never, push as never) };
 }
 
 describe('ReviewsService.create', () => {
@@ -185,5 +190,97 @@ describe('ReviewsService.ratingsFor', () => {
     const { service, prisma } = setup();
     expect((await service.ratingsFor([])).size).toBe(0);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService.sweepPrompts', () => {
+  const named = (id: string, name: string, overrides = {}) => userRow(id, { name, phone: `+9199${id.length}00000${name.length}`, ...overrides });
+  const candidate = (overrides = {}) => requestRow({ fromUser: named(ME, 'Asha Rao'), toUser: named(OTHER, 'Bina Shah'), ...overrides });
+  const pushedTo = (push: { notify: jest.Mock }) => push.notify.mock.calls.map(([ids]) => ids);
+
+  function sweepSetup(rows = [candidate()]) {
+    const made = setup();
+    made.prisma.request.findMany.mockResolvedValue(rows);
+    return made;
+  }
+
+  it('loads accepted, unprompted requests that ended yesterday or earlier (IST) within the window, 50 at most', async () => {
+    const { service, prisma } = sweepSetup([]);
+    await service.sweepPrompts(AFTER_END);
+    const query = prisma.request.findMany.mock.calls[0][0];
+    expect(query.take).toBe(50);
+    expect(query.where).toMatchObject({
+      status: 'ACCEPTED',
+      reviewPromptedAt: null,
+      trip: { dateTo: { gte: new Date('2026-12-28T00:00:00Z'), lte: new Date('2027-01-10T00:00:00Z') } },
+    });
+  });
+
+  it('claims the rows, then pushes each participant once with the other first name only', async () => {
+    const { service, push, prisma } = sweepSetup();
+    await service.sweepPrompts(AFTER_END);
+    expect(prisma.request.updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: { in: [REQ] }, reviewPromptedAt: null },
+      data: { reviewPromptedAt: AFTER_END },
+      select: { id: true },
+    });
+    expect(push.notify).toHaveBeenCalledTimes(2);
+    expect(push.notify).toHaveBeenCalledWith([ME], { title: 'How was your trip?', body: 'Rate your trip with Bina', url: `chat/${REQ}`, tag: `review-${REQ}` });
+    expect(push.notify).toHaveBeenCalledWith([OTHER], { title: 'How was your trip?', body: 'Rate your trip with Asha', url: `chat/${REQ}`, tag: `review-${REQ}` });
+  });
+
+  it('pushes only for the rows this sweep won', async () => {
+    const { service, push, prisma } = sweepSetup();
+    prisma.request.updateManyAndReturn.mockResolvedValue([]);
+    await service.sweepPrompts(AFTER_END);
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('skips the person who already reviewed', async () => {
+    const { service, push, prisma } = sweepSetup();
+    prisma.review.findMany.mockResolvedValue([{ requestId: REQ, reviewerId: ME }]);
+    await service.sweepPrompts(AFTER_END);
+    expect(pushedTo(push)).toEqual([[OTHER]]);
+  });
+
+  it.each([
+    ['only one side chatted', (p: ReturnType<typeof setup>['prisma']) => p.message.groupBy.mockResolvedValue([{ requestId: REQ, senderId: ME }])],
+    ['blocked', (p: ReturnType<typeof setup>['prisma']) => p.block.count.mockResolvedValue(1)],
+  ])('pushes nobody when %s, but keeps the claim', async (_name, arrange) => {
+    const { service, push, prisma } = sweepSetup();
+    arrange(prisma);
+    await service.sweepPrompts(AFTER_END);
+    expect(prisma.request.updateManyAndReturn).toHaveBeenCalled();
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('does not push the other person when someone in the chat is a demo profile', async () => {
+    const { service, push } = sweepSetup([candidate({ toUser: named(OTHER, 'Bina', { phone: '+915000000000' }) })]);
+    await service.sweepPrompts(AFTER_END);
+    expect(pushedTo(push)).toEqual([[OTHER]]);
+  });
+
+  it.each([
+    ['banned', { bannedAt: new Date() }],
+    ['deleted', { deletedAt: new Date() }],
+  ])('pushes nobody when one side is %s', async (_name, overrides) => {
+    const { service, push } = sweepSetup([candidate({ toUser: named(OTHER, 'Bina', overrides) })]);
+    await service.sweepPrompts(AFTER_END);
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('runs at most once in 10 minutes', async () => {
+    const { service, prisma } = sweepSetup([]);
+    await service.sweepPrompts(AFTER_END);
+    await service.sweepPrompts(new Date(AFTER_END.getTime() + 9 * 60_000));
+    expect(prisma.request.findMany).toHaveBeenCalledTimes(1);
+    await service.sweepPrompts(new Date(AFTER_END.getTime() + 10 * 60_000));
+    expect(prisma.request.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('never throws, even when the database fails', async () => {
+    const { service, prisma } = sweepSetup();
+    prisma.request.findMany.mockRejectedValue(new Error('db down'));
+    await expect(service.sweepPrompts(AFTER_END)).resolves.toBeUndefined();
   });
 });

@@ -244,6 +244,8 @@ model Request {
   status            RequestStatus  @default(ACCEPTED)
   phoneSharedByFrom Boolean        @default(false)
   phoneSharedByTo   Boolean        @default(false)
+  // Set when the one "How was your trip?" push was claimed (sent or skipped), so it is sent at most once.
+  reviewPromptedAt  DateTime?
   createdAt         DateTime       @default(now())
   updatedAt         DateTime       @updatedAt
   messages          Message[]

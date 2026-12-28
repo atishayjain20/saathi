@@ -43,7 +43,10 @@ export class RequestsService {
     };
     // Sorted by latest activity in memory (a user has few matches), so the limit applies after the sort.
     const all = await this.prisma.request.findMany({ where, select: { id: true, createdAt: true } });
-    if (all.length === 0) return [];
+    if (all.length === 0) {
+      void this.reviews.sweepPrompts();
+      return [];
+    }
     const lastActivity = await this.lastActivity(all.map((request) => request.id));
     const activity = (request: { id: string; createdAt: Date }) => (lastActivity.get(request.id) ?? request.createdAt).getTime();
     const order = all
@@ -55,12 +58,15 @@ export class RequestsService {
     const unread = await this.unreadCounts(userId, rows.map((row) => row.id));
     const lastMessages = await this.lastMessages(rows.filter((row) => row.status === 'ACCEPTED').map((row) => row.id));
     const review = await this.reviewFields(userId, rows);
-    return Promise.all(
+    const items = await Promise.all(
       rows.map(async (row) => {
         const last = lastMessages.get(row.id);
         return { ...(await this.toItem(userId, row, unread.get(row.id) ?? 0, review.get(row.id)!)), lastMessage: last ? messageView(last) : null };
       }),
     );
+    // Not awaited and never throws: opening Chats is the only trigger there is (no scheduler), and it must not wait for the pushes.
+    void this.reviews.sweepPrompts();
+    return items;
   }
 
   async get(userId: string, requestId: string) {
