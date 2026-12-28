@@ -381,6 +381,13 @@ describe('TripsService.swipe', () => {
     expect(realtime.emit).toHaveBeenCalledWith([USER_ID, 'owner-1'], 'notification', { type: 'MATCH', requestId: 'req-1' });
   });
 
+  it('a LIKE on a demo traveller (+915 phone) matches at once, without their like or ID check', async () => {
+    const demo = targetRow({ owner: { ...targetRow().owner, phone: '+915000000001', verificationStatus: 'NONE' } });
+    const { service, prisma } = swipeSetup({ reverse: null, target: demo });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: true, requestId: 'req-1' });
+    expect(prisma.request.create).toHaveBeenCalledWith({ data: { tripId: 'trip-t', fromUserId: USER_ID, toUserId: 'owner-1', status: 'ACCEPTED' } });
+  });
+
   it('no match when the reverse swipe is a PASS or the other owner is not verified (my like stays)', async () => {
     const pass = swipeSetup({ reverse: { action: 'PASS' } });
     await expect(pass.service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });

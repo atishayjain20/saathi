@@ -10,6 +10,7 @@ import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
 import { deckWhere } from './matching';
 
 const MAX_OPEN_TRIPS = 10;
+const DEMO_PHONE_PREFIX = '+915';
 const MAX_SPAN_DAYS = 30;
 const MAX_DAYS_AHEAD = 365;
 const PAGE_SIZE = 20;
@@ -126,7 +127,7 @@ export class TripsService {
       // Anything outside it is a 404, so a hidden trip is not revealed.
       const target = await tx.trip.findFirst({
         where: { id: dto.targetTripId, ...deckWhere(myTrip, me as DeckViewer) },
-        include: { owner: { select: { verificationStatus: true } } },
+        include: { owner: { select: { verificationStatus: true, phone: true } } },
       });
       if (!target) throw new NotFoundException('Trip not found');
 
@@ -137,9 +138,11 @@ export class TripsService {
       if (created.count === 0) throw new ConflictException('You already swiped this trip');
       if (!like) return { matched: false as const };
 
-      const reverse = await tx.swipe.findUnique({ where: { tripId_targetTripId: { tripId: target.id, targetTripId: myTrip.id } } });
+      // Demo travellers (prisma/seed-demo-profiles.ts) like everyone back. Their +915 phones cannot log in, so no real user has one.
+      const isDemo = target.owner.phone?.startsWith(DEMO_PHONE_PREFIX) ?? false;
+      const reverse = isDemo ? null : await tx.swipe.findUnique({ where: { tripId_targetTripId: { tripId: target.id, targetTripId: myTrip.id } } });
       // A one-sided like stays silent: the answer is the same as for a PASS.
-      if (reverse?.action !== 'LIKE' || target.owner.verificationStatus !== 'APPROVED') return { matched: false as const };
+      if (!isDemo && (reverse?.action !== 'LIKE' || target.owner.verificationStatus !== 'APPROVED')) return { matched: false as const };
 
       // The person whose like completes the match is "from"; the trip is the one they liked.
       const request = await tx.request.create({ data: { tripId: target.id, fromUserId: userId, toUserId: target.ownerId, status: 'ACCEPTED' } });
