@@ -41,6 +41,8 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
+        // The Android app (vite build --mode android) bundles its files, so a service worker would only add stale caches.
+        disable: mode === 'android',
         registerType: 'autoUpdate',
         includeAssets: ['favicon.svg'],
         manifest: {

@@ -311,3 +311,23 @@ To go back to codes in the logs, set `SMS_PROVIDER` to `console` (dashboard and 
 The free service sleeps after 15 minutes idle and the first request takes about a minute.
 
 Moving to Oracle later: `pg_dump` from Neon, restore on the VM, and keep the same `PHONE_HASH_SECRET` and `JWT_SECRET`.
+
+## Android app (Capacitor)
+
+The same React app, wrapped as an Android app in `web/android/` with [Capacitor](https://capacitorjs.com). It talks to the Render API and
+needs no API change: `web/capacitor.config.ts` makes the app's WebView use the origin `https://atishayjain20.github.io`, the one the API's
+CORS and socket.io already allow (`WEB_ORIGIN`). If the website moves to another address, change `server.hostname` there and `WEB_ORIGIN` together.
+
+Build a debug APK (needs JDK 21, Node 24 and the Android SDK; `ANDROID_HOME` pointing at it):
+
+```
+cd web
+npm ci
+npm run build:android          # app build (base "/", API from web/.env.android, no service worker) and cap sync
+cd android && JAVA_HOME=<jdk-21 home> ./gradlew assembleDebug
+```
+
+The APK lands at `web/android/app/build/outputs/apk/debug/app-debug.apk`; copy it to a phone and open it (allow installs from that source).
+It is debug-signed only. A Play Store release needs a release keystore, which the founders own (never commit `*.jks` / `*.keystore`; they are gitignored).
+`npm run build` (the website build for GitHub Pages) is unchanged. To change the API the app calls, edit `VITE_API_URL` in `web/.env.android`.
+Re-run `npm run build:android` after every web change; the app bundles the web files, so it does not update itself.
