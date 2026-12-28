@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { ApproveDto, AuditLogQueryDto, BanDto, BannedUsersQueryDto, RejectDto, ResolveReportDto, VerificationsQueryDto } from './dto';
+import { ApproveDto, AuditLogQueryDto, BanDto, BannedUsersQueryDto, RejectDto, ResolveReportDto, ResolveReviewDto, VerificationsQueryDto } from './dto';
 import { CreateReportDto } from '../reports/dto';
 
 async function errorsFor<T extends object>(cls: new () => T, body: object) {
@@ -48,6 +48,16 @@ describe('ResolveReportDto', () => {
     expect(await errorsFor(ResolveReportDto, { action: 'BAN', note: 'n'.repeat(500) })).toEqual([]);
     expect(await errorsFor(ResolveReportDto, { action: 'BAN', note: 'n'.repeat(501) })).toEqual(['note']);
     expect(await errorsFor(ResolveReportDto, { action: 'DELETE' })).toEqual(['action']);
+  });
+});
+
+describe('ResolveReviewDto', () => {
+  it('accepts KEEP, HIDE or BAN with an optional note of up to 500 characters', async () => {
+    for (const action of ['KEEP', 'HIDE', 'BAN']) expect(await errorsFor(ResolveReviewDto, { action })).toEqual([]);
+    expect(await errorsFor(ResolveReviewDto, { action: 'HIDE', note: 'n'.repeat(500) })).toEqual([]);
+    expect(await errorsFor(ResolveReviewDto, { action: 'HIDE', note: 'n'.repeat(501) })).toEqual(['note']);
+    expect(await errorsFor(ResolveReviewDto, { action: 'DISMISS' })).toEqual(['action']);
+    expect(await errorsFor(ResolveReviewDto, {})).toEqual(['action']);
   });
 });
 

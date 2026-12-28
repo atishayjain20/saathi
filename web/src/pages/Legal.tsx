@@ -41,6 +41,7 @@ export function Privacy() {
           'Your ID: the type of ID, the masked ID number (for example XXXX-XXXX-1234) and a picture of the ID. We never store a full ID number. Upload only a masked Aadhaar, not a full one.',
           'Your trips, your likes and skips, your matches, and the messages you write in chats.',
           'Your blocks, your reports about others, and reports about you.',
+          'Ratings you give after a trip (1 to 5 stars and an optional comment), and ratings others give you.',
           'Notifications we show you in the app.',
         ])}
       </Section>
@@ -58,6 +59,7 @@ export function Privacy() {
           'Nobody is told when you like or skip them. You and another traveller are told only when you both like each other\'s trips. Chat messages are seen only by the two people in the chat.',
           'Your phone number is shown to another person only when you choose to share it, and only to that person in that chat. You can stop sharing at any time. Numbers you have already seen cannot be taken back, so share with care.',
           'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
+          'After a trip ends, you can rate the people you chatted with on it. Other travellers see only your average rating and how many ratings you have, and only once you have 3 or more. Nobody can see who rated you or what they gave. A rating counts only after both people have rated each other, or 14 days after the trip ends. Comments are read only by our team, and our team checks low ratings and can hide ratings that break our Terms.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
         ])}
         <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats and Google Firebase Cloud Messaging for notifications), and when the law requires it.</p>
@@ -66,7 +68,7 @@ export function Privacy() {
       </Section>
       <Section title="How long we keep it">
         <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>
-        <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your matches end.</p>
+        <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. Your trips are closed and your matches end. Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person's average, without your name.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
         <p>If an account is banned, we keep a scrambled fingerprint of the ID type, the last 4 characters of the ID number and the date of birth, even after the account is deleted, to stop the banned person from signing up again.</p>
         <p>When you delete your account, we keep the same scrambled fingerprint for 90 days, so that an account banned for something it did before deletion cannot simply sign up again; after 90 days it is no longer used and is erased soon after.</p>

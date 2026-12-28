@@ -41,6 +41,8 @@ export interface Trip {
 }
 /** A request is a match: it exists only after two people liked each other's trips. */
 export type RequestStatus = 'ACCEPTED' | 'CANCELLED'
+/** The average of the reviews that count, or null until 3 do. */
+export type Rating = { average: number; count: number } | null
 export interface OtherUser {
   id: string
   name: string | null
@@ -49,6 +51,7 @@ export interface OtherUser {
   gender: Gender | null
   photoUrl: string | null
   verified: boolean
+  rating: Rating
 }
 /** One card of a trip's deck: another traveller's trip with its owner. */
 export interface DeckItem {
@@ -60,7 +63,7 @@ export interface DeckItem {
   mode: TripMode
   lookingFor: LookingFor
   note: string | null
-  owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; bio: string | null; photoUrl: string | null; verified: boolean }
+  owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; bio: string | null; photoUrl: string | null; verified: boolean; rating: Rating }
 }
 export interface DeckPage {
   items: DeckItem[]
@@ -76,6 +79,9 @@ export interface RequestItem {
   unreadCount: number
   /** The newest message of an ACCEPTED match; null for no messages or another status. Only the list has it. */
   lastMessage: ChatMessage | null
+  /** The trip has ended, the review window is open and this person has not rated yet. */
+  canReview: boolean
+  myReviewStars: number | null
 }
 export interface RequestDetail extends Omit<RequestItem, 'lastMessage'> {
   phoneSharedByMe: boolean

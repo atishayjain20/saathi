@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { errorMessages, type OtherUser } from './api'
+import { errorMessages, type OtherUser, type Rating as RatingValue } from './api'
 import { DestinationPhoto } from './destinations'
 import { GENDER_LABEL } from './labels'
 
@@ -42,6 +42,17 @@ export function Verified() {
         <path fill="currentColor" d="M12 1.5l2.6 2 3.2-.3 1.2 3 2.9 1.4-.5 3.2 1.6 2.8-2.2 2.4-.2 3.2-3.1.8-2 2.6L12 21.4l-2.9 1.2-2-2.6-3.1-.8-.2-3.2-2.2-2.4 1.6-2.8-.5-3.2 2.9-1.4 1.2-3 3.2.3z" />
         <path fill="none" stroke="var(--color-on-primary)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" d="M7.8 12.4l3 3 5.6-6.2" />
       </svg>
+    </span>
+  )
+}
+
+/** `★ 4.6 (5)` for the eye; screen readers hear "4.6 stars from 5 reviews". Nothing until the server sends a rating (3 or more reviews). */
+export function Rating({ rating, className = '' }: { rating: RatingValue | undefined; className?: string }) {
+  if (!rating) return null
+  return (
+    <span className={`whitespace-nowrap font-semibold ${className}`}>
+      <span aria-hidden="true">★ {rating.average.toFixed(1)} ({rating.count})</span>
+      <span className="sr-only">{rating.average.toFixed(1)} stars from {rating.count} reviews</span>
     </span>
   )
 }

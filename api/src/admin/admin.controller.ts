@@ -10,6 +10,7 @@ import {
   RejectDto,
   ReportsQueryDto,
   ResolveReportDto,
+  ResolveReviewDto,
   VerificationsQueryDto,
 } from './dto';
 
@@ -50,6 +51,17 @@ export class AdminController {
   @HttpCode(204)
   resolveReport(@CurrentUserId() adminId: string, @Param('id') id: string, @Body() dto: ResolveReportDto) {
     return this.admin.resolveReport(adminId, id, dto);
+  }
+
+  @Get('reviews')
+  listReviews() {
+    return this.admin.listReviews();
+  }
+
+  @Post('reviews/:id/resolve')
+  @HttpCode(204)
+  resolveReview(@CurrentUserId() adminId: string, @Param('id') id: string, @Body() dto: ResolveReviewDto) {
+    return this.admin.resolveReview(adminId, id, dto);
   }
 
   @Get('users')

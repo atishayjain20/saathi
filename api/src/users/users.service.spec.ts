@@ -300,11 +300,23 @@ describe('UsersService.deleteAccount', () => {
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
       pushSubscription: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       swipe: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
+      review: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
     prisma.$transaction.mockImplementation((work: (t: typeof tx) => unknown) => work(tx));
     return { service, prisma, storage, realtime, tx, cancelled };
   }
+
+  it('blanks the comment of every review written by or about the user, and keeps the stars', async () => {
+    const { service, tx } = setupDeletion();
+
+    await service.deleteAccount(USER_ID);
+
+    expect(tx.review.updateMany).toHaveBeenCalledWith({
+      where: { OR: [{ reviewerId: USER_ID }, { revieweeId: USER_ID }] },
+      data: { comment: null },
+    });
+  });
 
   it('wipes every personal field, frees the phone but keeps its keyed hash, and ends sessions, trips and requests', async () => {
     const { service, tx } = setupDeletion();

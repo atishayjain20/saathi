@@ -3,6 +3,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 const tabs = [
   ['/admin/verifications', 'ID checks'],
   ['/admin/reports', 'Reports'],
+  ['/admin/reviews', 'Low ratings'],
   ['/admin/banned', 'Banned'],
   ['/admin/audit-log', 'Audit log'],
 ]

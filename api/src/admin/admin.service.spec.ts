@@ -58,6 +58,11 @@ function setup(user: object | null = userRow()) {
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    review: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -592,6 +597,111 @@ describe('AdminService.listReports and resolveReport', () => {
     const { service, prisma } = setup();
     prisma.report.findUnique.mockResolvedValue(null);
     await expect(service.resolveReport(ADMIN_ID, 'nope', { action: 'BAN' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('AdminService.listReviews and resolveReview', () => {
+  const review = (overrides = {}) => ({
+    id: 'review-1',
+    stars: 1,
+    comment: 'Rude',
+    createdAt: new Date('2026-12-11T00:00:00Z'),
+    reviewerId: 'rv1',
+    revieweeId: USER_ID,
+    request: { trip: { destCity: { name: 'Manali' }, dateFrom: new Date('2026-12-01T00:00:00Z'), dateTo: new Date('2026-12-05T00:00:00Z') } },
+    reviewer: { id: 'rv1', name: 'Rita' },
+    reviewee: userRow({ bannedAt: null }),
+    ...overrides,
+  });
+
+  it('lists unchecked ratings of 1 or 2 stars about live accounts, oldest first, 100 at most, in the agreed shape', async () => {
+    const { service, prisma } = setup();
+    prisma.review.findMany.mockResolvedValue([review()]);
+
+    const items = await service.listReviews();
+
+    expect(prisma.review.findMany.mock.calls[0][0]).toMatchObject({
+      where: { stars: { lte: 2 }, checkedAt: null, reviewee: { deletedAt: null } },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+    });
+    expect(items).toEqual([
+      {
+        id: 'review-1',
+        stars: 1,
+        comment: 'Rude',
+        createdAt: '2026-12-11T00:00:00.000Z',
+        trip: { destCity: 'Manali', dateFrom: '2026-12-01', dateTo: '2026-12-05' },
+        reviewer: { id: 'rv1', name: 'Rita' },
+        reviewee: { id: USER_ID, name: 'Asha Rao', photoUrl: 'https://photo', verificationStatus: 'PENDING', bannedAt: null },
+        revieweeReportedReviewer: false,
+      },
+    ]);
+  });
+
+  it('flags a review whose subject has reported its author, and looks that up in one query', async () => {
+    const { service, prisma } = setup();
+    prisma.review.findMany.mockResolvedValue([review(), review({ id: 'review-2', reviewerId: 'rv2', reviewer: { id: 'rv2', name: 'Ravi' } })]);
+    prisma.report.findMany.mockResolvedValue([{ reporterId: USER_ID, reportedUserId: 'rv2' }]);
+
+    const items = await service.listReviews();
+
+    expect(items.map((item) => item.revieweeReportedReviewer)).toEqual([false, true]);
+    expect(prisma.report.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for no reports when the queue is empty', async () => {
+    const { service, prisma } = setup();
+    expect(await service.listReviews()).toEqual([]);
+    expect(prisma.report.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['KEEP', false],
+    ['HIDE', true],
+  ] as const)('%s claims the unchecked review with a conditional update (hidden: %s), without banning', async (action, hidden) => {
+    const { service, prisma } = setup();
+    prisma.review.findUnique.mockResolvedValue(review());
+
+    await service.resolveReview(ADMIN_ID, 'review-1', { action, note: 'ok' });
+
+    const call = prisma.review.updateMany.mock.calls[0][0];
+    expect(call.where).toEqual({ id: 'review-1', checkedAt: null });
+    expect(call.data.checkedAt).toEqual(expect.any(Date));
+    expect(call.data.hiddenAt !== undefined).toBe(hidden);
+    expect(prisma.bannedPhone.create).not.toHaveBeenCalled();
+    expect(audit(prisma)).toEqual([{ adminId: ADMIN_ID, action: 'REVIEW_RESOLVED', targetUserId: USER_ID, details: { reviewId: 'review-1', action, note: 'ok' } }]);
+  });
+
+  it('BAN bans the reviewee (not the author), keeps the review unhidden and disconnects them after the commit', async () => {
+    const { service, prisma, realtime } = setup();
+    prisma.user.findMany.mockResolvedValue([]);
+    prisma.review.findUnique.mockResolvedValue(review());
+
+    await service.resolveReview(ADMIN_ID, 'review-1', { action: 'BAN' });
+
+    expect(prisma.user.findUnique.mock.calls[0][0]).toEqual({ where: { id: USER_ID } });
+    expect(prisma.user.update.mock.calls[0][0].data.banReason).toBe('Banned after review review-1');
+    expect(prisma.review.updateMany.mock.calls[0][0].data.hiddenAt).toBeUndefined();
+    expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
+    expect(audit(prisma).map((a: { action: string }) => a.action)).toEqual(['USER_BANNED', 'REVIEW_RESOLVED']);
+  });
+
+  it('answers 409 and does nothing else when another admin checked it first (0 rows updated)', async () => {
+    const { service, prisma } = setup();
+    prisma.review.findUnique.mockResolvedValue(review());
+    prisma.review.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.resolveReview(ADMIN_ID, 'review-1', { action: 'BAN' })).rejects.toMatchObject({ status: 409, message: 'Review is already checked' });
+
+    expect(prisma.bannedPhone.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an unknown review', async () => {
+    const { service, prisma } = setup();
+    prisma.review.findUnique.mockResolvedValue(null);
+    await expect(service.resolveReview(ADMIN_ID, 'nope', { action: 'KEEP' })).rejects.toMatchObject({ status: 404, message: 'Review not found' });
   });
 });
 

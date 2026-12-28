@@ -82,8 +82,12 @@ function setup() {
   const chat = { emit: jest.fn(), emitCancelled: jest.fn() };
   const demoReply = { reply: jest.fn().mockResolvedValue(undefined) };
   const push = { notify: jest.fn() };
-  const service = new RequestsService(prisma as never, storage as never, chat as never, demoReply as never, push as never);
-  return { prisma, storage, chat, demoReply, push, service };
+  const reviews = {
+    ratingsFor: jest.fn().mockResolvedValue(new Map()),
+    statesFor: jest.fn().mockImplementation((_userId: string, rows: { id: string }[]) => Promise.resolve(new Map(rows.map((row) => [row.id, { canReview: false, myReviewStars: null }])))),
+  };
+  const service = new RequestsService(prisma as never, storage as never, chat as never, demoReply as never, push as never, reviews as never);
+  return { prisma, storage, chat, demoReply, push, reviews, service };
 }
 
 beforeEach(() => {
@@ -153,7 +157,7 @@ describe('RequestsService.get: phone visibility', () => {
 
     const view = await service.get(ME, REQ);
 
-    expect(view.otherUser).toEqual({ id: OTHER, name: null, age: null, gender: null, photoUrl: null, verified: false, isDemo: false });
+    expect(view.otherUser).toEqual({ id: OTHER, name: null, age: null, gender: null, photoUrl: null, verified: false, isDemo: false, rating: null });
     expect(view.unreadCount).toBe(1);
     expect(view.trip).toEqual({
       id: TRIP,
@@ -174,6 +178,43 @@ describe('RequestsService.get: phone visibility', () => {
     prisma.request.findFirst.mockResolvedValue(requestRow());
     prisma.block.count.mockResolvedValue(1);
     await expect(service.get(ME, REQ)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('RequestsService: review fields', () => {
+  it('get shows the other person\'s rating and whether I can rate them, and asks once for each', async () => {
+    const { service, prisma, reviews } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow());
+    reviews.ratingsFor.mockResolvedValue(new Map([[OTHER, { average: 4.6, count: 7 }]]));
+    reviews.statesFor.mockResolvedValue(new Map([[REQ, { canReview: true, myReviewStars: null }]]));
+
+    const view = await service.get(ME, REQ);
+
+    expect(view.otherUser.rating).toEqual({ average: 4.6, count: 7 });
+    expect(view).toMatchObject({ canReview: true, myReviewStars: null });
+    expect(reviews.ratingsFor).toHaveBeenCalledTimes(1);
+    expect(reviews.ratingsFor).toHaveBeenCalledWith([OTHER]);
+    expect(reviews.statesFor).toHaveBeenCalledTimes(1);
+    expect(reviews.statesFor.mock.calls[0][0]).toBe(ME);
+    expect(reviews.statesFor.mock.calls[0][1]).toHaveLength(1);
+  });
+
+  it('get gives rating null below the threshold and my stars after I rated', async () => {
+    const { service, reviews } = setup();
+    reviews.statesFor.mockResolvedValue(new Map([[REQ, { canReview: false, myReviewStars: 4 }]]));
+
+    const view = await service.get(ME, REQ);
+
+    expect(view.otherUser.rating).toBeNull();
+    expect(view).toMatchObject({ canReview: false, myReviewStars: 4 });
+  });
+
+  it('a hidden request (block) never asks for ratings', async () => {
+    const { service, prisma, reviews } = setup();
+    prisma.block.count.mockResolvedValue(1);
+    await expect(service.get(ME, REQ)).rejects.toMatchObject({ status: 404 });
+    expect(reviews.ratingsFor).not.toHaveBeenCalled();
+    expect(reviews.statesFor).not.toHaveBeenCalled();
   });
 });
 
@@ -219,6 +260,35 @@ describe('RequestsService.list', () => {
     expect(rowQuery.where).toEqual({ id: { in: [REQ] } });
     expect(rowQuery.include).toBeDefined();
     expect(rowQuery.take).toBeUndefined();
+  });
+
+  it('adds rating, canReview and myReviewStars to every item with one batched lookup each', async () => {
+    const { service, prisma, reviews } = setup();
+    given(prisma, [created('a', '2026-12-12T08:00:00Z'), created('b', '2026-12-12T07:00:00Z', { fromUserId: 'user-x', fromUser: userRow('user-x'), toUserId: ME, toUser: userRow(ME) })]);
+    reviews.ratingsFor.mockResolvedValue(new Map([[OTHER, { average: 4, count: 3 }]]));
+    reviews.statesFor.mockResolvedValue(
+      new Map([
+        ['a', { canReview: true, myReviewStars: null }],
+        ['b', { canReview: false, myReviewStars: 2 }],
+      ]),
+    );
+
+    const items = await service.list(ME);
+
+    expect(items.map((item) => [item.id, item.otherUser.rating, item.canReview, item.myReviewStars])).toEqual([
+      ['a', { average: 4, count: 3 }, true, null],
+      ['b', null, false, 2],
+    ]);
+    expect(reviews.ratingsFor).toHaveBeenCalledTimes(1);
+    expect(reviews.ratingsFor.mock.calls[0][0].sort()).toEqual([OTHER, 'user-x'].sort());
+    expect(reviews.statesFor).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for no ratings when there are no matches', async () => {
+    const { service, prisma, reviews } = setup();
+    prisma.request.findMany.mockResolvedValue([]);
+    expect(await service.list(ME)).toEqual([]);
+    expect(reviews.ratingsFor).not.toHaveBeenCalled();
   });
 
   it('sorts by the latest message time, else the match time, then by id descending', async () => {

@@ -563,6 +563,56 @@ describe('Chat', () => {
     })
   })
 
+  describe('post-trip rating', () => {
+    const rateButton = () => screen.findByRole('button', { name: 'Rate' })
+
+    it('shows the other person\'s average rating under the name in the header, and nothing without one', async () => {
+      serveChat(detail({ otherUser: { ...requestItem('r1').otherUser, rating: { average: 4.6, count: 5 } } }))
+      await openChat()
+      expect(await screen.findByText('4.6 stars from 5 reviews')).toBeInTheDocument()
+    })
+
+    it('has no rating text and no banner for a normal chat', async () => {
+      serveChat(detail({ otherUser: { ...requestItem('r1').otherUser, rating: null }, canReview: false, myReviewStars: null }))
+      await openChat()
+      await screen.findByText('Hello Asha')
+      expect(screen.queryByText(/stars from/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Rate' })).not.toBeInTheDocument()
+    })
+
+    it('invites to rate when canReview, and not once the match is cancelled', async () => {
+      serveChat(detail({ canReview: true, myReviewStars: null }))
+      await openChat()
+      expect(await screen.findByText('How was your trip with Meera Nair?')).toBeInTheDocument()
+      expect(await rateButton()).toBeInTheDocument()
+    })
+
+    it('shows no banner for a closed chat even if canReview is set', async () => {
+      serveChat(detail({ status: 'CANCELLED', canReview: true }))
+      await openChat()
+      await screen.findByText('This chat is closed.')
+      expect(screen.queryByRole('button', { name: 'Rate' })).not.toBeInTheDocument()
+    })
+
+    it('Rate opens the dialog; sending closes it, thanks the person, and removes the Rate button', async () => {
+      serveChat(detail({ canReview: true, myReviewStars: null }))
+      let body: unknown
+      server.use(http.post(`${API}/requests/r1/review`, async ({ request }) => ((body = await request.json()), HttpResponse.json({ stars: 5 }, { status: 201 }))))
+      const user = userEvent.setup()
+      await openChat()
+      await user.click(await rateButton())
+      const dialog = await screen.findByRole('dialog', { name: /rate your trip with meera nair/i })
+      await user.click(within(dialog).getByRole('radio', { name: '5 stars – Great' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Send rating' }))
+      const thanks = await screen.findByText('Thanks, your rating is saved.')
+      expect(thanks).toHaveAttribute('role', 'status')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Rate' })).not.toBeInTheDocument()
+      expect(thanks).toHaveFocus()
+      expect(body).toEqual({ stars: 5 })
+    })
+  })
+
   describe('safety tip', () => {
     const tip = 'Meet in public places, tell family your plans, never share money or OTPs.'
 

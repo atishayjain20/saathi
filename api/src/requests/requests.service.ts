@@ -5,6 +5,7 @@ import { isDemoPhone } from '../common/demo';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
 import { DemoReplyService } from './demo-reply.service';
@@ -29,6 +30,7 @@ export class RequestsService {
     private readonly chat: RealtimeService,
     private readonly demoReply: DemoReplyService,
     private readonly push: PushService,
+    private readonly reviews: ReviewsService,
   ) {}
 
   // Every match I am part of, from either side, latest message first; pairs with a block are left out.
@@ -52,10 +54,11 @@ export class RequestsService {
     const rows = order.map((id) => loaded.find((row) => row.id === id)!);
     const unread = await this.unreadCounts(userId, rows.map((row) => row.id));
     const lastMessages = await this.lastMessages(rows.filter((row) => row.status === 'ACCEPTED').map((row) => row.id));
+    const review = await this.reviewFields(userId, rows);
     return Promise.all(
       rows.map(async (row) => {
         const last = lastMessages.get(row.id);
-        return { ...(await this.toItem(userId, row, unread.get(row.id) ?? 0)), lastMessage: last ? messageView(last) : null };
+        return { ...(await this.toItem(userId, row, unread.get(row.id) ?? 0, review.get(row.id)!)), lastMessage: last ? messageView(last) : null };
       }),
     );
   }
@@ -70,8 +73,9 @@ export class RequestsService {
     const sharedByOther = iAmSender ? request.phoneSharedByTo : request.phoneSharedByFrom;
     const other = iAmSender ? request.toUser : request.fromUser;
     const unread = await this.unreadCounts(userId, [requestId]);
+    const review = await this.reviewFields(userId, [request]);
     return {
-      ...(await this.toItem(userId, request, unread.get(requestId) ?? 0)),
+      ...(await this.toItem(userId, request, unread.get(requestId) ?? 0, review.get(requestId)!)),
       phoneSharedByMe: sharedByMe,
       phoneSharedByOther: sharedByOther,
       // The number leaves the server only for an active match whose other side chose to share it.
@@ -201,7 +205,14 @@ export class RequestsService {
     return new Map(rows.map((row) => [row.requestId, row]));
   }
 
-  private async toItem(viewerId: string, request: RequestRow, unreadCount: number) {
+  // The review parts of each item, from two batched lookups for the whole response.
+  private async reviewFields(viewerId: string, rows: RequestRow[]) {
+    const otherId = (row: RequestRow) => (row.fromUserId === viewerId ? row.toUserId : row.fromUserId);
+    const [ratings, states] = await Promise.all([this.reviews.ratingsFor([...new Set(rows.map(otherId))]), this.reviews.statesFor(viewerId, rows)]);
+    return new Map(rows.map((row) => [row.id, { rating: ratings.get(otherId(row)) ?? null, ...states.get(row.id)! }]));
+  }
+
+  private async toItem(viewerId: string, request: RequestRow, unreadCount: number, review: { rating: Rating | null; canReview: boolean; myReviewStars: number | null }) {
     const other = request.fromUserId === viewerId ? request.toUser : request.fromUser;
     return {
       id: request.id,
@@ -224,8 +235,11 @@ export class RequestsService {
         photoUrl: await this.storage.createViewUrl(other.photoKey, other.photoEtag),
         verified: !other.deletedAt && other.verificationStatus === 'APPROVED',
         isDemo: isDemoPhone(other.phone),
+        rating: review.rating,
       },
       unreadCount,
+      canReview: review.canReview,
+      myReviewStars: review.myReviewStars,
     };
   }
 }

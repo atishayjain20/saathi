@@ -13,6 +13,7 @@ import { PushModule } from './push/push.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { ReportsModule } from './reports/reports.module';
 import { RequestsModule } from './requests/requests.module';
+import { ReviewsModule } from './reviews/reviews.module';
 import { TripsModule } from './trips/trips.module';
 import { UsersModule } from './users/users.module';
 
@@ -33,6 +34,7 @@ import { UsersModule } from './users/users.module';
     ReportsModule,
     TripsModule,
     RequestsModule,
+    ReviewsModule,
     BlocksModule,
   ],
   controllers: [HealthController, CitiesController],

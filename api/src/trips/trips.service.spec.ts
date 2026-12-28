@@ -49,7 +49,8 @@ function setup(user = completeUser() as object | null) {
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = { createViewUrl: jest.fn().mockResolvedValue('https://photo') };
-  return { prisma, storage, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never) };
+  const reviews = { ratingsFor: jest.fn().mockResolvedValue(new Map()) };
+  return { prisma, storage, reviews, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never, reviews as never) };
 }
 
 beforeEach(() => {
@@ -223,8 +224,8 @@ function swipeSetup(opts: { me?: object; myTrip?: object | null; target?: object
   });
   const realtime = { emit: jest.fn() };
   const push = { notify: jest.fn() };
-  const service = new TripsService(prisma as never, base.storage as never, realtime as never, push as never);
-  return { service, prisma, realtime, push, storage: base.storage };
+  const service = new TripsService(prisma as never, base.storage as never, realtime as never, push as never, base.reviews as never);
+  return { service, prisma, realtime, push, storage: base.storage, reviews: base.reviews };
 }
 const swipeDto = (overrides = {}) => ({ targetTripId: 'trip-t', action: 'LIKE' as const, ...overrides });
 
@@ -299,10 +300,28 @@ describe('TripsService.deck', () => {
         bio: 'Hello',
         photoUrl: 'https://photo',
         verified: true,
+        rating: null,
       },
     });
     expect(JSON.stringify(result)).not.toMatch(/phone|\+91|swipe|like/i);
     expect(storage.createViewUrl).toHaveBeenCalledWith('photos/o', '"e"');
+  });
+});
+
+describe('TripsService.deck: rating', () => {
+  it('gives each owner their rating, or null, from one lookup for the whole page', async () => {
+    const { service, prisma, reviews } = swipeSetup();
+    prisma.trip.findMany.mockResolvedValue([
+      targetRow({ id: 't1', ownerId: 'owner-1', owner: { ...targetRow().owner, id: 'owner-1' } }),
+      targetRow({ id: 't2', ownerId: 'owner-2', owner: { ...targetRow().owner, id: 'owner-2' } }),
+    ]);
+    reviews.ratingsFor.mockResolvedValue(new Map([['owner-1', { average: 4.6, count: 7 }]]));
+
+    const result = await service.deck(USER_ID, 'trip-m', {});
+
+    expect(result.items.map((item) => item.owner.rating)).toEqual([{ average: 4.6, count: 7 }, null]);
+    expect(reviews.ratingsFor).toHaveBeenCalledTimes(1);
+    expect(reviews.ratingsFor).toHaveBeenCalledWith(['owner-1', 'owner-2']);
   });
 });
 
@@ -417,6 +436,26 @@ describe('TripsService.swipe', () => {
     const unverified = swipeSetup({ reverse: { action: 'LIKE' }, target: targetRow({ owner: { ...targetRow().owner, verificationStatus: 'PENDING' } }) });
     await expect(unverified.service.swipe(USER_ID, 'trip-m', swipeDto())).resolves.toEqual({ matched: false });
     expect(unverified.prisma.request.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('TripsService.undoPass: rating', () => {
+  it('the returned card carries the owner\'s rating', async () => {
+    const { service, prisma, reviews } = swipeSetup();
+    prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'trip-t' });
+    reviews.ratingsFor.mockResolvedValue(new Map([['owner-1', { average: 3.5, count: 4 }]]));
+
+    const result = await service.undoPass(USER_ID, 'trip-m');
+
+    expect(result.item?.owner.rating).toEqual({ average: 3.5, count: 4 });
+    expect(reviews.ratingsFor).toHaveBeenCalledWith(['owner-1']);
+  });
+
+  it('asks for no rating when the card is not coming back', async () => {
+    const { service, prisma, reviews } = swipeSetup({ target: null });
+    prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'trip-t' });
+    expect((await service.undoPass(USER_ID, 'trip-m')).item).toBeNull();
+    expect(reviews.ratingsFor).not.toHaveBeenCalled();
   });
 });
 

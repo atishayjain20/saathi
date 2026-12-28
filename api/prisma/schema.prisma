@@ -89,6 +89,7 @@ enum AuditAction {
   USER_BANNED
   USER_UNBANNED
   REPORT_RESOLVED
+  REVIEW_RESOLVED
 }
 
 model City {
@@ -143,6 +144,8 @@ model User {
   trips              Trip[]
   reportsMade        Report[]           @relation("ReportsMade")
   reportsReceived    Report[]           @relation("ReportsReceived")
+  reviewsWritten     Review[]           @relation("ReviewsWritten")
+  reviewsReceived    Review[]           @relation("ReviewsReceived")
   requestsSent       Request[]          @relation("RequestFrom")
   requestsReceived   Request[]          @relation("RequestTo")
   messages           Message[]
@@ -245,6 +248,7 @@ model Request {
   updatedAt         DateTime       @updatedAt
   messages          Message[]
   notifications     Notification[]
+  reviews           Review[]
 
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
@@ -338,4 +342,27 @@ model PushSubscription {
   lastSeenAt DateTime @default(now())
 
   @@index([userId])
+}
+
+// One person's rating of the other after a trip. Final once written. Individual reviews are never shown to users.
+model Review {
+  id         String    @id @default(uuid())
+  requestId  String
+  request    Request   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User      @relation("ReviewsWritten", fields: [reviewerId], references: [id], onDelete: Cascade)
+  revieweeId String
+  reviewee   User      @relation("ReviewsReceived", fields: [revieweeId], references: [id], onDelete: Cascade)
+  // 1 to 5; the migration adds a CHECK constraint.
+  stars      Int
+  // Read only by admins. Blanked when either person deletes their account.
+  comment    String?
+  // Set when an admin looked at a low review (kept, hidden or banned).
+  checkedAt  DateTime?
+  // Set when an admin hid it; a hidden review leaves the average.
+  hiddenAt   DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([requestId, reviewerId])
+  @@index([revieweeId])
 }

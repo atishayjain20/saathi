@@ -36,6 +36,21 @@ describe('Legal pages', () => {
     expect(main).not.toHaveTextContent(/nightly|one-way/i)
   })
 
+  it('privacy policy covers trip ratings: what is collected, who sees what, comments and deletion', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'Ratings you give after a trip (1 to 5 stars and an optional comment), and ratings others give you.',
+      'Other travellers see only your average rating and how many ratings you have, and only once you have 3 or more.',
+      'Nobody can see who rated you or what they gave.',
+      'A rating counts only after both people have rated each other, or 14 days after the trip ends.',
+      'Comments are read only by our team',
+      'Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person\'s average, without your name.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
   it('privacy policy covers push notifications: what is stored, who delivers them, what they show, how to stop', async () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')

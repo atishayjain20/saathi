@@ -130,6 +130,31 @@ describe('account deletion (e2e)', () => {
       admin = await loginAsAdmin(ctx);
     });
 
+    it('blanks the comment of every review written by or about the deleted user, keeps the stars, and leaves other reviews alone', async () => {
+      const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+      const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
+      const bystander = await loginVerified(ctx, { gender: 'MALE', name: 'Bystander Bala' });
+      const requestId = await match(user, await postTrip(user), partner, await postTrip(partner));
+      await api(user).post(`/requests/${requestId}/messages`).send({ body: 'Hello' }).expect(201);
+      await api(partner).post(`/requests/${requestId}/messages`).send({ body: 'Hi' }).expect(201);
+      // The trip has ended.
+      await ctx.prisma.trip.updateMany({ where: { ownerId: { in: [user.user.id, partner.user.id] } }, data: { dateFrom: new Date(`${day(-5)}T00:00:00Z`), dateTo: new Date(`${day(-2)}T00:00:00Z`) } });
+      await api(user).post(`/requests/${requestId}/review`).send({ stars: 2, comment: 'By the deleted user' }).expect(201);
+      await api(partner).post(`/requests/${requestId}/review`).send({ stars: 4, comment: 'About the deleted user' }).expect(201);
+      const trip = await ctx.prisma.trip.create({ data: { ownerId: bystander.user.id, ...route, dateFrom: new Date(`${day(-5)}T00:00:00Z`), dateTo: new Date(`${day(-2)}T00:00:00Z`), mode: 'BUS', lookingFor: 'ANY' } });
+      const other = await ctx.prisma.request.create({ data: { tripId: trip.id, fromUserId: partner.user.id, toUserId: bystander.user.id, status: 'ACCEPTED' } });
+      await ctx.prisma.review.create({ data: { requestId: other.id, reviewerId: partner.user.id, revieweeId: bystander.user.id, stars: 5, comment: 'Unrelated' } });
+
+      await api(user).delete('/me').expect(204);
+
+      const rows = await ctx.prisma.review.findMany({ where: { requestId: { in: [requestId, other.id] } }, orderBy: { stars: 'asc' } });
+      expect(rows.map((row) => [row.stars, row.comment])).toEqual([
+        [2, null],
+        [4, null],
+        [5, 'Unrelated'],
+      ]);
+    });
+
     it('blanks the messages, trip note and notifications of the deleted user, deletes their sign-in codes, and keeps reports', async () => {
       const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
       const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });

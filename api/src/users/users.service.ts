@@ -171,6 +171,8 @@ export class UsersService {
       await tx.pushSubscription.deleteMany({ where: { userId } });
       // Likes and passes are private: none of them, made by or about this person, outlives the account.
       await tx.swipe.deleteMany({ where: { OR: [{ trip: { ownerId: userId } }, { targetTrip: { ownerId: userId } }] } });
+      // Comments are free text: gone on both sides. The stars stay, without a name, in the other person's average.
+      await tx.review.updateMany({ where: { OR: [{ reviewerId: userId }, { revieweeId: userId }] }, data: { comment: null } });
       if (user.phone) await tx.otpCode.deleteMany({ where: { phone: user.phone } });
       return tx.request.updateManyAndReturn({
         where: { status: 'ACCEPTED', OR: [{ fromUserId: userId }, { toUserId: userId }] },

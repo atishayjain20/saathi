@@ -115,6 +115,22 @@ describe('Find travellers (deck)', () => {
       expect(within(card).getByRole('img', { name: 'Verified' })).toBeInTheDocument()
     })
 
+    it('shows the average rating beside the name as text, on the card, in the profile sheet and in the list row, and nothing without one', async () => {
+      serveDeck([deckItem('d1', {}, { rating: { average: 4.6, count: 5 } }), deckItem('d2', {}, { name: 'Kabir Shah', rating: null })])
+      const user = userEvent.setup()
+      renderApp('/search')
+      const card = await topCard()
+      expect(within(card).getByText('4.6 stars from 5 reviews')).toBeInTheDocument()
+      expect(card).toHaveTextContent('★ 4.6 (5)')
+      await user.click(within(card).getByRole('button', { name: 'About Meera Nair' }))
+      expect(within(await screen.findByRole('dialog', { name: 'Meera Nair' })).getByText('4.6 stars from 5 reviews')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await user.click(screen.getByRole('button', { name: 'List' }))
+      const rows = within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')
+      expect(within(rows[0]).getByText('4.6 stars from 5 reviews')).toBeInTheDocument()
+      expect(rows[1]).not.toHaveTextContent(/stars from/)
+    })
+
     it('puts gender, home city, languages, bio and the note in the profile sheet behind "About"', async () => {
       serveDeck([deckItem('d1', { note: 'Window seat please' })])
       const user = userEvent.setup()

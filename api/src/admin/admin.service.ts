@@ -7,10 +7,14 @@ import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
-import { ResolveReportDto } from './dto';
+import { ResolveReportDto, ResolveReviewDto } from './dto';
 
 const LIST_LIMIT = 50;
 const BANNED_LIST_LIMIT = 100;
+const REVIEW_LIST_LIMIT = 100;
+// Ratings up to this many stars wait for an admin to look at them.
+const LOW_STARS = 2;
+const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 const bannedPhoneKeys = (user: { phone: string | null; phoneHash: string | null }) => [
   ...(user.phone ? [{ phone: user.phone }] : []),
@@ -194,6 +198,71 @@ export class AdminService {
           targetUserId: report.reportedUserId,
           details: { reportId, action: dto.action, note: dto.note ?? null },
         },
+      });
+      return bannedIds;
+    });
+    banned.forEach((id) => this.realtime.disconnectUser(id));
+  }
+
+  // Low ratings nobody has looked at yet, oldest first. Reviews about deleted accounts are left out.
+  // shortcut: the queue scans Review; add an index on (checkedAt, stars) when reviews pass ~100k.
+  async listReviews() {
+    const reviews = await this.prisma.review.findMany({
+      where: { stars: { lte: LOW_STARS }, checkedAt: null, reviewee: { deletedAt: null } },
+      orderBy: { createdAt: 'asc' },
+      take: REVIEW_LIST_LIMIT,
+      include: {
+        request: { select: { trip: { select: { destCity: { select: { name: true } }, dateFrom: true, dateTo: true } } } },
+        reviewer: { select: { id: true, name: true } },
+        reviewee: true,
+      },
+    });
+    // A revenge rating: the person rated had reported the person who rated them.
+    const reports = reviews.length
+      ? await this.prisma.report.findMany({
+          where: { OR: reviews.map((review) => ({ reporterId: review.revieweeId, reportedUserId: review.reviewerId })) },
+          select: { reporterId: true, reportedUserId: true },
+        })
+      : [];
+    const reported = new Set(reports.map((report) => `${report.reporterId}:${report.reportedUserId}`));
+    return Promise.all(
+      reviews.map(async (review) => ({
+        id: review.id,
+        stars: review.stars,
+        comment: review.comment,
+        createdAt: review.createdAt.toISOString(),
+        trip: { destCity: review.request.trip.destCity.name, dateFrom: isoDate(review.request.trip.dateFrom), dateTo: isoDate(review.request.trip.dateTo) },
+        reviewer: { id: review.reviewer.id, name: review.reviewer.name },
+        reviewee: {
+          id: review.reviewee.id,
+          name: review.reviewee.name,
+          photoUrl: await this.storage.createViewUrl(review.reviewee.photoKey, review.reviewee.photoEtag),
+          verificationStatus: review.reviewee.verificationStatus,
+          bannedAt: review.reviewee.bannedAt?.toISOString() ?? null,
+        },
+        revieweeReportedReviewer: reported.has(`${review.revieweeId}:${review.reviewerId}`),
+      })),
+    );
+  }
+
+  async resolveReview(adminId: string, reviewId: string, dto: ResolveReviewDto) {
+    const banned = await this.prisma.$transaction(async (tx) => {
+      let bannedIds: string[] = [];
+      const review = await tx.review.findUnique({ where: { id: reviewId } });
+      if (!review) throw new NotFoundException('Review not found');
+
+      // Claims the review first. Of two admins deciding at once, only one updates a row; the other gets 409.
+      const now = new Date();
+      const claimed = await tx.review.updateMany({
+        where: { id: reviewId, checkedAt: null },
+        data: { checkedAt: now, hiddenAt: dto.action === 'HIDE' ? now : undefined },
+      });
+      if (claimed.count === 0) throw new ConflictException('Review is already checked');
+
+      // The person rated is banned, not the author. The review stays: it is about them.
+      if (dto.action === 'BAN') bannedIds = await this.banUser(tx, adminId, review.revieweeId, dto.note ?? `Banned after review ${review.id}`);
+      await tx.auditLog.create({
+        data: { adminId, action: 'REVIEW_RESOLVED', targetUserId: review.revieweeId, details: { reviewId, action: dto.action, note: dto.note ?? null } },
       });
       return bannedIds;
     });

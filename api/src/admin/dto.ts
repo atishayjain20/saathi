@@ -48,6 +48,16 @@ export class ResolveReportDto {
   note?: string;
 }
 
+export class ResolveReviewDto {
+  @IsIn(['KEEP', 'HIDE', 'BAN'])
+  action: 'KEEP' | 'HIDE' | 'BAN';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
 export class AuditLogQueryDto {
   @Type(() => Number)
   @IsInt()

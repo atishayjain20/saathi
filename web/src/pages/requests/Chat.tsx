@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
-import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Verified } from '../../components'
+import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Rating, Verified } from '../../components'
 import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
+import ReviewDialog from './ReviewDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
 
@@ -32,6 +33,40 @@ function SafetyTip({ requestId }: { requestId: string }) {
       <p className="grow">{SAFETY_TIP}</p>
       <CloseButton label="Close tip" onClick={() => (localStorage.setItem(key, 'yes'), setVisible(false))} />
     </div>
+  )
+}
+
+/** Asks once, after the trip ends, for a rating. Stays on screen as a thank-you after the rating is sent. */
+function ReviewBanner({ request, onChange }: { request: RequestDetail; onChange: (request: RequestDetail) => void }) {
+  const [open, setOpen] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const thanks = useRef<HTMLParagraphElement>(null)
+  const name = otherUserName(request.otherUser)
+
+  // The Rate button is gone once saved, so the dialog cannot hand focus back to it; the thank-you takes it.
+  useEffect(() => {
+    if (saved) thanks.current?.focus()
+  }, [saved])
+
+  if (saved) return <p ref={thanks} tabIndex={-1} role="status" className="-mx-5 shrink-0 border-b border-line bg-primary-soft px-5 py-2 text-sm font-medium">Thanks, your rating is saved.</p>
+  if (!request.canReview) return null
+  return (
+    <section aria-label="Rate your trip" className="-mx-5 flex shrink-0 items-center justify-between gap-3 border-b border-line bg-primary-soft px-5 py-1 text-sm">
+      <p className="font-medium">How was your trip with {name}?</p>
+      <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => setOpen(true)}>Rate</button>
+      {open && (
+        <ReviewDialog
+          requestId={request.id}
+          name={name}
+          onClose={() => setOpen(false)}
+          onSaved={(stars) => {
+            setOpen(false)
+            setSaved(true)
+            onChange({ ...request, canReview: false, myReviewStars: stars ?? request.myReviewStars })
+          }}
+        />
+      )}
+    </section>
   )
 }
 
@@ -301,7 +336,10 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
             <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
           </Link>
           <Avatar url={otherUser.photoUrl} name={name} className="size-10" />
-          <h1 className="min-w-0 grow text-[1.0625rem] leading-tight font-bold">{name}{otherUser.verified && <Verified />}</h1>
+          <div className="min-w-0 grow">
+            <h1 className="text-[1.0625rem] leading-tight font-bold">{name}{otherUser.verified && <Verified />}</h1>
+            <Rating rating={otherUser.rating} className="text-sm text-muted" />
+          </div>
           <Menu items={items} />
         </div>
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
@@ -310,6 +348,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       <SafetyTip requestId={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
+          <ReviewBanner request={request} onChange={onChange} />
           <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
           <PhoneSharing request={request} onChange={onChange} />
           <Messages request={request} />

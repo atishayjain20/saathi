@@ -44,6 +44,13 @@ describe('Chats page', () => {
     for (const name of ['Accept', 'Decline', 'Cancel request']) expect(within(meera).queryByRole('button', { name })).not.toBeInTheDocument()
   })
 
+  it('shows a "Rate your trip" line only on a match that can be reviewed', async () => {
+    listMatches([requestItem('r1', { canReview: true }), requestItem('r2', { canReview: false }, { id: 'o2', name: 'Kabir Shah' })])
+    renderApp('/requests')
+    expect(within(await screen.findByRole('article', { name: 'Meera Nair' })).getByText('Rate your trip')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Kabir Shah' })).not.toHaveTextContent('Rate your trip')
+  })
+
   it('shows a cancelled match as Cancelled, without a chat link', async () => {
     listMatches([requestItem('r1', { status: 'CANCELLED' })])
     renderApp('/requests')

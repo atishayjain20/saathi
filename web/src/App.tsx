@@ -13,6 +13,7 @@ import Home from './pages/Home'
 import AdminLayout from './pages/admin/AdminLayout'
 import Verifications from './pages/admin/Verifications'
 import Reports from './pages/admin/Reports'
+import Reviews from './pages/admin/Reviews'
 import AuditLog from './pages/admin/AuditLog'
 import Banned from './pages/admin/Banned'
 import NewTrip from './pages/trips/NewTrip'
@@ -261,6 +262,7 @@ export function AppRoutes() {
                 <Route index element={<Navigate to="verifications" replace />} />
                 <Route path="verifications" element={<Verifications />} />
                 <Route path="reports" element={<Reports />} />
+                <Route path="reviews" element={<Reviews />} />
                 <Route path="banned" element={<Banned />} />
                 <Route path="audit-log" element={<AuditLog />} />
               </Route>

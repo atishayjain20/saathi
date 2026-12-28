@@ -3,6 +3,7 @@ import { City, Gender, Prisma, Trip } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
 import { isProfileComplete } from '../users/user-view';
@@ -33,6 +34,7 @@ export class TripsService {
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
     private readonly push: PushService,
+    private readonly reviews: ReviewsService,
   ) {}
 
   async create(userId: string, dto: CreateTripDto) {
@@ -104,7 +106,9 @@ export class TripsService {
       orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
       take: PAGE_SIZE + 1,
     });
-    return { items: await Promise.all(rows.slice(0, PAGE_SIZE).map((trip) => this.toCard(trip))), hasMore: rows.length > PAGE_SIZE };
+    const page = rows.slice(0, PAGE_SIZE);
+    const ratings = await this.reviews.ratingsFor(page.map((trip) => trip.ownerId));
+    return { items: await Promise.all(page.map((trip) => this.toCard(trip, ratings.get(trip.ownerId) ?? null))), hasMore: rows.length > PAGE_SIZE };
   }
 
   async swipe(userId: string, tripId: string, dto: SwipeDto) {
@@ -181,7 +185,8 @@ export class TripsService {
       where: { id: last.targetTripId, ...deckWhere(myTrip, me as DeckViewer) },
       include: cardInclude,
     });
-    return { item: card && (await this.toCard(card)) };
+    const ratings = card ? await this.reviews.ratingsFor([card.ownerId]) : null;
+    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null)) };
   }
 
   private async requireOpenOwnTrip(userId: string, tripId: string) {
@@ -192,7 +197,7 @@ export class TripsService {
   }
 
   // Never add phone or any swipe information here: numbers are shared only per match.
-  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>) {
+  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -212,6 +217,7 @@ export class TripsService {
         bio: trip.owner.bio,
         photoUrl: await this.storage.createViewUrl(trip.owner.photoKey, trip.owner.photoEtag),
         verified: trip.owner.verificationStatus === 'APPROVED',
+        rating,
       },
     };
   }

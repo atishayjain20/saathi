@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { containsContactDetails } from '../common/contact';
 import { DEMO_REPLIES } from '../common/demo';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -17,11 +18,7 @@ type Turn = { role: 'user' | 'model'; text: string };
 type Persona = { name: string; gender: string | null; languages: string[]; homeCity: string; destCity: string };
 
 // Rejects a reply that gives out contact details or links, or is too long for a chat line. The canned line is used instead.
-const unsafe = (text: string) =>
-  text.length > MAX_REPLY_CHARS ||
-  /\d(?:[\s-]*\d){6}/.test(text) || // a phone-like run of 7+ digits; dates and prices pass
-  /@|http|www/i.test(text) ||
-  /whats\s?app|\binsta(gram)?\b|telegram|snapchat|facebook/i.test(text);
+const unsafe = (text: string) => text.length > MAX_REPLY_CHARS || containsContactDetails(text);
 
 function systemPrompt(p: Persona) {
   const who = p.gender === 'FEMALE' ? 'woman' : p.gender === 'MALE' ? 'man' : 'person';

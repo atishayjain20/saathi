@@ -172,7 +172,7 @@ describe('swipes and the deck (e2e)', () => {
       expect(Object.keys(body).sort()).toEqual(['hasMore', 'items']);
       const item = body.items[0];
       expect(Object.keys(item).sort()).toEqual(['dateFrom', 'dateTo', 'destCity', 'id', 'lookingFor', 'mode', 'note', 'owner', 'sourceCity']);
-      expect(Object.keys(item.owner).sort()).toEqual(['age', 'bio', 'gender', 'homeCity', 'id', 'languages', 'name', 'photoUrl', 'verified']);
+      expect(Object.keys(item.owner).sort()).toEqual(['age', 'bio', 'gender', 'homeCity', 'id', 'languages', 'name', 'photoUrl', 'rating', 'verified']);
       expect(item).toMatchObject({ id: theirs, note: 'Window seat', owner: { name: 'Meera', verified: true } });
       expect(JSON.stringify(body)).not.toMatch(/phone|\+91|like|swipe/i);
     });

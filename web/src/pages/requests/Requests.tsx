@@ -23,6 +23,7 @@ function MatchCard({ item }: { item: RequestItem }) {
       <div className="min-w-0 grow">
         <h2 className="text-[1.0625rem] leading-snug font-bold">{name}{item.otherUser.verified && <Verified />}</h2>
         <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        {!cancelled && item.canReview && <p className="font-semibold text-link">Rate your trip</p>}
         {lastMessage ? (
           <p className={`truncate ${gone ? 'italic text-muted' : item.unreadCount > 0 ? 'font-bold' : ''}`}>
             {gone ? 'Message deleted' : `${lastMessage.senderId === user!.id ? 'You: ' : ''}${lastMessage.body}`}
