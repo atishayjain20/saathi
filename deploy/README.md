@@ -332,6 +332,22 @@ It is debug-signed only. For the Play Store, build a signed release bundle as de
 `npm run build` (the website build for GitHub Pages) is unchanged. To change the API the app calls, edit `VITE_API_URL` in `web/.env.android`.
 Re-run `npm run build:android` after every web change; the app bundles the web files, so it does not update itself.
 
+### Push notifications
+
+Push is off until these values are set; the API boots without them and the app hides all push UI.
+
+Web and PWA:
+1. From `api/`: `npx web-push generate-vapid-keys --json`. Keep both values in your password manager.
+2. Render, `saathi-api`, Environment: add `VAPID_PUBLIC_KEY` (the `publicKey` value) and `VAPID_PRIVATE_KEY` (the `privateKey` value). `VAPID_SUBJECT` comes from `render.yaml`; on the VM also set `VAPID_SUBJECT` to the site URL. Never change the private key later: every browser would have to turn push on again.
+
+Android app (Firebase Cloud Messaging):
+1. https://console.firebase.google.com, Add project "Saathi" (Google Analytics off).
+2. Add app, Android, package `com.saathi.app`, download `google-services.json` and put it at `web/android/app/google-services.json`. It is gitignored; release builds fail without it.
+3. Server key: Google Cloud console for the same project, IAM & Admin, Service accounts, create `saathi-push` with only the role "Firebase Cloud Messaging API Admin", then Keys, Add key, JSON. Check that Firebase Project settings, Cloud Messaging shows "Firebase Cloud Messaging API (V1): Enabled".
+4. `jq -c . saathi-push-key.json` and paste the one line into Render as `FCM_SERVICE_ACCOUNT_JSON`. (In `deploy/.env.production`, wrap it in single quotes.) Keep the file in your password manager and delete the download.
+
+Turn off fast: remove these variables in Render (both VAPID keys together). Nothing else changes; subscriptions wait until it is turned back on.
+
 ### Play Store upload (signed .aab)
 
 1. Create the upload keystore once. `keytool` asks for the passwords at the prompt; never put them on the command line:

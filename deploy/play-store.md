@@ -59,10 +59,11 @@ Account: personal developer account. New personal accounts must run a **closed t
 | Messages (in-app messages) | Yes | No* | App functionality | Optional |
 | Other user-generated content (trips, bio, reports) | Yes | No | App functionality, safety | Optional |
 | App interactions (likes, skips) | Yes | No | App functionality | Optional |
+| Device or other IDs (push token or browser push address) | Yes | No (Firebase Cloud Messaging is a service provider) | App functionality (notifications) | Optional (only after the user turns on notifications) |
 
 \* Messages sent to demo profiles go to Google Gemini to write the reply. Google's free tier may use them to improve its products, which counts as **sharing** under Play's rules. Mark "Messages → Shared" (purpose: app functionality) to be safe.
 
-No location, contacts, financial info, health, web history, device IDs or advertising IDs are collected.
+No location, contacts, financial info, health, web history or advertising IDs are collected.
 
 **Account deletion URL:** Play asks for a web page where people can ask for deletion. Use https://atishayjain20.github.io/saathi/privacy (section "How long we keep it" explains Settings → Delete account) once the grievance email is filled in, so people without the app can write to it.
 
@@ -77,4 +78,6 @@ No location, contacts, financial info, health, web history, device IDs or advert
 
 - **Demo profiles chat through AI without saying so up front.** They are labelled "(Demo)" and admit they are a demo profile when asked again, and the Privacy Policy explains the AI. Play's AI-generated content policy also expects a way to report offensive AI replies: the chat's existing Report button covers it.
 - **ID upload (Aadhaar).** Make sure the Data safety form lists it, and the policy says only masked Aadhaar should be uploaded.
+- **Notification permission** is asked only after the user taps "Turn on", never at app start. No Play permission form is needed for it.
+- **Release build needs `google-services.json`** (see `deploy/README.md`, Push notifications).
 - **Every web change needs a new AAB** with a higher `versionCode`: the app does not update itself.
