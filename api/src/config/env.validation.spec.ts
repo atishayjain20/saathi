@@ -40,6 +40,16 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
   });
 
+  it('accepts no Gemini settings, or a key with a model name', () => {
+    expect(() => validateEnv(valid)).not.toThrow();
+    expect(() => validateEnv({ ...valid, GEMINI_API_KEY: '', GEMINI_MODEL: '' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, GEMINI_API_KEY: 'k', GEMINI_MODEL: 'gemini-3.5-flash-lite' })).not.toThrow();
+  });
+
+  it('rejects a GEMINI_MODEL that could change the request path', () => {
+    expect(() => validateEnv({ ...valid, GEMINI_MODEL: 'a b/../c' })).toThrow(/GEMINI_MODEL/);
+  });
+
   describe('SMS provider msg91', () => {
     const msg91 = { ...valid, SMS_PROVIDER: 'msg91', MSG91_AUTH_KEY: 'key', MSG91_OTP_TEMPLATE_ID: 'tpl-1' };
 

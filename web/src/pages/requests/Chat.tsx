@@ -310,6 +310,9 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip requestId={request.id} />
+      {otherUser.isDemo && request.status === 'ACCEPTED' && (
+        <p role="note" className="-mx-5 shrink-0 border-b border-line bg-surface-muted px-5 py-1 text-sm">Replies in this demo chat are written by AI (Google Gemini).</p>
+      )}
       {request.status === 'ACCEPTED' ? (
         <>
           <PhoneSharing request={request} onChange={onChange} />

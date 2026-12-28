@@ -8,7 +8,7 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const BIO = 'Sample profile so you can see how Saathi works. This is not a real traveller and will not reply.';
+const BIO = 'Sample profile so you can see how Saathi works. This is not a real traveller. Chat replies are written by AI.';
 const PROFILES = [
   { phone: '+915000000001', name: 'Priya (Demo)', gender: 'FEMALE', home: 'Delhi', languages: ['Hindi', 'English'], dob: '1996-04-12' },
   { phone: '+915000000002', name: 'Ananya (Demo)', gender: 'FEMALE', home: 'Bengaluru', languages: ['English', 'Kannada'], dob: '1995-09-03' },

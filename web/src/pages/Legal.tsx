@@ -60,7 +60,8 @@ export function Privacy() {
           'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
         ])}
-        <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names]), and when the law requires it.</p>
+        <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats), and when the law requires it.</p>
+        <p>Saathi also has a few clearly labelled demo profiles. If you message one, your messages and that profile's details are sent to Google's Gemini service to write the reply. Google's free tier may use this content to improve its products. Do not share personal details in demo chats.</p>
       </Section>
       <Section title="How long we keep it">
         <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>

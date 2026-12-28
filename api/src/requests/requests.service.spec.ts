@@ -1,5 +1,4 @@
 import { RequestsService } from './requests.service';
-import { DEMO_REPLIES } from '../common/demo';
 
 const ME = 'user-me';
 const OTHER = 'user-other';
@@ -80,8 +79,9 @@ function setup() {
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = { createViewUrl: jest.fn(async (key: string | null) => (key ? 'https://photo' : null)) };
   const chat = { emit: jest.fn(), emitCancelled: jest.fn() };
-  const service = new RequestsService(prisma as never, storage as never, chat as never);
-  return { prisma, storage, chat, service };
+  const demoReply = { reply: jest.fn().mockResolvedValue(undefined) };
+  const service = new RequestsService(prisma as never, storage as never, chat as never, demoReply as never);
+  return { prisma, storage, chat, demoReply, service };
 }
 
 beforeEach(() => {
@@ -151,7 +151,7 @@ describe('RequestsService.get: phone visibility', () => {
 
     const view = await service.get(ME, REQ);
 
-    expect(view.otherUser).toEqual({ id: OTHER, name: null, age: null, gender: null, photoUrl: null, verified: false });
+    expect(view.otherUser).toEqual({ id: OTHER, name: null, age: null, gender: null, photoUrl: null, verified: false, isDemo: false });
     expect(view.unreadCount).toBe(1);
     expect(view.trip).toEqual({
       id: TRIP,
@@ -172,6 +172,21 @@ describe('RequestsService.get: phone visibility', () => {
     prisma.request.findFirst.mockResolvedValue(requestRow());
     prisma.block.count.mockResolvedValue(1);
     await expect(service.get(ME, REQ)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('RequestsService.get: isDemo', () => {
+  it('flags a +915 other user as a demo and never sends the phone', async () => {
+    const { service, prisma } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow({ toUser: userRow(OTHER, { phone: '+915000000001' }) }));
+    const view = await service.get(ME, REQ);
+    expect(view.otherUser.isDemo).toBe(true);
+    expect(JSON.stringify(view)).not.toContain('+915');
+  });
+
+  it('is false for a real user', async () => {
+    const { service } = setup();
+    expect((await service.get(ME, REQ)).otherUser.isDemo).toBe(false);
   });
 });
 
@@ -333,24 +348,46 @@ describe('RequestsService.sendMessage', () => {
     expect(chat.emit).not.toHaveBeenCalledWith(expect.anything(), 'notification', expect.anything());
   });
 
-  it('a demo traveller (+915 phone) replies at once with the next canned line, sent only to the sender', async () => {
-    const { service, prisma, chat } = setup();
+  it('a demo recipient (+915 phone): the reply is handed to DemoReplyService after the commit, and the message is returned', async () => {
+    const { service, prisma, chat, demoReply } = setup();
     prisma.request.findFirst.mockResolvedValue(requestRow({ toUser: userRow(OTHER, { phone: '+915000000001' }) }));
-    prisma.message.count.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    demoReply.reply.mockImplementation(async () => {
+      // The user's own message is already emitted when the reply work starts.
+      expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'message', expect.anything());
+    });
 
-    await service.sendMessage(ME, REQ, 'hi');
+    const message = await service.sendMessage(ME, REQ, 'hi');
 
-    expect(prisma.message.count.mock.calls[1][0].where).toEqual({ requestId: REQ, senderId: OTHER });
-    expect(prisma.message.create.mock.calls[1][0].data).toEqual({ requestId: REQ, senderId: OTHER, body: DEMO_REPLIES[1], createdAt: new Date(NOW.getTime() + 1) });
-    expect(chat.emit).toHaveBeenCalledWith([ME], 'message', { requestId: REQ, message: expect.objectContaining({ senderId: OTHER, body: DEMO_REPLIES[1] }) });
+    expect(demoReply.reply).toHaveBeenCalledTimes(1);
+    expect(demoReply.reply).toHaveBeenCalledWith({ requestId: REQ, realUserId: ME, demoUserId: OTHER, sourceCity: 'Jaipur', destCity: 'Manali' });
+    expect(prisma.message.create).toHaveBeenCalledTimes(1);
+    expect(message).toMatchObject({ senderId: ME, body: 'hi' });
+  });
+
+  it('a demo reply that never settles does not delay the send', async () => {
+    const { service, prisma, demoReply } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow({ toUser: userRow(OTHER, { phone: '+915000000001' }) }));
+    demoReply.reply.mockReturnValue(new Promise(() => undefined)); // never settles: the send must not wait for it
+
+    await expect(service.sendMessage(ME, REQ, 'hi')).resolves.toMatchObject({ body: 'hi' });
+  });
+
+  it('a demo reply that rejects does not fail the send', async () => {
+    const { service, prisma, demoReply } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow({ toUser: userRow(OTHER, { phone: '+915000000001' }) }));
+    demoReply.reply.mockRejectedValue(new Error('boom'));
+
+    await expect(service.sendMessage(ME, REQ, 'hi')).resolves.toMatchObject({ body: 'hi' });
+    await new Promise((resolve) => setImmediate(resolve));
   });
 
   it('a real recipient gets no automatic reply', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, demoReply } = setup();
 
     await service.sendMessage(ME, REQ, 'hi');
 
     expect(prisma.message.create).toHaveBeenCalledTimes(1);
+    expect(demoReply.reply).not.toHaveBeenCalled();
   });
 });
 

@@ -33,6 +33,8 @@ services:
         sync: false
       - key: ADMIN_PHONES
         sync: false
+      - key: GEMINI_API_KEY # Google AI Studio free-tier key; without it demo travellers use canned replies
+        sync: false
       - key: S3_ENDPOINT # Backblaze B2: https://s3.<region>.backblazeb2.com
         sync: false
       - key: S3_REGION # Backblaze B2 region, e.g. eu-central-003 (must match S3_ENDPOINT)

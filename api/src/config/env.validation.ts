@@ -49,6 +49,16 @@ class EnvVars {
   @Matches(/^\+91[6-9]\d{9}(\s*,\s*\+91[6-9]\d{9})*$/, { message: 'ADMIN_PHONES must be comma-separated +91 numbers' })
   ADMIN_PHONES?: string;
 
+  // Optional. With a key, demo travellers answer through Google Gemini; without one they use the canned lines.
+  @ValidateIf((env) => env.GEMINI_API_KEY)
+  @IsString()
+  GEMINI_API_KEY?: string;
+
+  // Optional model name (default gemini-3.5-flash-lite). It goes into the request URL, so only plain name characters.
+  @ValidateIf((env) => env.GEMINI_MODEL)
+  @Matches(/^[A-Za-z0-9._-]+$/, { message: 'GEMINI_MODEL must be a plain model name such as gemini-3.5-flash-lite' })
+  GEMINI_MODEL?: string;
+
   @IsUrl({ require_tld: false })
   S3_ENDPOINT: string;
 

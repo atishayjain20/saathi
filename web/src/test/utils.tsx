@@ -130,7 +130,7 @@ export const requestItem = (id: string, over: Record<string, unknown> = {}, othe
     dateTo: '2027-01-24',
     mode: 'BUS',
   },
-  otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: `${API}/photos/o1.jpg`, verified: true, ...otherUser },
+  otherUser: { id: 'o1', name: 'Meera Nair', age: 29, gender: 'FEMALE', photoUrl: `${API}/photos/o1.jpg`, verified: true, isDemo: false, ...otherUser },
   unreadCount: 0,
   lastMessage: null,
   ...over,

@@ -1,11 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { Message, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { isBlockedBetween, notBlockedWith } from '../blocks/block-filter';
-import { DEMO_REPLIES, isDemoPhone } from '../common/demo';
+import { isDemoPhone } from '../common/demo';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
+import { DemoReplyService } from './demo-reply.service';
+import { MessageRow, messageView } from './message-view';
 
 const MAX_MESSAGES_PER_MINUTE = 30;
 const MINUTE_MS = 60 * 1000;
@@ -16,22 +18,13 @@ type RequestRow = Prisma.RequestGetPayload<{ include: typeof withDetails }>;
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 const cityView = (city: { id: number; name: string; state: string }) => ({ id: city.id, name: city.name, state: city.state });
-type MessageRow = Pick<Message, 'id' | 'senderId' | 'body' | 'createdAt' | 'deletedAt'>;
-const messageView = (message: MessageRow) => ({
-  id: message.id,
-  senderId: message.senderId,
-  // The text of a deleted account is gone.
-  body: message.deletedAt ? null : message.body,
-  deleted: Boolean(message.deletedAt),
-  createdAt: message.createdAt.toISOString(),
-});
-
 @Injectable()
 export class RequestsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly chat: RealtimeService,
+    private readonly demoReply: DemoReplyService,
   ) {}
 
   // Every match I am part of, from either side, latest message first; pairs with a block are left out.
@@ -115,7 +108,7 @@ export class RequestsService {
     const recipientId = recipient.id;
 
     // The lock makes "count, then create" atomic per sender, so parallel messages cannot pass the rate limit.
-    const { message, notified, reply } = await this.prisma.$transaction(async (tx) => {
+    const { message, notified } = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`messages:${userId}`}))`;
       const lastMinute = await tx.message.count({ where: { senderId: userId, createdAt: { gte: new Date(Date.now() - MINUTE_MS) } } });
       if (lastMinute >= MAX_MESSAGES_PER_MINUTE) throw new HttpException('You are sending messages too fast', HttpStatus.TOO_MANY_REQUESTS);
@@ -127,18 +120,16 @@ export class RequestsService {
         select: { id: true },
       });
       if (!unread) await tx.notification.create({ data: { userId: recipientId, type: 'MESSAGE', requestId } });
-      // A demo traveller answers at once. The sender is in this chat, so the reply needs no notification.
-      // 1 ms later than the message, so a reload never sorts the reply first.
-      let reply: ReturnType<typeof messageView> | null = null;
-      if (isDemoPhone(recipient.phone)) {
-        const sent = await tx.message.count({ where: { requestId, senderId: recipientId } });
-        reply = messageView(await tx.message.create({ data: { requestId, senderId: recipientId, body: DEMO_REPLIES[sent % DEMO_REPLIES.length], createdAt: new Date(created.createdAt.getTime() + 1) } }));
-      }
-      return { message: messageView(created), notified: !unread, reply };
+      return { message: messageView(created), notified: !unread };
     });
     this.chat.emit([userId, recipientId], 'message', { requestId, message });
-    if (reply) this.chat.emit([userId], 'message', { requestId, message: reply });
     if (notified) this.chat.emit([recipientId], 'notification', { type: 'MESSAGE', requestId });
+    // A demo traveller answers after the commit, because the reply may wait on a network call. Not awaited; it never throws, the catch is only a backstop.
+    if (isDemoPhone(recipient.phone)) {
+      this.demoReply
+        .reply({ requestId, realUserId: userId, demoUserId: recipientId, sourceCity: request.trip.sourceCity.name, destCity: request.trip.destCity.name })
+        .catch(() => undefined);
+    }
     return message;
   }
 
@@ -218,6 +209,7 @@ export class RequestsService {
         gender: other.gender,
         photoUrl: await this.storage.createViewUrl(other.photoKey, other.photoEtag),
         verified: !other.deletedAt && other.verificationStatus === 'APPROVED',
+        isDemo: isDemoPhone(other.phone),
       },
       unreadCount,
     };
