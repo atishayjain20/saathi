@@ -5,12 +5,12 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
 import { isProfileComplete } from '../users/user-view';
+import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, startOfTodayIST, toDate, todayIST } from './dates';
 import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
 import { deckWhere } from './matching';
 
 const MAX_OPEN_TRIPS = 10;
-const DEMO_PHONE_PREFIX = '+915';
 const MAX_SPAN_DAYS = 30;
 const MAX_DAYS_AHEAD = 365;
 const PAGE_SIZE = 20;
@@ -138,8 +138,8 @@ export class TripsService {
       if (created.count === 0) throw new ConflictException('You already swiped this trip');
       if (!like) return { matched: false as const };
 
-      // Demo travellers (prisma/seed-demo-profiles.ts) like everyone back. Their +915 phones cannot log in, so no real user has one.
-      const isDemo = target.owner.phone?.startsWith(DEMO_PHONE_PREFIX) ?? false;
+      // Demo travellers like everyone back.
+      const isDemo = isDemoPhone(target.owner.phone);
       const reverse = isDemo ? null : await tx.swipe.findUnique({ where: { tripId_targetTripId: { tripId: target.id, targetTripId: myTrip.id } } });
       // A one-sided like stays silent: the answer is the same as for a PASS.
       if (!isDemo && (reverse?.action !== 'LIKE' || target.owner.verificationStatus !== 'APPROVED')) return { matched: false as const };

@@ -1,4 +1,5 @@
 import { RequestsService } from './requests.service';
+import { DEMO_REPLIES } from '../common/demo';
 
 const ME = 'user-me';
 const OTHER = 'user-other';
@@ -330,6 +331,26 @@ describe('RequestsService.sendMessage', () => {
     expect(prisma.notification.create).not.toHaveBeenCalled();
     expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'message', expect.anything());
     expect(chat.emit).not.toHaveBeenCalledWith(expect.anything(), 'notification', expect.anything());
+  });
+
+  it('a demo traveller (+915 phone) replies at once with the next canned line, sent only to the sender', async () => {
+    const { service, prisma, chat } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow({ toUser: userRow(OTHER, { phone: '+915000000001' }) }));
+    prisma.message.count.mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(prisma.message.count.mock.calls[1][0].where).toEqual({ requestId: REQ, senderId: OTHER });
+    expect(prisma.message.create.mock.calls[1][0].data).toEqual({ requestId: REQ, senderId: OTHER, body: DEMO_REPLIES[1], createdAt: new Date(NOW.getTime() + 1) });
+    expect(chat.emit).toHaveBeenCalledWith([ME], 'message', { requestId: REQ, message: expect.objectContaining({ senderId: OTHER, body: DEMO_REPLIES[1] }) });
+  });
+
+  it('a real recipient gets no automatic reply', async () => {
+    const { service, prisma } = setup();
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(prisma.message.create).toHaveBeenCalledTimes(1);
   });
 });
 

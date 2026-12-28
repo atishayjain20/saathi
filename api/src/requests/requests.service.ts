@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Message, Prisma } from '@prisma/client';
 import { isBlockedBetween, notBlockedWith } from '../blocks/block-filter';
+import { DEMO_REPLIES, isDemoPhone } from '../common/demo';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
@@ -110,10 +111,11 @@ export class RequestsService {
     const request = await this.load(userId, requestId);
     if (request.status !== 'ACCEPTED') throw new ForbiddenException('This chat is closed');
     if (await isBlockedBetween(this.prisma, request.fromUserId, request.toUserId)) throw new ForbiddenException('You cannot message this user');
-    const recipientId = request.fromUserId === userId ? request.toUserId : request.fromUserId;
+    const recipient = request.fromUserId === userId ? request.toUser : request.fromUser;
+    const recipientId = recipient.id;
 
     // The lock makes "count, then create" atomic per sender, so parallel messages cannot pass the rate limit.
-    const { message, notified } = await this.prisma.$transaction(async (tx) => {
+    const { message, notified, reply } = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`messages:${userId}`}))`;
       const lastMinute = await tx.message.count({ where: { senderId: userId, createdAt: { gte: new Date(Date.now() - MINUTE_MS) } } });
       if (lastMinute >= MAX_MESSAGES_PER_MINUTE) throw new HttpException('You are sending messages too fast', HttpStatus.TOO_MANY_REQUESTS);
@@ -125,9 +127,17 @@ export class RequestsService {
         select: { id: true },
       });
       if (!unread) await tx.notification.create({ data: { userId: recipientId, type: 'MESSAGE', requestId } });
-      return { message: messageView(created), notified: !unread };
+      // A demo traveller answers at once. The sender is in this chat, so the reply needs no notification.
+      // 1 ms later than the message, so a reload never sorts the reply first.
+      let reply: ReturnType<typeof messageView> | null = null;
+      if (isDemoPhone(recipient.phone)) {
+        const sent = await tx.message.count({ where: { requestId, senderId: recipientId } });
+        reply = messageView(await tx.message.create({ data: { requestId, senderId: recipientId, body: DEMO_REPLIES[sent % DEMO_REPLIES.length], createdAt: new Date(created.createdAt.getTime() + 1) } }));
+      }
+      return { message: messageView(created), notified: !unread, reply };
     });
     this.chat.emit([userId, recipientId], 'message', { requestId, message });
+    if (reply) this.chat.emit([userId], 'message', { requestId, message: reply });
     if (notified) this.chat.emit([recipientId], 'notification', { type: 'MESSAGE', requestId });
     return message;
   }
