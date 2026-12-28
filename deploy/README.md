@@ -328,6 +328,26 @@ cd android && JAVA_HOME=<jdk-21 home> ./gradlew assembleDebug
 ```
 
 The APK lands at `web/android/app/build/outputs/apk/debug/app-debug.apk`; copy it to a phone and open it (allow installs from that source).
-It is debug-signed only. A Play Store release needs a release keystore, which the founders own (never commit `*.jks` / `*.keystore`; they are gitignored).
+It is debug-signed only. For the Play Store, build a signed release bundle as described next.
 `npm run build` (the website build for GitHub Pages) is unchanged. To change the API the app calls, edit `VITE_API_URL` in `web/.env.android`.
 Re-run `npm run build:android` after every web change; the app bundles the web files, so it does not update itself.
+
+### Play Store upload (signed .aab)
+
+1. Create the upload keystore once. `keytool` asks for the passwords at the prompt; never put them on the command line:
+   ```
+   cd web/android
+   <jdk-21 home>/bin/keytool -genkeypair -v -keystore upload-keystore.jks -alias <key-alias> -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. Write `web/android/keystore.properties` (gitignored, as is `*.jks`). Without this file, release builds stay unsigned:
+   ```
+   storeFile=upload-keystore.jks
+   storePassword=<keystore password>
+   keyAlias=<key-alias>
+   keyPassword=<key password>
+   ```
+3. Build the web app, then the bundle: `npm run build:android` in `web/`, then `cd android && JAVA_HOME=<jdk-21 home> ./gradlew bundleRelease`.
+   The file lands at `web/android/app/build/outputs/bundle/release/app-release.aab`. Upload it in Play Console.
+4. Back up `upload-keystore.jks` and both passwords in at least two safe places (a password manager plus an offline copy). If you lose them you cannot sign
+   updates; with Play App Signing you can ask Google to reset the upload key, but that is slow.
+5. Every upload needs a higher `versionCode` in `web/android/app/build.gradle` than the last one (`versionName` is the label users see).
