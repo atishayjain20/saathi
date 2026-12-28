@@ -66,7 +66,7 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
         status: 'ACCEPTED',
         createdAt: expect.any(String),
         trip: expect.objectContaining({ id: tripId }),
-        otherUser: { id: second.user.id, name: 'Second', age: expect.any(Number), gender: 'MALE', photoUrl: expect.any(String), verified: true },
+        otherUser: { id: second.user.id, name: 'Second', age: expect.any(Number), gender: 'MALE', photoUrl: expect.any(String), verified: true, isDemo: false },
         unreadCount: 1,
         lastMessage: null,
       });
