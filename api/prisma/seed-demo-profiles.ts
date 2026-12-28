@@ -8,7 +8,6 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
-const BIO = 'Sample profile so you can see how Saathi works. This is not a real traveller. Chat replies are written by AI.';
 const PROFILES = [
   { phone: '+915000000001', name: 'Priya (Demo)', gender: 'FEMALE', home: 'Delhi', languages: ['Hindi', 'English'], dob: '1996-04-12' },
   { phone: '+915000000002', name: 'Ananya (Demo)', gender: 'FEMALE', home: 'Bengaluru', languages: ['English', 'Kannada'], dob: '1995-09-03' },
@@ -43,7 +42,8 @@ async function main() {
       gender: p.gender,
       homeCityId: cityId(p.home),
       languages: [...p.languages],
-      bio: BIO,
+      // No bio (founder decision, 2026-12-28): the "(Demo)" name and the AI note in chat say what they are.
+      bio: null,
     };
     const user = await prisma.user.upsert({ where: { phone: p.phone }, create: { phone: p.phone, ...data }, update: data });
     // Refresh: drop the old trips so the year window starts today.
