@@ -149,6 +149,7 @@ model User {
   notifications      Notification[]
   blocksMade         Block[]            @relation("Blocker")
   blocksReceived     Block[]            @relation("Blocked")
+  pushSubscriptions  PushSubscription[]
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -314,4 +315,27 @@ model AuditLog {
   createdAt    DateTime    @default(now())
 
   @@index([createdAt])
+}
+
+enum PushKind {
+  WEB
+  FCM
+}
+
+// One row per device that turned push on. The endpoint is unique, so a shared device belongs to whoever registered it last.
+model PushSubscription {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       PushKind
+  // Web: the push service URL from PushSubscription.endpoint. FCM: the registration token.
+  endpoint   String   @unique
+  // Web only: the browser's encryption keys (base64url).
+  p256dh     String?
+  auth       String?
+  createdAt  DateTime @default(now())
+  // Updated each time the device registers again (every app start while push is on).
+  lastSeenAt DateTime @default(now())
+
+  @@index([userId])
 }

@@ -298,6 +298,7 @@ describe('UsersService.deleteAccount', () => {
       request: { updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
       message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      pushSubscription: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       swipe: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
       otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
@@ -383,6 +384,7 @@ describe('UsersService.deleteAccount', () => {
     expect(tx.message.updateMany.mock.calls[0][0]).toEqual({ where: { senderId: USER_ID }, data: { body: '', deletedAt: expect.any(Date) } });
     expect(tx.trip.updateMany.mock.calls[1][0]).toEqual({ where: { ownerId: USER_ID }, data: { note: null } });
     expect(tx.notification.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
+    expect(tx.pushSubscription.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
     expect(tx.otpCode.deleteMany.mock.calls[0][0]).toEqual({ where: { phone: PHONE } });
     // Every like and pass made by the user or aimed at one of their trips.
     expect(tx.swipe.deleteMany.mock.calls[0][0]).toEqual({ where: { OR: [{ trip: { ownerId: USER_ID } }, { targetTrip: { ownerId: USER_ID } }] } });

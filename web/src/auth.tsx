@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { clearGuestTrips } from './guestTrips'
+import { forgetPushLocally, savedPushEndpoint } from './push'
 import { api, ApiError, clearTokens, getRefreshToken, saveTokens, setOnSessionExpired, type Tokens, type User } from './api'
 
 interface Auth {
@@ -78,10 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     const refreshToken = getRefreshToken()
+    const pushEndpoint = savedPushEndpoint() ?? undefined // read before it is forgotten; the server stops notifying this device
     setLoggedOut(true)
     endSession()
+    forgetPushLocally()
     // Tell the server in the background; the user is already signed out here whatever it answers.
-    if (refreshToken) api('/auth/logout', { method: 'POST', body: { refreshToken } }).catch(() => {})
+    if (refreshToken) api('/auth/logout', { method: 'POST', body: { refreshToken, pushEndpoint } }).catch(() => {})
   }, [endSession])
 
   const value = useMemo(

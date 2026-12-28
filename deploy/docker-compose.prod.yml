@@ -65,6 +65,10 @@ services:
       # Temporary, for store review only: set both or neither, and delete after review.
       REVIEW_LOGIN_PHONE: ${REVIEW_LOGIN_PHONE:-}
       REVIEW_LOGIN_CODE: ${REVIEW_LOGIN_CODE:-}
+      # Optional web push; empty means push is off.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       S3_ENDPOINT: ${S3_ENDPOINT:?set S3_ENDPOINT in .env.production}
       S3_REGION: ${S3_REGION:-auto}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env.production}

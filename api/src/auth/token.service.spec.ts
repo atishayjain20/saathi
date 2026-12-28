@@ -14,6 +14,7 @@ function setup() {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    pushSubscription: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   const jwt = new JwtService({ secret: 'test-secret-test-secret-test-secret' });
   const service = new TokenService(prisma as never, jwt);
@@ -135,5 +136,26 @@ describe('TokenService.logout', () => {
     await service.logout('raw-token');
 
     expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { tokenHash: sha256('raw-token') } });
+  });
+
+  it('with a push endpoint, also deletes that device\'s subscription, but only for the token\'s own user', async () => {
+    const { prisma, service } = setup();
+    prisma.refreshToken.findUnique.mockResolvedValue({ userId: 'user-1' });
+
+    await service.logout('raw-token', 'https://fcm.googleapis.com/x');
+
+    expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({ where: { tokenHash: sha256('raw-token') }, select: { userId: true } });
+    expect(prisma.pushSubscription.deleteMany).toHaveBeenCalledWith({ where: { endpoint: 'https://fcm.googleapis.com/x', userId: 'user-1' } });
+    expect(prisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { tokenHash: sha256('raw-token') } });
+  });
+
+  it('without a push endpoint, or with an unknown token, deletes no subscription and does not fail', async () => {
+    const { prisma, service } = setup();
+    prisma.refreshToken.findUnique.mockResolvedValue({ userId: 'user-1' });
+    await service.logout('raw-token');
+    prisma.refreshToken.findUnique.mockResolvedValue(null);
+    await expect(service.logout('unknown', 'https://fcm.googleapis.com/x')).resolves.toBeUndefined();
+
+    expect(prisma.pushSubscription.deleteMany).not.toHaveBeenCalled();
   });
 });

@@ -40,6 +40,36 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, ADMIN_PHONES: '9876543210' })).toThrow(/ADMIN_PHONES/);
   });
 
+  describe('web push (VAPID)', () => {
+    // Throwaway values with the right shape: 65 bytes and 32 bytes as base64url.
+    const vapid = { VAPID_PUBLIC_KEY: 'B'.repeat(87), VAPID_PRIVATE_KEY: 'k'.repeat(43), VAPID_SUBJECT: 'mailto:dev@example.com' };
+
+    it('boots with no VAPID variables, with empty ones, and with a valid set', () => {
+      expect(() => validateEnv(valid)).not.toThrow();
+      expect(() => validateEnv({ ...valid, VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', VAPID_SUBJECT: '' })).not.toThrow();
+      expect(() => validateEnv({ ...valid, ...vapid })).not.toThrow();
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_SUBJECT: 'https://example.com/saathi/' })).not.toThrow();
+    });
+
+    it('allows the subject alone, because render.yaml sets it before the founder adds the keys', () => {
+      expect(() => validateEnv({ ...valid, VAPID_SUBJECT: vapid.VAPID_SUBJECT })).not.toThrow();
+    });
+
+    it('rejects one key without the other, and keys without a subject', () => {
+      expect(() => validateEnv({ ...valid, VAPID_PUBLIC_KEY: vapid.VAPID_PUBLIC_KEY, VAPID_SUBJECT: vapid.VAPID_SUBJECT })).toThrow(/VAPID_PRIVATE_KEY/);
+      expect(() => validateEnv({ ...valid, VAPID_PRIVATE_KEY: vapid.VAPID_PRIVATE_KEY, VAPID_SUBJECT: vapid.VAPID_SUBJECT })).toThrow(/VAPID_PUBLIC_KEY/);
+      expect(() => validateEnv({ ...valid, VAPID_PUBLIC_KEY: vapid.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: vapid.VAPID_PRIVATE_KEY })).toThrow(/VAPID_SUBJECT/);
+    });
+
+    it('rejects a subject that is not https: or mailto:, and keys of the wrong shape, without printing the private key', () => {
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_SUBJECT: 'http://example.com' })).toThrow(/VAPID_SUBJECT/);
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_SUBJECT: 'dev@example.com' })).toThrow(/VAPID_SUBJECT/);
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_PUBLIC_KEY: 'too-short' })).toThrow(/VAPID_PUBLIC_KEY/);
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_PRIVATE_KEY: `${'k'.repeat(42)}+` })).toThrow(/VAPID_PRIVATE_KEY/);
+      expect(() => validateEnv({ ...valid, ...vapid, VAPID_PUBLIC_KEY: 'bad' })).not.toThrow(new RegExp(vapid.VAPID_PRIVATE_KEY));
+    });
+  });
+
   describe('review login (store review only)', () => {
     const review = { REVIEW_LOGIN_PHONE: '+919000000001', REVIEW_LOGIN_CODE: '246810' }; // test fixtures, not real values
 

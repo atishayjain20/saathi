@@ -40,6 +40,14 @@ services:
         sync: false
       - key: GEMINI_API_KEY # Google AI Studio free-tier key; without it demo travellers use canned replies
         sync: false
+      # Optional web push (VAPID). Without the two keys the API sends nothing and the app hides its notification switch.
+      # Generate once from api/: npx web-push generate-vapid-keys --json. Never change the private key later (all web subscriptions would stop working).
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT # contact for the push services; public anyway
+        value: https://atishayjain20.github.io/saathi/
       - key: S3_ENDPOINT # Backblaze B2: https://s3.<region>.backblazeb2.com
         sync: false
       - key: S3_REGION # Backblaze B2 region, e.g. eu-central-003 (must match S3_ENDPOINT)

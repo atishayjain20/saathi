@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { API, completeUser, renderApp, signedInAs } from '../test/utils'
 import { server } from '../test/setup'
+import { ENDPOINT, servePush, stubPushBrowser } from '../test/push'
 
 const blocked = (userId: string, name: string | null) => ({ userId, name, photoUrl: null, createdAt: '2027-01-06T09:30:00.000Z' })
 const serveBlocks = (items: unknown[]) => server.use(http.get(`${API}/blocks`, () => HttpResponse.json(items)))
@@ -64,6 +65,96 @@ describe('Settings', () => {
       server.use(http.get(`${API}/blocks`, () => HttpResponse.error()))
       renderApp('/settings')
       expect(await screen.findByRole('alert')).toHaveTextContent(/could not reach saathi/i)
+    })
+  })
+
+  describe('push notifications', () => {
+    const settingsWith = async () => {
+      serveBlocks([])
+      renderApp('/settings')
+      await screen.findByRole('heading', { name: 'Blocked people' })
+    }
+
+    it('shows no push section when the browser cannot do push', async () => {
+      await settingsWith()
+      expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+      expect(screen.queryByText('Notifications')).not.toBeInTheDocument()
+    })
+
+    it('shows no push section when the server has push turned off', async () => {
+      stubPushBrowser()
+      servePush({ webPushKey: null, fcm: false })
+      await settingsWith()
+      await vi.waitFor(() => expect(screen.queryByRole('switch')).not.toBeInTheDocument())
+      expect(screen.queryByText('Notifications')).not.toBeInTheDocument()
+    })
+
+    it('has an off switch that turns on, registers this device and stays on, then turns off and deletes the registration', async () => {
+      stubPushBrowser()
+      const calls = servePush()
+      const user = userEvent.setup()
+      await settingsWith()
+      const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+      expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument()
+      expect(toggle).not.toBeChecked()
+      expect(toggle).toHaveAccessibleDescription('Matches, messages and ID results. Saved on this device.')
+      await user.click(toggle)
+      await vi.waitFor(() => expect(toggle).toBeChecked())
+      expect(calls.registered).toHaveLength(1)
+      await user.click(toggle)
+      await vi.waitFor(() => expect(toggle).not.toBeChecked())
+      expect(calls.removed).toEqual([{ endpoint: ENDPOINT }])
+    })
+
+    it('starts on when this device already has push on', async () => {
+      stubPushBrowser({ permission: 'granted', existing: true })
+      servePush()
+      localStorage.setItem('saathi.pushEndpoint', ENDPOINT)
+      await settingsWith()
+      expect(await screen.findByRole('switch', { name: 'Push notifications on this device' })).toBeChecked()
+    })
+
+    it('is disabled with an explanation when notifications are blocked', async () => {
+      stubPushBrowser({ permission: 'denied' })
+      servePush()
+      await settingsWith()
+      const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+      expect(toggle).toBeDisabled()
+      expect(toggle).toHaveAccessibleDescription('Notifications are blocked. Allow them for Saathi in your browser or phone settings.')
+    })
+
+    it('stays off and says so when the person blocks the permission dialog', async () => {
+      stubPushBrowser({ answer: 'denied' })
+      servePush()
+      const user = userEvent.setup()
+      await settingsWith()
+      const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+      await user.click(toggle)
+      await vi.waitFor(() => expect(toggle).toBeDisabled())
+      expect(toggle).not.toBeChecked()
+    })
+
+    it('on an iPhone Safari tab asks to add Saathi to the Home Screen first', async () => {
+      stubPushBrowser()
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15')
+      vi.stubGlobal('matchMedia', () => ({ matches: false }))
+      servePush()
+      await settingsWith()
+      const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+      expect(toggle).toBeDisabled()
+      expect(toggle).toHaveAccessibleDescription('On iPhone, first add Saathi to your Home Screen (Share, then Add to Home Screen), then turn this on here.')
+    })
+
+    it('shows the message and stays off when the server refuses the registration', async () => {
+      stubPushBrowser()
+      servePush()
+      server.use(http.post(`${API}/push/subscriptions`, () => HttpResponse.json({ statusCode: 400, message: 'bad' }, { status: 400 })))
+      const user = userEvent.setup()
+      await settingsWith()
+      const toggle = await screen.findByRole('switch', { name: 'Push notifications on this device' })
+      await user.click(toggle)
+      expect(await screen.findByRole('alert')).toHaveTextContent('This browser cannot receive notifications from Saathi.')
+      expect(toggle).not.toBeChecked()
     })
   })
 

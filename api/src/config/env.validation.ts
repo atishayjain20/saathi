@@ -68,6 +68,20 @@ class EnvVars {
   @Matches(/^[A-Za-z0-9._-]+$/, { message: 'GEMINI_MODEL must be a plain model name such as gemini-3.5-flash-lite' })
   GEMINI_MODEL?: string;
 
+  // Optional web push. The two keys are set together or not at all; with keys, the subject is required.
+  // The subject alone is fine (render.yaml sets it before the keys exist). Never change the private key once users subscribed.
+  @ValidateIf((env) => env.VAPID_PUBLIC_KEY || env.VAPID_PRIVATE_KEY)
+  @Matches(/^[A-Za-z0-9_-]{87}$/, { message: 'VAPID_PUBLIC_KEY must be the 87-character base64url public key, and VAPID_PRIVATE_KEY must be set too' })
+  VAPID_PUBLIC_KEY?: string;
+
+  @ValidateIf((env) => env.VAPID_PUBLIC_KEY || env.VAPID_PRIVATE_KEY)
+  @Matches(/^[A-Za-z0-9_-]{43}$/, { message: 'VAPID_PRIVATE_KEY must be the 43-character base64url private key, and VAPID_PUBLIC_KEY must be set too' })
+  VAPID_PRIVATE_KEY?: string;
+
+  @ValidateIf((env) => env.VAPID_SUBJECT || env.VAPID_PUBLIC_KEY || env.VAPID_PRIVATE_KEY)
+  @Matches(/^(https:|mailto:)\S+$/, { message: 'VAPID_SUBJECT must start with https: or mailto: (required when the VAPID keys are set)' })
+  VAPID_SUBJECT?: string;
+
   @IsUrl({ require_tld: false })
   S3_ENDPOINT: string;
 

@@ -168,6 +168,7 @@ export class UsersService {
       await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
       await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       await tx.notification.deleteMany({ where: { userId } });
+      await tx.pushSubscription.deleteMany({ where: { userId } });
       // Likes and passes are private: none of them, made by or about this person, outlives the account.
       await tx.swipe.deleteMany({ where: { OR: [{ trip: { ownerId: userId } }, { targetTrip: { ownerId: userId } }] } });
       if (user.phone) await tx.otpCode.deleteMany({ where: { phone: user.phone } });

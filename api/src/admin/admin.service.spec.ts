@@ -68,7 +68,8 @@ function setup(user: object | null = userRow()) {
   };
   const realtime = { disconnectUser: jest.fn() };
   const config = { getOrThrow: () => SECRET };
-  return { prisma, storage, realtime, service: new AdminService(prisma as never, storage as never, realtime as never, config as never) };
+  const push = { notify: jest.fn() };
+  return { prisma, storage, realtime, push, service: new AdminService(prisma as never, storage as never, realtime as never, config as never, push as never) };
 }
 
 const audit = (prisma: ReturnType<typeof setup>['prisma']) => prisma.auditLog.create.mock.calls.map((c) => c[0].data);
@@ -217,6 +218,37 @@ describe('AdminService.approve and reject', () => {
       data: { verificationStatus: 'APPROVED', rejectionReason: null },
     });
     expect(audit(prisma)[0]).toMatchObject({ action: 'ID_APPROVED', targetUserId: USER_ID, adminId: ADMIN_ID });
+  });
+
+  it('approving pushes the user (and nobody else) a fixed text with no personal details', async () => {
+    const { service, push } = setup();
+    await service.approve(ADMIN_ID, USER_ID, seen);
+    expect(push.notify).toHaveBeenCalledWith([USER_ID], {
+      title: 'Your ID is verified',
+      body: "You can now like travellers' trips.",
+      url: 'search',
+      tag: 'verification',
+    });
+  });
+
+  it('rejecting pushes the user a fixed text that does not contain the reason', async () => {
+    const { service, push } = setup();
+    await service.reject(ADMIN_ID, USER_ID, 'Photo is blurry and unreadable', seen);
+    expect(push.notify).toHaveBeenCalledWith([USER_ID], {
+      title: 'Your ID needs another look',
+      body: 'Open Saathi to see why and try again.',
+      url: 'verify',
+      tag: 'verification',
+    });
+    expect(JSON.stringify(push.notify.mock.calls)).not.toContain('blurry');
+  });
+
+  it('no push when the decision loses the race (409)', async () => {
+    const { service, prisma, push } = setup();
+    prisma.user.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toMatchObject({ status: 409 });
+    await expect(service.reject(ADMIN_ID, USER_ID, 'No', seen)).rejects.toMatchObject({ status: 409 });
+    expect(push.notify).not.toHaveBeenCalled();
   });
 
   it('writes what looked like a duplicate into the approval log entry, and nothing extra when there is none', async () => {

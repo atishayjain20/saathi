@@ -44,6 +44,8 @@ export default defineConfig(({ mode }) => {
         // The Android app (vite build --mode android) bundles its files, so a service worker would only add stale caches.
         disable: mode === 'android',
         registerType: 'autoUpdate',
+        // public/push-sw.js shows push notifications and handles taps; the generated worker loads it next to itself.
+        workbox: { importScripts: ['push-sw.js'] },
         includeAssets: ['favicon.svg'],
         manifest: {
           name: 'Saathi',

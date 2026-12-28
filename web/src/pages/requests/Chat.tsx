@@ -5,6 +5,7 @@ import { useAuth } from '../../auth'
 import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Verified } from '../../components'
 import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
+import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
@@ -309,6 +310,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       <SafetyTip requestId={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
+          <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
           <PhoneSharing request={request} onChange={onChange} />
           <Messages request={request} />
         </>

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IdType, Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
 import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
@@ -23,6 +24,7 @@ export class AdminService {
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
     private readonly config: ConfigService,
+    private readonly push: PushService,
   ) {}
 
   // The admin's own ID is left out: nobody approves themselves.
@@ -87,6 +89,7 @@ export class AdminService {
     const { sameIdAccounts, matchesBannedId } = (await this.findDuplicates([user])).get(userId)!;
     const details = sameIdAccounts.length > 0 || matchesBannedId ? { sameIdAs: sameIdAccounts.map((a) => a.userId), matchesBannedId } : undefined;
     await this.decide(adminId, userId, seenUpdatedAt, { verificationStatus: VerificationStatus.APPROVED, rejectionReason: null }, { action: 'ID_APPROVED', details });
+    this.push.notify([userId], { title: 'Your ID is verified', body: "You can now like travellers' trips.", url: 'search', tag: 'verification' });
   }
 
   async reject(adminId: string, userId: string, reason: string, seenUpdatedAt: string) {
@@ -98,6 +101,8 @@ export class AdminService {
       { verificationStatus: VerificationStatus.REJECTED, rejectionReason: reason },
       { action: 'ID_REJECTED', details: { reason } },
     );
+    // The reason stays in the app: it is shown there, not on a lock screen.
+    this.push.notify([userId], { title: 'Your ID needs another look', body: 'Open Saathi to see why and try again.', url: 'verify', tag: 'verification' });
   }
 
   async ban(adminId: string, userId: string, reason: string) {

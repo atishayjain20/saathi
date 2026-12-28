@@ -36,6 +36,21 @@ describe('Legal pages', () => {
     expect(main).not.toHaveTextContent(/nightly|one-way/i)
   })
 
+  it('privacy policy covers push notifications: what is stored, who delivers them, what they show, how to stop', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'If you turn on notifications, we store a push address for that browser or device',
+      'Google Firebase Cloud Messaging',
+      "your browser's push service",
+      "the other person's first name but never message text or phone numbers",
+      'You can turn them off in Settings',
+      'deleted when you turn them off, log out on that device, or delete your account',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
   it('privacy policy says who sees what: phone only when shared, ID image only admins', async () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')

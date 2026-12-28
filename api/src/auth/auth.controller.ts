@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
-import { RefreshTokenDto, RequestOtpDto, VerifyOtpDto } from './dto';
+import { LogoutDto, RefreshTokenDto, RequestOtpDto, VerifyOtpDto } from './dto';
 import { OtpService } from './otp.service';
 import { Public } from './public.decorator';
 import { TokenService } from './token.service';
@@ -40,7 +40,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(204)
-  async logout(@Body() dto: RefreshTokenDto) {
-    await this.tokens.logout(dto.refreshToken);
+  async logout(@Body() dto: LogoutDto) {
+    await this.tokens.logout(dto.refreshToken, dto.pushEndpoint);
   }
 }

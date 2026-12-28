@@ -49,7 +49,7 @@ function setup(user = completeUser() as object | null) {
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = { createViewUrl: jest.fn().mockResolvedValue('https://photo') };
-  return { prisma, storage, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never) };
+  return { prisma, storage, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never) };
 }
 
 beforeEach(() => {
@@ -222,8 +222,9 @@ function swipeSetup(opts: { me?: object; myTrip?: object | null; target?: object
     notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
   });
   const realtime = { emit: jest.fn() };
-  const service = new TripsService(prisma as never, base.storage as never, realtime as never);
-  return { service, prisma, realtime, storage: base.storage };
+  const push = { notify: jest.fn() };
+  const service = new TripsService(prisma as never, base.storage as never, realtime as never, push as never);
+  return { service, prisma, realtime, push, storage: base.storage };
 }
 const swipeDto = (overrides = {}) => ({ targetTripId: 'trip-t', action: 'LIKE' as const, ...overrides });
 
@@ -379,6 +380,28 @@ describe('TripsService.swipe', () => {
       ],
     });
     expect(realtime.emit).toHaveBeenCalledWith([USER_ID, 'owner-1'], 'notification', { type: 'MATCH', requestId: 'req-1' });
+  });
+
+  it('a match pushes only the other person, with the swiper\'s first name and no trip details', async () => {
+    const { service, push } = swipeSetup({ me: completeUser({ verificationStatus: 'APPROVED', name: 'Asha Rao' }), reverse: { action: 'LIKE' } });
+    await service.swipe(USER_ID, 'trip-m', swipeDto());
+    expect(push.notify).toHaveBeenCalledTimes(1);
+    expect(push.notify).toHaveBeenCalledWith(['owner-1'], {
+      title: 'New match on Saathi',
+      body: 'You matched with Asha. Say hello!',
+      url: 'chat/req-1',
+      tag: 'match-req-1',
+    });
+  });
+
+  it('no push for a PASS, a one-sided LIKE or a failed swipe', async () => {
+    const pass = swipeSetup();
+    await pass.service.swipe(USER_ID, 'trip-m', swipeDto({ action: 'PASS' }));
+    const oneSided = swipeSetup({ reverse: null });
+    await oneSided.service.swipe(USER_ID, 'trip-m', swipeDto());
+    const failed = swipeSetup({ created: 0 });
+    await failed.service.swipe(USER_ID, 'trip-m', swipeDto()).catch(() => undefined);
+    for (const { push } of [pass, oneSided, failed]) expect(push.notify).not.toHaveBeenCalled();
   });
 
   it('a LIKE on a demo traveller (+915 phone) matches at once, without their like or ID check', async () => {

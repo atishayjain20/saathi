@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { SmsSender } from '../src/auth/sms-sender';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { PushPayload, PushService } from '../src/push/push.service';
 import { setupApp } from '../src/setup-app';
 
 // Keeps the last OTP per phone so tests can log in without reading logs.
@@ -16,10 +17,20 @@ export class CapturingSmsSender extends SmsSender {
   }
 }
 
+// Records what would be pushed instead of calling a push service. Registering and removing devices stay real.
+export class CapturingPushService extends PushService {
+  readonly sent: { userIds: string[]; push: PushPayload }[] = [];
+
+  notify(userIds: string[], push: PushPayload) {
+    this.sent.push({ userIds, push });
+  }
+}
+
 export interface TestContext {
   app: INestApplication;
   prisma: PrismaService;
   sms: CapturingSmsSender;
+  pushes: CapturingPushService['sent'];
   http: () => ReturnType<typeof request>;
 }
 
@@ -28,11 +39,14 @@ export async function createTestApp(): Promise<TestContext> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(SmsSender)
     .useValue(sms)
+    .overrideProvider(PushService)
+    .useClass(CapturingPushService)
     .compile();
   const app = moduleRef.createNestApplication();
   setupApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService), sms, http: () => request(app.getHttpServer()) };
+  const pushes = (app.get(PushService) as CapturingPushService).sent;
+  return { app, prisma: app.get(PrismaService), sms, pushes, http: () => request(app.getHttpServer()) };
 }
 
 export async function resetDb(prisma: PrismaService) {

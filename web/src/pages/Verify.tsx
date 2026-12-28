@@ -4,6 +4,7 @@ import { useAuth } from '../auth'
 import { AlertIcon } from '../components'
 import { uploadImage, validateImageFile } from '../image'
 import { ID_TYPES } from '../labels'
+import PushPrompt from '../PushPrompt'
 import { sanitizeLast4 } from '../validation'
 
 const UIDAI_URL = 'https://myaadhaar.uidai.gov.in/'
@@ -71,6 +72,8 @@ export default function Verify() {
           </div>
         </div>
       )}
+
+      {status === 'PENDING' && <PushPrompt question="Get notified when your ID is checked?" className="mt-4 rounded-3xl p-5" />}
 
       {canSubmit && (
         <form onSubmit={submit} noValidate className="mt-6 space-y-6">

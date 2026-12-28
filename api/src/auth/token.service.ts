@@ -51,8 +51,12 @@ export class TokenService {
     return this.issue(stored.user);
   }
 
-  async logout(refreshToken: string) {
-    await this.prisma.refreshToken.deleteMany({ where: { tokenHash: sha256(refreshToken) } });
+  // pushEndpoint is the logging-out device's push address. It is removed only for the user the token belongs to.
+  async logout(refreshToken: string, pushEndpoint?: string) {
+    const tokenHash = sha256(refreshToken);
+    const stored = pushEndpoint ? await this.prisma.refreshToken.findUnique({ where: { tokenHash }, select: { userId: true } }) : null;
+    await this.prisma.refreshToken.deleteMany({ where: { tokenHash } });
+    if (stored && pushEndpoint) await this.prisma.pushSubscription.deleteMany({ where: { endpoint: pushEndpoint, userId: stored.userId } });
   }
 }
 

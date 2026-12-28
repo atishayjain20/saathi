@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { isBlockedBetween, notBlockedWith } from '../blocks/block-filter';
 import { isDemoPhone } from '../common/demo';
 import { PrismaService } from '../prisma/prisma.service';
+import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
@@ -12,6 +13,8 @@ import { MessageRow, messageView } from './message-view';
 const MAX_MESSAGES_PER_MINUTE = 30;
 const MINUTE_MS = 60 * 1000;
 const LIST_LIMIT = 100;
+// After a message notification, a chat sends no new push for this long, even if the recipient read it.
+const PUSH_QUIET_MS = 5 * MINUTE_MS;
 
 const withDetails = { trip: { include: { sourceCity: true, destCity: true } }, fromUser: true, toUser: true } satisfies Prisma.RequestInclude;
 type RequestRow = Prisma.RequestGetPayload<{ include: typeof withDetails }>;
@@ -25,6 +28,7 @@ export class RequestsService {
     private readonly storage: StorageService,
     private readonly chat: RealtimeService,
     private readonly demoReply: DemoReplyService,
+    private readonly push: PushService,
   ) {}
 
   // Every match I am part of, from either side, latest message first; pairs with a block are left out.
@@ -104,11 +108,11 @@ export class RequestsService {
     const request = await this.load(userId, requestId);
     if (request.status !== 'ACCEPTED') throw new ForbiddenException('This chat is closed');
     if (await isBlockedBetween(this.prisma, request.fromUserId, request.toUserId)) throw new ForbiddenException('You cannot message this user');
-    const recipient = request.fromUserId === userId ? request.toUser : request.fromUser;
+    const [sender, recipient] = request.fromUserId === userId ? [request.fromUser, request.toUser] : [request.toUser, request.fromUser];
     const recipientId = recipient.id;
 
     // The lock makes "count, then create" atomic per sender, so parallel messages cannot pass the rate limit.
-    const { message, notified } = await this.prisma.$transaction(async (tx) => {
+    const { message, notified, pushed } = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`messages:${userId}`}))`;
       const lastMinute = await tx.message.count({ where: { senderId: userId, createdAt: { gte: new Date(Date.now() - MINUTE_MS) } } });
       if (lastMinute >= MAX_MESSAGES_PER_MINUTE) throw new HttpException('You are sending messages too fast', HttpStatus.TOO_MANY_REQUESTS);
@@ -119,11 +123,21 @@ export class RequestsService {
         where: { userId: recipientId, requestId, type: 'MESSAGE', read: false },
         select: { id: true },
       });
+      // The quiet window lives in Postgres, so it survives restarts and Render sleeps. It limits only the push; the bell follows the unread rule above.
+      const recent =
+        !unread &&
+        (await tx.notification.findFirst({
+          where: { userId: recipientId, requestId, type: 'MESSAGE', createdAt: { gte: new Date(Date.now() - PUSH_QUIET_MS) } },
+          select: { id: true },
+        }));
       if (!unread) await tx.notification.create({ data: { userId: recipientId, type: 'MESSAGE', requestId } });
-      return { message: messageView(created), notified: !unread };
+      return { message: messageView(created), notified: !unread, pushed: !unread && !recent };
     });
     this.chat.emit([userId, recipientId], 'message', { requestId, message });
     if (notified) this.chat.emit([recipientId], 'notification', { type: 'MESSAGE', requestId });
+    if (pushed) {
+      this.push.notify([recipientId], { title: 'New message', body: `${firstName(sender.name)} sent you a message`, url: `chat/${requestId}`, tag: `chat-${requestId}` });
+    }
     // A demo traveller answers after the commit, because the reply may wait on a network call. Not awaited; it never throws, the catch is only a backstop.
     if (isDemoPhone(recipient.phone)) {
       this.demoReply

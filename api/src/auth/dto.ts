@@ -1,4 +1,4 @@
-import { IsBoolean, IsString, Matches, MinLength } from 'class-validator';
+import { IsBoolean, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { Optional } from '../common/validation';
 
 const PHONE = /^\+91[6-9]\d{9}$/;
@@ -22,4 +22,12 @@ export class RefreshTokenDto {
   @IsString()
   @MinLength(1)
   refreshToken: string;
+}
+
+export class LogoutDto extends RefreshTokenDto {
+  // The push endpoint of the device that is logging out, so it stops getting this user's notifications.
+  @Optional()
+  @IsString()
+  @MaxLength(1000)
+  pushEndpoint?: string;
 }

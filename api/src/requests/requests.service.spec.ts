@@ -67,6 +67,7 @@ function setup() {
     },
     notification: {
       create: jest.fn().mockResolvedValue({}),
+      // The unread lookup answers first, then the "any recent notification" lookup.
       findFirst: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       groupBy: jest.fn().mockResolvedValue([]),
@@ -80,8 +81,9 @@ function setup() {
   const storage = { createViewUrl: jest.fn(async (key: string | null) => (key ? 'https://photo' : null)) };
   const chat = { emit: jest.fn(), emitCancelled: jest.fn() };
   const demoReply = { reply: jest.fn().mockResolvedValue(undefined) };
-  const service = new RequestsService(prisma as never, storage as never, chat as never, demoReply as never);
-  return { prisma, storage, chat, demoReply, service };
+  const push = { notify: jest.fn() };
+  const service = new RequestsService(prisma as never, storage as never, chat as never, demoReply as never, push as never);
+  return { prisma, storage, chat, demoReply, push, service };
 }
 
 beforeEach(() => {
@@ -388,6 +390,73 @@ describe('RequestsService.sendMessage', () => {
 
     expect(prisma.message.create).toHaveBeenCalledTimes(1);
     expect(demoReply.reply).not.toHaveBeenCalled();
+  });
+});
+
+describe('RequestsService.sendMessage: push', () => {
+  const FIVE_MINUTES = 5 * 60_000;
+
+  it('pushes the recipient the sender\'s first name only, never the message text', async () => {
+    const { service, push } = setup();
+
+    await service.sendMessage(ME, REQ, 'my secret text');
+
+    expect(push.notify).toHaveBeenCalledTimes(1);
+    expect(push.notify).toHaveBeenCalledWith([OTHER], { title: 'New message', body: `Name sent you a message`, url: `chat/${REQ}`, tag: `chat-${REQ}` });
+    expect(JSON.stringify(push.notify.mock.calls)).not.toContain('my secret text');
+  });
+
+  it('uses only the first word of the name, and "A traveller" when there is no name', async () => {
+    const first = setup();
+    first.prisma.request.findFirst.mockResolvedValue(requestRow({ fromUser: userRow(ME, { name: 'Asha Rao' }) }));
+    await first.service.sendMessage(ME, REQ, 'hi');
+    expect(first.push.notify.mock.calls[0][1].body).toBe('Asha sent you a message');
+
+    const nameless = setup();
+    nameless.prisma.request.findFirst.mockResolvedValue(requestRow({ fromUser: userRow(ME, { name: null }) }));
+    await nameless.service.sendMessage(ME, REQ, 'hi');
+    expect(nameless.push.notify.mock.calls[0][1].body).toBe('A traveller sent you a message');
+  });
+
+  it('looks for any MESSAGE notification of the recipient for this request in the last 5 minutes, read or not', async () => {
+    const { service, prisma } = setup();
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(prisma.notification.findFirst.mock.calls[1][0].where).toEqual({
+      userId: OTHER,
+      requestId: REQ,
+      type: 'MESSAGE',
+      createdAt: { gte: new Date(NOW.getTime() - FIVE_MINUTES) },
+    });
+  });
+
+  it('sends no push while the recipient has an unread notification', async () => {
+    const { service, prisma, push } = setup();
+    prisma.notification.findFirst.mockResolvedValueOnce({ id: 'n-1' });
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('sends no push when a notification was made in the last 5 minutes, even if it was read since', async () => {
+    const { service, prisma, push } = setup();
+    prisma.notification.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'n-read' });
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('the quiet window holds back only the push: the in-app notification follows the unread-stretch rule as before', async () => {
+    const { service, prisma, push } = setup();
+    prisma.notification.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'n-read' });
+
+    await service.sendMessage(ME, REQ, 'hi');
+
+    expect(push.notify).not.toHaveBeenCalled();
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
   });
 });
 

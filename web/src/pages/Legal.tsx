@@ -60,7 +60,8 @@ export function Privacy() {
           'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
         ])}
-        <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats), and when the law requires it.</p>
+        <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats and Google Firebase Cloud Messaging for notifications), and when the law requires it.</p>
+        <p>If you turn on notifications, we store a push address for that browser or device (a browser push URL with its keys, or a Google Firebase Cloud Messaging token in the Android app). Notifications are delivered by Google Firebase Cloud Messaging (Android app) or your browser's push service (Google, Mozilla, Apple or Microsoft). They show the other person's first name but never message text or phone numbers. You can turn them off in Settings. The push address is deleted when you turn them off, log out on that device, or delete your account.</p>
         <p>Saathi also has a few clearly labelled demo profiles. If you message one, your messages and that profile's details are sent to Google's Gemini service to write the reply. Google's free tier may use this content to improve its products. Do not share personal details in demo chats.</p>
       </Section>
       <Section title="How long we keep it">

@@ -4,6 +4,7 @@ import { delay, http, HttpResponse } from 'msw'
 import { API, chatMessage, completeUser, renderApp, requestItem, signedInAs } from '../../test/utils'
 import { connectedSocket } from '../../test/fakeSocket'
 import { server } from '../../test/setup'
+import { servePush, stubPushBrowser } from '../../test/push'
 
 const detail = (over: Record<string, unknown> = {}) => ({
   ...requestItem('r1'),
@@ -40,6 +41,42 @@ describe('Chat', () => {
   beforeEach(() => {
     localStorage.removeItem('saathi.safetyTipSeen.r1')
     signedInAs(completeUser)
+  })
+
+  describe('notifications card', () => {
+    it('offers to turn notifications on, naming the other person, and turning on registers this device', async () => {
+      stubPushBrowser()
+      const calls = servePush()
+      serveChat()
+      const user = userEvent.setup()
+      await openChat()
+      const region = await screen.findByRole('region', { name: 'Notifications' })
+      expect(region).toHaveTextContent('Get notified when Meera Nair replies?')
+      await user.click(within(region).getByRole('button', { name: 'Turn on' }))
+      await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument())
+      expect(calls.registered).toHaveLength(1)
+    })
+
+    it('"Not now" hides it and is remembered on this device', async () => {
+      stubPushBrowser()
+      servePush()
+      serveChat()
+      const user = userEvent.setup()
+      await openChat()
+      await user.click(within(await screen.findByRole('region', { name: 'Notifications' })).getByRole('button', { name: 'Not now' }))
+      expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument()
+      expect(localStorage.getItem('saathi.pushPromptDismissed')).toBe('yes')
+    })
+
+    it('is not shown when push is off on the server', async () => {
+      stubPushBrowser()
+      servePush({ webPushKey: null, fcm: false })
+      serveChat()
+      await openChat()
+      await screen.findByText('Hello Asha')
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(screen.queryByRole('region', { name: 'Notifications' })).not.toBeInTheDocument()
+    })
   })
 
   it('reads a new message that arrives while the chat is open, so the Chats badge does not stay', async () => {

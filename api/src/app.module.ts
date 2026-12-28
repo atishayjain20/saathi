@@ -9,6 +9,7 @@ import { CitiesController } from './cities/cities.controller';
 import { validateEnv } from './config/env.validation';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
+import { PushModule } from './push/push.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { ReportsModule } from './reports/reports.module';
 import { RequestsModule } from './requests/requests.module';
@@ -25,6 +26,7 @@ import { UsersModule } from './users/users.module';
     }),
     PrismaModule,
     RealtimeModule,
+    PushModule,
     AuthModule,
     UsersModule,
     AdminModule,

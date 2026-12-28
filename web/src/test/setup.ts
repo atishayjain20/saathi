@@ -19,5 +19,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(navigator, 'locks')
+  Reflect.deleteProperty(navigator, 'serviceWorker')
 })
 afterAll(() => server.close())

@@ -3,6 +3,7 @@ import { Link, Navigate } from 'react-router-dom'
 import { api, errorMessages } from '../api'
 import { useAuth } from '../auth'
 import { Avatar, ConfirmDialog, ErrorList, LoadFailed, Loading, nameOrFallback } from '../components'
+import { usePush } from '../push'
 import { readThemeChoice, saveThemeChoice, type ThemeChoice } from '../theme'
 import { useApiData } from '../useApiData'
 
@@ -122,11 +123,42 @@ function Appearance() {
   )
 }
 
+function Notifications() {
+  const push = usePush()
+  if (!push.available) return null
+  const hint =
+    push.support === 'ios-home-screen'
+      ? 'On iPhone, first add Saathi to your Home Screen (Share, then Add to Home Screen), then turn this on here.'
+      : push.permission === 'denied'
+        ? 'Notifications are blocked. Allow them for Saathi in your browser or phone settings.'
+        : 'Matches, messages and ID results. Saved on this device.'
+  return (
+    <section aria-labelledby="notifications-heading" className="rounded-3xl bg-surface p-5">
+      <h2 id="notifications-heading" className="text-xl font-bold">Notifications</h2>
+      <label className="mt-2 flex min-h-11 items-center justify-between gap-4 font-semibold">
+        Push notifications on this device
+        <input
+          type="checkbox"
+          role="switch"
+          className="size-6 shrink-0 accent-primary"
+          checked={push.enabled}
+          disabled={push.busy || push.support !== 'web' || push.permission === 'denied'}
+          aria-describedby="notifications-hint"
+          onChange={push.enabled ? push.disable : push.enable}
+        />
+      </label>
+      <p id="notifications-hint" className="hint">{hint}</p>
+      <ErrorList messages={push.errors} />
+    </section>
+  )
+}
+
 export default function Settings() {
   return (
     <div className="space-y-4">
       <h1 className="h1 mb-2">Settings</h1>
       <Appearance />
+      <Notifications />
       <BlockedUsers />
       <section aria-labelledby="legal-heading" className="rounded-3xl bg-surface p-5">
         <h2 id="legal-heading" className="text-xl font-bold">Legal</h2>

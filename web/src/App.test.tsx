@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { server } from './test/setup'
 import { connectedSocket } from './test/fakeSocket'
+import { ENDPOINT, servePush, stubPushBrowser } from './test/push'
 import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedInAs } from './test/utils'
 
 describe('route guards', () => {
@@ -110,6 +111,30 @@ describe('log out', () => {
     expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
     expect(localStorage.getItem('saathi.refreshToken')).toBeNull()
     await vi.waitFor(() => expect(logoutBody).toEqual({ refreshToken: 'old-refresh' }))
+  })
+
+  it('sends the saved push endpoint so the server stops notifying this device, and unsubscribes the browser', async () => {
+    signedInAs(completeUser)
+    const { subscription } = stubPushBrowser({ permission: 'granted', existing: true })
+    localStorage.setItem('saathi.pushEndpoint', ENDPOINT)
+    let logoutBody: unknown
+    server.use(http.post(`${API}/auth/logout`, async ({ request }) => ((logoutBody = await request.json()), new HttpResponse(null, { status: 204 }))))
+    renderApp('/me')
+    await userEvent.click(await screen.findByRole('button', { name: /log out/i }))
+    await vi.waitFor(() => expect(logoutBody).toEqual({ refreshToken: 'old-refresh', pushEndpoint: ENDPOINT }))
+    await vi.waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalled())
+    expect(localStorage.getItem('saathi.pushEndpoint')).toBeNull()
+  })
+})
+
+describe('push sync', () => {
+  it('registers this device again when a signed-in person opens the app with push on', async () => {
+    signedInAs(completeUser)
+    stubPushBrowser({ permission: 'granted', existing: true })
+    const calls = servePush()
+    localStorage.setItem('saathi.pushEndpoint', 'https://fcm.googleapis.com/fcm/send/old')
+    renderApp('/home')
+    await vi.waitFor(() => expect(calls.registered).toEqual([{ kind: 'WEB', endpoint: ENDPOINT, p256dh: 'P256', auth: 'AUTH' }]))
   })
 })
 

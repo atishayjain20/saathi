@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router-dom'
 import { useAuth } from './auth'
 import { loadGuestTrips, syncGuestTrips, type SyncResult } from './guestTrips'
+import { syncPush } from './push'
 import { RealtimeProvider, useRealtime } from './realtime'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
@@ -132,6 +133,10 @@ const WIDE_PAGES = ['/', '/home', '/trips']
 function Layout() {
   const { user, ready } = useAuth()
   const { pathname } = useLocation()
+  const userId = user?.id
+  useEffect(() => {
+    if (userId) syncPush().catch(() => {}) // quiet: push is best effort
+  }, [userId])
   // A chat fills the screen between the top bar and the message box, and only its message list scrolls.
   // `relative` so that sr-only text (absolutely positioned) is clipped with the rest instead of stretching the page.
   const onChat = useMatch('/chat/:requestId') !== null

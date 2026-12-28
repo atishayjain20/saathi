@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { City, Gender, Prisma, Trip } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
@@ -31,6 +32,7 @@ export class TripsService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly realtime: RealtimeService,
+    private readonly push: PushService,
   ) {}
 
   async create(userId: string, dto: CreateTripDto) {
@@ -154,6 +156,13 @@ export class TripsService {
 
     if (!outcome.matched) return { matched: false };
     this.realtime.emit([userId, outcome.otherUserId], 'notification', { type: 'MATCH', requestId: outcome.requestId });
+    // Only the other person: the swiper is looking at the match screen.
+    this.push.notify([outcome.otherUserId], {
+      title: 'New match on Saathi',
+      body: `You matched with ${firstName(me.name)}. Say hello!`,
+      url: `chat/${outcome.requestId}`,
+      tag: `match-${outcome.requestId}`,
+    });
     return { matched: true, requestId: outcome.requestId };
   }
 
