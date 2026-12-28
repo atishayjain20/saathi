@@ -5,7 +5,7 @@ import { DemoReplyService } from './demo-reply.service';
 const REQ = 'req-1';
 const ME = 'user-me';
 const DEMO = 'user-demo';
-const ARGS = { requestId: REQ, realUserId: ME, demoUserId: DEMO, sourceCity: 'Jaipur', destCity: 'Manali' };
+const ARGS = { requestId: REQ, realUserId: ME, demoUserId: DEMO, destCity: 'Manali' };
 const NOW = new Date('2026-12-12T10:00:00Z');
 
 const geminiOk = (text: string, extra: Record<string, unknown> = {}) => ({

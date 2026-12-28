@@ -127,7 +127,7 @@ export class RequestsService {
     // A demo traveller answers after the commit, because the reply may wait on a network call. Not awaited; it never throws, the catch is only a backstop.
     if (isDemoPhone(recipient.phone)) {
       this.demoReply
-        .reply({ requestId, realUserId: userId, demoUserId: recipientId, sourceCity: request.trip.sourceCity.name, destCity: request.trip.destCity.name })
+        .reply({ requestId, realUserId: userId, demoUserId: recipientId, destCity: request.trip.destCity.name })
         .catch(() => undefined);
     }
     return message;

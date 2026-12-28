@@ -359,7 +359,7 @@ describe('RequestsService.sendMessage', () => {
     const message = await service.sendMessage(ME, REQ, 'hi');
 
     expect(demoReply.reply).toHaveBeenCalledTimes(1);
-    expect(demoReply.reply).toHaveBeenCalledWith({ requestId: REQ, realUserId: ME, demoUserId: OTHER, sourceCity: 'Jaipur', destCity: 'Manali' });
+    expect(demoReply.reply).toHaveBeenCalledWith({ requestId: REQ, realUserId: ME, demoUserId: OTHER, destCity: 'Manali' });
     expect(prisma.message.create).toHaveBeenCalledTimes(1);
     expect(message).toMatchObject({ senderId: ME, body: 'hi' });
   });
