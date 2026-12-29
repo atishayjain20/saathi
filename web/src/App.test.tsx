@@ -49,7 +49,13 @@ describe('route guards', () => {
     expect(await screen.findByText(/hi, asha/i)).toBeInTheDocument()
   })
 
-  it('shows the landing page to everyone', async () => {
+  it('opens Home, not the landing page, for a signed-in user (the app always starts at /)', async () => {
+    signedInAs(completeUser)
+    renderApp('/')
+    expect(await screen.findByText(/hi, asha/i)).toBeInTheDocument()
+  })
+
+  it('shows the landing page to a guest', async () => {
     renderApp('/')
     expect((await screen.findAllByRole('link', { name: /plan a trip/i }))[0]).toHaveAttribute('href', '/trips/new')
     expect(screen.getAllByRole('link', { name: /^log in$/i })[0]).toHaveAttribute('href', '/login')

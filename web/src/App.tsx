@@ -241,6 +241,15 @@ function RequireCompleteProfile() {
   return user?.profileComplete ? <Outlet /> : <Navigate to="/profile" replace />
 }
 
+// The installed app always starts at "/": a signed-in user goes straight to Home, a guest sees the landing page.
+function LandingOrHome() {
+  const { user, ready } = useAuth()
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
+  if (!ready) return <Loading rows={2} />
+  // Account deletion lands here with a notice while the session is still ending: keep the landing page and its notice.
+  return user && !notice ? <Navigate to="/home" replace /> : <Landing />
+}
+
 export function AppRoutes() {
   return (
     <RealtimeProvider>
@@ -249,7 +258,7 @@ export function AppRoutes() {
           {/* A family member opens this from a link: no login, no app header. */}
           <Route path="/live" element={<LivePage />} />
           <Route element={<Layout />}>
-            <Route path="/" element={<Landing />} />
+            <Route path="/" element={<LandingOrHome />} />
             <Route path="/login" element={<Login />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />

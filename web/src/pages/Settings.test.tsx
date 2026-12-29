@@ -247,8 +247,11 @@ describe('Settings', () => {
       await user.type(within(dialog).getByLabelText('Type DELETE to confirm'), 'DELETE')
       await user.click(within(dialog).getByRole('button', { name: 'Yes, delete my account' }))
       expect(await screen.findByRole('status')).toHaveTextContent('Your account has been deleted')
-      expect(screen.getByRole('heading', { level: 1, name: /find a verified solo travel companion/i })).toBeInTheDocument()
       expect(localStorage.getItem('saathi.refreshToken')).toBeNull()
+      // Check the screen it settles on, not a passing frame: the notice and the landing page stay.
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(screen.getByRole('status')).toHaveTextContent('Your account has been deleted')
+      expect(screen.getByRole('heading', { level: 1, name: /find a verified solo travel companion/i })).toBeInTheDocument()
       expect(deleted).toHaveBeenCalledTimes(1)
     })
 

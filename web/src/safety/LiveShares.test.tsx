@@ -350,7 +350,8 @@ describe('live location sharing', () => {
       expect(sheet).toHaveTextContent('Meera Nair')
       await user.click(within(sheet).getByRole('button', { name: 'Start sharing' }))
       await vi.waitFor(() => expect(calls.create).toEqual([{ audience: 'MATCH', requestId: 'r1', durationHours: 1 }]))
-      await user.click(await screen.findByRole('button', { name: 'Close' }))
+      // The sheet closes by itself: the banner is the confirmation, and there is no link to copy.
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
       expect(await screen.findByRole('status', { name: /live location/i })).toHaveTextContent('You are sharing live location with Meera Nair')
       // The chat's menu now says so.
       await user.click(screen.getByRole('button', { name: 'More' }))

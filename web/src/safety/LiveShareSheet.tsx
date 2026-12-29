@@ -55,7 +55,11 @@ export default function LiveShareSheet({ target, onClose }: { target: ShareTarge
     controller.current = abort
     const timer = setTimeout(() => abort.abort(), START_TIMEOUT_MS)
     try {
-      setStarted(await start(target, hours, abort.signal))
+      const share = await start(target, hours, abort.signal)
+      if (closed.current) return // closed while starting: do not close another dialog the user opened since
+      // A match or group share has nothing more to show: the banner confirms it. Only the family link stays open, to copy and send.
+      if (target.audience !== 'LINK') return onClose()
+      setStarted(share)
       setStage('done')
     } catch (error) {
       // A refusal from the server (for example "up to 3 at a time") says why; anything else is a network or server problem.
@@ -138,7 +142,7 @@ export default function LiveShareSheet({ target, onClose }: { target: ShareTarge
       {stage === 'done' && started && (
         <>
           <p role="status" className="font-medium">
-            {target.audience === 'LINK' ? 'Your family link is on' : `You are sharing live location with ${started.label}`} until {formatTime(started.expiresAt)}.
+            Your family link is on until {formatTime(started.expiresAt)}.
           </p>
           {link && (
             <>
