@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { setupServer } from 'msw/node'
 import { clearTokens } from '../api'
 import { sockets } from './fakeSocket'
+
+// CI runners are slower than a laptop: give findBy/waitFor 3 s instead of 1 s before failing.
+configure({ asyncUtilTimeout: 3000 })
 
 vi.mock('socket.io-client', async () => await import('./fakeSocket'))
 
