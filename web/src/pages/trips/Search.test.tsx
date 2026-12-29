@@ -213,7 +213,7 @@ describe('Find travellers (deck)', () => {
       await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
       const next = await topCard('Kabir Shah')
       expect(seen.swipes).toEqual([{ url: '/trips/t1/swipes', body: { targetTripId: 'd1', action: 'PASS' } }])
-      expect(next).toHaveFocus()
+      await vi.waitFor(() => expect(next).toHaveFocus()) // focus moves just after the card renders
       expect(screen.getByText('Skipped Meera Nair')).toBeInTheDocument()
       expect(screen.getByText('Skipped Meera Nair').closest('[aria-live="polite"]')).not.toBeNull()
       expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument()
