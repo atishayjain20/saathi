@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { City, Role, User, VerificationStatus } from '@prisma/client';
+import { City, Prisma, Role, User, VerificationStatus } from '@prisma/client';
 import { AccountLimitException } from '../auth/account-limit.exception';
 import { AccountSuspendedException } from '../auth/account-suspended.exception';
 import { TermsRequiredException } from '../auth/terms-required.exception';
@@ -115,6 +115,14 @@ export class UsersService {
         homeCityId: dto.homeCityId,
         languages: dto.languages,
         bio: dto.bio === '' ? null : dto.bio,
+        // Undefined keeps the saved value (an old app sends none of these); null or [] clears it.
+        travelStyle: dto.travelStyle,
+        sleepHabit: dto.sleepHabit,
+        smoking: dto.smoking,
+        drinking: dto.drinking,
+        interests: dto.interests,
+        instagram: dto.instagram === '' ? null : dto.instagram,
+        prompts: dto.prompts as Prisma.InputJsonValue | undefined,
         photoKey: dto.photoKey,
         photoEtag,
         verificationStatus: identityChanged && inCheckOrChecked.includes(current.verificationStatus) ? VerificationStatus.PENDING : undefined,
@@ -148,6 +156,13 @@ export class UsersService {
           gender: null,
           homeCityId: null,
           languages: [],
+          travelStyle: null,
+          sleepHabit: null,
+          smoking: null,
+          drinking: null,
+          interests: [],
+          instagram: null,
+          prompts: [],
           photoKey: null,
           photoEtag: null,
           idImageKey: null,
@@ -235,6 +250,13 @@ export class UsersService {
       homeCity: user.homeCity ? { id: user.homeCity.id, name: user.homeCity.name, state: user.homeCity.state } : null,
       languages: user.languages,
       bio: user.bio,
+      travelStyle: user.travelStyle,
+      sleepHabit: user.sleepHabit,
+      smoking: user.smoking,
+      drinking: user.drinking,
+      interests: user.interests,
+      instagram: user.instagram,
+      prompts: user.prompts,
       photoUrl: await this.storage.createViewUrl(user.photoKey, user.photoEtag),
       verificationStatus: user.verificationStatus,
       idType: user.idType,

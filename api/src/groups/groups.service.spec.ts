@@ -449,7 +449,7 @@ describe('GroupsService.get', () => {
     prisma.tripMember.findMany.mockImplementation(({ where }) =>
       Promise.resolve(
         where.status === 'PENDING'
-          ? [{ ...memberUser('p1', { bio: 'Hi', languages: ['Hindi'], homeCity: { id: 3, name: 'Delhi', state: 'Delhi' } }), status: 'PENDING', createdAt: new Date('2026-12-05T00:00:00Z') }]
+          ? [{ ...memberUser('p1', { bio: 'Hi', languages: ['Hindi'], homeCity: { id: 3, name: 'Delhi', state: 'Delhi' }, interests: ['FOOD'], travelStyle: 'BUDGET', sleepHabit: null, smoking: null, drinking: null, prompts: [{ promptId: 'ASK_ME', answer: 'Trains' }], instagram: 'p1.travels' }), status: 'PENDING', createdAt: new Date('2026-12-05T00:00:00Z') }]
           : [memberUser(HOST)],
       ),
     );
@@ -458,10 +458,12 @@ describe('GroupsService.get', () => {
 
     expect(detail.pending).toEqual([
       {
-        user: { id: 'p1', name: 'Name p1', age: 31, gender: 'FEMALE', homeCity: { id: 3, name: 'Delhi', state: 'Delhi' }, languages: ['Hindi'], bio: 'Hi', photoUrl: 'https://photo', verified: true, rating: null },
+        user: { id: 'p1', name: 'Name p1', age: 31, gender: 'FEMALE', homeCity: { id: 3, name: 'Delhi', state: 'Delhi' }, languages: ['Hindi'], bio: 'Hi', photoUrl: 'https://photo', verified: true, rating: null,
+          travelStyle: 'BUDGET', sleepHabit: null, smoking: null, drinking: null, interests: ['FOOD'], prompts: [{ promptId: 'ASK_ME', answer: 'Trains' }], instagramLinked: true },
         requestedAt: '2026-12-05T00:00:00.000Z',
       },
     ]);
+    expect(JSON.stringify(detail)).not.toContain('p1.travels'); // the handle stays private until a match
     const pendingQuery = prisma.tripMember.findMany.mock.calls.map((call) => call[0]).find((args) => args.where.status === 'PENDING');
     expect(pendingQuery.orderBy).toEqual({ createdAt: 'asc' });
   });

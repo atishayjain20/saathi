@@ -41,6 +41,13 @@ describe('/me (e2e)', () => {
         homeCity: null,
         languages: [],
         bio: null,
+        travelStyle: null,
+        sleepHabit: null,
+        smoking: null,
+        drinking: null,
+        interests: [],
+        instagram: null,
+        prompts: [],
         photoUrl: null,
         verificationStatus: 'NONE',
         idType: null,
@@ -129,6 +136,97 @@ describe('/me (e2e)', () => {
 
     it('requires login', async () => {
       await ctx.http().patch('/me').send({ name: 'Asha' }).expect(401);
+    });
+  });
+
+  describe('profile details', () => {
+    const details = {
+      travelStyle: 'MID_RANGE',
+      sleepHabit: 'EARLY_RISER',
+      smoking: 'NO',
+      drinking: 'SOMETIMES',
+      interests: ['TREKKING', 'FOOD'],
+      instagram: 'asha.r',
+      prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti in winter' }],
+    };
+    const patch = (session: { accessToken: string }, body: object) => ctx.http().patch('/me').set(bearer(session.accessToken)).send(body);
+
+    it('saves every new field, returns it from PATCH and GET, and keeps profileComplete true', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+
+      const res = await patch(session, details).expect(200);
+      const me = await ctx.http().get('/me').set(bearer(session.accessToken)).expect(200);
+
+      expect(res.body).toMatchObject({ ...details, profileComplete: true });
+      expect(me.body).toMatchObject(details);
+    });
+
+    it('keeps every saved value when an old app saves its profile without the new fields', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      await patch(session, details).expect(200);
+
+      // The body an old Android build sends: only the fields it knows.
+      const res = await patch(session, { name: 'Asha Rao', dob: '1995-04-10', gender: 'FEMALE', languages: ['English'], bio: 'Hello' }).expect(200);
+
+      expect(res.body).toMatchObject({ ...details, bio: 'Hello' });
+    });
+
+    it('leaves a user with none of them complete, with empty values', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      const me = await ctx.http().get('/me').set(bearer(session.accessToken)).expect(200);
+      expect(me.body).toMatchObject({ profileComplete: true, travelStyle: null, interests: [], instagram: null, prompts: [] });
+    });
+
+    it('clears each field the documented way and normalises the handle', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      expect((await patch(session, { instagram: ' @Asha.R ' }).expect(200)).body.instagram).toBe('asha.r');
+      await patch(session, details).expect(200);
+
+      const res = await patch(session, { travelStyle: null, sleepHabit: null, smoking: null, drinking: null, interests: [], instagram: '', prompts: [] }).expect(200);
+
+      expect(res.body).toMatchObject({ travelStyle: null, sleepHabit: null, smoking: null, drinking: null, interests: [], instagram: null, prompts: [] });
+    });
+
+    it('does not send an APPROVED user back to PENDING', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      await ctx.prisma.user.update({ where: { id: session.user.id }, data: { verificationStatus: 'APPROVED' } });
+      expect((await patch(session, details).expect(200)).body.verificationStatus).toBe('APPROVED');
+    });
+
+    it.each([
+      ['a prompt with a phone number', { prompts: [{ promptId: 'ASK_ME', answer: 'call 98765 43210' }] }],
+      ['a prompt with a handle', { prompts: [{ promptId: 'ASK_ME', answer: 'find me on insta' }] }],
+      ['a bio with a handle', { bio: 'insta: asha.r' }],
+      ['a bio with a link', { bio: 'see https://asha.example' }],
+      ['an Instagram link instead of a username', { instagram: 'https://instagram.com/asha' }],
+      ['an Instagram handle with two dots', { instagram: 'asha..r' }],
+      ['six interests', { interests: ['TREKKING', 'FOOD', 'BEACHES', 'CAMPING', 'WILDLIFE', 'FESTIVALS'] }],
+      ['an unknown interest', { interests: ['KNITTING'] }],
+      ['four prompts', { prompts: ['DREAM_TRIP', 'EVERY_TRIP', 'ASK_ME', 'BEST_TRIP'].map((promptId) => ({ promptId, answer: 'x' })) }],
+      ['an unknown prompt', { prompts: [{ promptId: 'SECRET', answer: 'x' }] }],
+      ['a 151-character answer', { prompts: [{ promptId: 'ASK_ME', answer: 'x'.repeat(151) }] }],
+      ['an unknown smoking value', { smoking: 'CHAIN' }],
+      ['a null prompts list', { prompts: null }],
+    ])('answers 400 for %s, and saves nothing', async (_label, body) => {
+      const session = await loginWithCompleteProfile(ctx);
+      await patch(session, { interests: ['FOOD'], ...body }).expect(400);
+      expect((await ctx.http().get('/me').set(bearer(session.accessToken)).expect(200)).body).toMatchObject({ interests: [], instagram: null, bio: null });
+    });
+
+    it('names the problem in the 400 message', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      const res = await patch(session, { prompts: [{ promptId: 'ASK_ME', answer: 'call 98765 43210' }] }).expect(400);
+      expect(JSON.stringify(res.body.message)).toContain('Answers cannot include phone numbers, links or social media handles');
+    });
+
+    it('leaves an old bio that breaks the rule alone until the next save of that bio', async () => {
+      const session = await loginWithCompleteProfile(ctx);
+      await ctx.prisma.user.update({ where: { id: session.user.id }, data: { bio: 'insta: old.bio' } });
+
+      await patch(session, { interests: ['FOOD'] }).expect(200); // bio not sent: untouched
+      expect((await ctx.http().get('/me').set(bearer(session.accessToken)).expect(200)).body.bio).toBe('insta: old.bio');
+      await patch(session, { bio: 'insta: old.bio' }).expect(400);
+      await patch(session, { bio: 'Hills and trains' }).expect(200);
     });
   });
 

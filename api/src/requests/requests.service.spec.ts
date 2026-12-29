@@ -135,6 +135,36 @@ describe('RequestsService.cancel', () => {
   });
 });
 
+describe('RequestsService.get: Instagram visibility', () => {
+  const withHandles = (status: string) =>
+    requestRow({ status, fromUser: userRow(ME, { instagram: 'me.travels' }), toUser: userRow(OTHER, { instagram: 'other.travels' }) });
+
+  it('shows each side the other handle for an ACCEPTED match, without anyone switching it on', async () => {
+    const { service, prisma } = setup();
+    prisma.request.findFirst.mockResolvedValue(withHandles('ACCEPTED'));
+
+    expect(await service.get(ME, REQ)).toMatchObject({ otherInstagram: 'other.travels' });
+    expect(await service.get(OTHER, REQ)).toMatchObject({ otherInstagram: 'me.travels' });
+  });
+
+  it.each(['CANCELLED', 'PENDING', 'DECLINED'])('shows nothing for a %s request', async (status) => {
+    const { service, prisma } = setup();
+    prisma.request.findFirst.mockResolvedValue(withHandles(status));
+
+    expect(await service.get(ME, REQ)).toMatchObject({ otherInstagram: null });
+  });
+
+  it('shows null when the other person has no handle, and never my own handle', async () => {
+    const { service, prisma } = setup();
+    prisma.request.findFirst.mockResolvedValue(requestRow({ fromUser: userRow(ME, { instagram: 'me.travels' }), toUser: userRow(OTHER, { instagram: null }) }));
+
+    const view = await service.get(ME, REQ);
+
+    expect(view).toMatchObject({ otherInstagram: null });
+    expect(JSON.stringify(view)).not.toContain('me.travels');
+  });
+});
+
 describe('RequestsService.get: phone visibility', () => {
   it.each([
     // status, sharedByFrom (me), sharedByTo (other), expected otherPhone

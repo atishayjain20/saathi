@@ -20,6 +20,7 @@ describe('account deletion (e2e)', () => {
     get: (path: string) => ctx.http().get(path).set(bearer(who.accessToken)),
     post: (path: string) => ctx.http().post(path).set(bearer(who.accessToken)),
     delete: (path: string) => ctx.http().delete(path).set(bearer(who.accessToken)),
+    patch: (path: string) => ctx.http().patch(path).set(bearer(who.accessToken)),
   });
   const postTrip = async (who: Session) =>
     (await api(who).post('/trips').send({ ...route, dateFrom: day(10), dateTo: day(12), mode: 'BUS', lookingFor: 'ANY' }).expect(201)).body.id as string;
@@ -73,6 +74,38 @@ describe('account deletion (e2e)', () => {
     expect(await ctx.prisma.message.count({ where: { senderId: user.user.id } })).toBe(1); // messages stay
     expect(await objectExists(before.photoKey!)).toBe(false);
     expect(await objectExists(idImageKey)).toBe(false);
+  });
+
+  it('wipes the optional profile details: habits, interests, prompts and the Instagram handle, and the match no longer shows the handle', async () => {
+    const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+    const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
+    await api(user)
+      .patch('/me')
+      .send({
+        travelStyle: 'LUXURY',
+        sleepHabit: 'NIGHT_OWL',
+        smoking: 'NO',
+        drinking: 'YES',
+        interests: ['FOOD', 'BEACHES'],
+        instagram: 'leaving.lata',
+        prompts: [{ promptId: 'ASK_ME', answer: 'Trains' }],
+      })
+      .expect(200);
+    const requestId = await match(user, await postTrip(user), partner, await postTrip(partner));
+    expect((await api(partner).get(`/requests/${requestId}`).expect(200)).body.otherInstagram).toBe('leaving.lata');
+
+    await api(user).delete('/me').expect(204);
+
+    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } })).toMatchObject({
+      travelStyle: null,
+      sleepHabit: null,
+      smoking: null,
+      drinking: null,
+      interests: [],
+      instagram: null,
+      prompts: [],
+    });
+    expect((await api(partner).get(`/requests/${requestId}`).expect(200)).body.otherInstagram).toBeNull();
   });
 
   it('refuses the old tokens (401) and a second delete', async () => {

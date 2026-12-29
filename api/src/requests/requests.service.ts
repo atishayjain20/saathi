@@ -87,6 +87,8 @@ export class RequestsService {
       phoneSharedByOther: sharedByOther,
       // The number leaves the server only for an active match whose other side chose to share it.
       otherPhone: request.status === 'ACCEPTED' && sharedByOther ? other.phone : null,
+      // Contact info like the phone: only here, only for an active match. Adding the handle to the profile is the opt-in.
+      otherInstagram: request.status === 'ACCEPTED' ? other.instagram : null,
     };
   }
 

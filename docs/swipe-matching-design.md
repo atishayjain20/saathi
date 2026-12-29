@@ -91,7 +91,7 @@ Response 200:
 ```
 
 - Same card fields as today's search item (`trips.service.ts:102-124`) plus `owner.bio`. Never a phone, never any swipe or like information.
-- Page size 20. Order `dateFrom asc, id asc`. Paging is keyset: `after` is the id of the last item the client holds; the server looks up that trip and returns items after its `(dateFrom, id)` (same cursor pattern as `listMessages`, `requests.service.ts:146-152`). Keyset, not page numbers, because swiped cards leave the result set and page offsets would skip cards. The card view simply refetches without `after` when its stack runs low.
+- Page size 20. Order `inCommon desc, dateFrom asc, id asc`, where `inCommon` counts shared interests plus each of travel style, sleep habit, smoking and drinking set to the same value. Up to 300 eligible trips are ranked in memory (shortcut: beyond 300 unswiped trips, move the score into SQL); the cursor carries the score of the last card. Paging is keyset: `after` is the id of the last item the client holds; the server looks up that trip and returns items after its `(dateFrom, id)` (same cursor pattern as `listMessages`, `requests.service.ts:146-152`). Keyset, not page numbers, because swiped cards leave the result set and page offsets would skip cards. The card view simply refetches without `after` when its stack runs low.
 - Errors: 403 `Complete your profile first`; 404 `Trip not found` (not my trip, or unknown); 400 `This trip is no longer open` (my trip closed or ended); 400 `Unknown trip` (cursor id does not exist).
 
 **Deck rule** (one function, `deckWhere(myTrip, me)` in `api/src/trips/matching.ts`, so the deck and the swipe checks cannot drift). Trip T is in the deck of my trip M when:

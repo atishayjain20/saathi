@@ -1,12 +1,14 @@
-import { Gender, IdType } from '@prisma/client';
-import { Transform } from 'class-transformer';
+import { Gender, HabitFrequency, IdType, SleepHabit, TravelStyle } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsIn,
   IsInt,
   IsISO8601,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -14,10 +16,14 @@ import {
   MaxLength,
   Min,
   registerDecorator,
+  ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { IMAGE_CONTENT_TYPES, ImageContentType, MAX_IMAGE_BYTES } from '../storage/storage.service';
+import { containsContactDetails } from '../common/contact';
 import { Optional, trim } from '../common/validation';
 import { isAtLeast18 } from './age';
+import { INSTAGRAM_HANDLE, INTERESTS, MAX_INTERESTS, MAX_PROMPTS, PROMPT_ANSWER_MAX, PROMPTS } from './profile-options';
 
 function IsAdult() {
   return (target: object, propertyName: string) =>
@@ -28,6 +34,32 @@ function IsAdult() {
       options: { message: 'You must be at least 18 years old' },
       validator: { validate: (value: unknown) => typeof value === 'string' && isAtLeast18(value) },
     });
+}
+
+// A number or handle written here would defeat the rule that contact details reach a match only.
+function NoContactDetails(message: string) {
+  return (target: object, propertyName: string) =>
+    registerDecorator({
+      name: 'noContactDetails',
+      target: target.constructor,
+      propertyName,
+      options: { message },
+      validator: { validate: (value: unknown) => typeof value === 'string' && !containsContactDetails(value) },
+    });
+}
+
+// "@Asha.R " -> "asha.r". Anything else is left for the format check to refuse.
+const normaliseHandle = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().replace(/^@/, '').toLowerCase() : value);
+
+export class PromptAnswerDto {
+  @IsIn(PROMPTS)
+  promptId: (typeof PROMPTS)[number];
+
+  @Transform(trim)
+  @IsString()
+  @Length(1, PROMPT_ANSWER_MAX)
+  @NoContactDetails('Answers cannot include phone numbers, links or social media handles')
+  answer: string;
 }
 
 export class UpdateMeDto {
@@ -61,7 +93,48 @@ export class UpdateMeDto {
   @Optional()
   @IsString()
   @MaxLength(500)
+  @NoContactDetails('Your bio cannot include phone numbers, links or social media handles')
   bio?: string;
+
+  // The four single choices clear with null: a chosen option has no empty value of its own.
+  @IsOptional()
+  @IsEnum(TravelStyle)
+  travelStyle?: TravelStyle | null;
+
+  @IsOptional()
+  @IsEnum(SleepHabit)
+  sleepHabit?: SleepHabit | null;
+
+  @IsOptional()
+  @IsEnum(HabitFrequency)
+  smoking?: HabitFrequency | null;
+
+  @IsOptional()
+  @IsEnum(HabitFrequency)
+  drinking?: HabitFrequency | null;
+
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(MAX_INTERESTS)
+  @ArrayUnique()
+  @IsIn(INTERESTS, { each: true })
+  interests?: string[];
+
+  // '' clears the handle.
+  @Optional()
+  @ValidateIf((_object, value) => value !== '')
+  @Transform(normaliseHandle)
+  @IsString()
+  @Matches(INSTAGRAM_HANDLE, { message: 'Enter only your Instagram username, like @saathi.travels' })
+  instagram?: string;
+
+  @Optional()
+  @IsArray()
+  @ArrayMaxSize(MAX_PROMPTS)
+  @ArrayUnique((prompt: PromptAnswerDto | null) => prompt?.promptId)
+  @ValidateNested({ each: true })
+  @Type(() => PromptAnswerDto)
+  prompts?: PromptAnswerDto[];
 
   @Optional()
   @IsString()

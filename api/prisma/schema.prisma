@@ -18,6 +18,24 @@ enum Gender {
   OTHER
 }
 
+enum TravelStyle {
+  BUDGET
+  MID_RANGE
+  LUXURY
+}
+
+enum SleepHabit {
+  EARLY_RISER
+  NIGHT_OWL
+}
+
+// Smoking and drinking.
+enum HabitFrequency {
+  NO
+  SOMETIMES
+  YES
+}
+
 enum VerificationStatus {
   NONE
   PENDING
@@ -124,6 +142,16 @@ model User {
   homeCity             City?              @relation(fields: [homeCityId], references: [id])
   languages            String[]
   bio                  String?
+  travelStyle          TravelStyle?
+  sleepHabit           SleepHabit?
+  smoking              HabitFrequency?
+  drinking             HabitFrequency?
+  // Keys from INTERESTS (src/users/profile-options.ts). Strings, not an enum, so the list can change without a migration.
+  interests            String[]           @default([])
+  // Lowercase handle without "@". Contact info: only GET /requests/:id of an active match returns it; wiped on deletion.
+  instagram            String?
+  // Up to 3 of { promptId, answer }; promptId from PROMPTS. Never queried, so a JSON column, not a table.
+  prompts              Json               @default("[]")
   photoKey             String?
   // ETag of the file when it was attached. A different ETag later means the file was swapped.
   photoEtag            String?

@@ -89,6 +89,69 @@ describe('UsersService.updateMe re-check rule', () => {
   });
 });
 
+describe('UsersService.updateMe profile details', () => {
+  const allDetails = {
+    travelStyle: 'MID_RANGE',
+    sleepHabit: 'NIGHT_OWL',
+    smoking: 'NO',
+    drinking: 'SOMETIMES',
+    interests: ['TREKKING', 'FOOD'],
+    instagram: 'asha.r',
+    prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti in winter' }],
+  } as UpdateMeDto;
+
+  it('writes every new field and returns them in the view', async () => {
+    const { service, sentData, prisma } = setup();
+    // The update returns the row as saved, so the view shows what was written.
+    prisma.user.update.mockImplementation(({ data }: { data: object }) => Promise.resolve({ id: USER_ID, homeCity: null, languages: [], ...data }));
+
+    const view = await service.updateMe(USER_ID, allDetails);
+
+    expect(sentData()).toMatchObject(allDetails);
+    expect(view).toMatchObject(allDetails);
+  });
+
+  it('turns an empty handle into null, clears a single choice with null and the lists with []', async () => {
+    const { service, sentData } = setup();
+
+    await service.updateMe(USER_ID, { instagram: '', travelStyle: null, smoking: null, interests: [], prompts: [] } as UpdateMeDto);
+
+    expect(sentData()).toMatchObject({ instagram: null, travelStyle: null, smoking: null, interests: [], prompts: [] });
+  });
+
+  it('leaves every new field out of the update when the client sends none (an old app)', async () => {
+    const { service, sentData } = setup();
+
+    await service.updateMe(USER_ID, { bio: 'Hello' });
+
+    const data = sentData();
+    for (const key of ['travelStyle', 'sleepHabit', 'smoking', 'drinking', 'interests', 'instagram', 'prompts']) expect(data[key]).toBeUndefined();
+  });
+
+  it('does not send an APPROVED user back to PENDING when only these fields change', async () => {
+    const { service, sentData } = setup({ verificationStatus: 'APPROVED' });
+
+    await service.updateMe(USER_ID, allDetails);
+
+    expect(sentData().verificationStatus).toBeUndefined();
+  });
+
+  it('shows the defaults for a user who has set none, and keeps profileComplete', async () => {
+    const { service } = setup({ travelStyle: null, sleepHabit: null, smoking: null, drinking: null, interests: [], instagram: null, prompts: [] });
+
+    expect(await service.getMe(USER_ID)).toMatchObject({
+      travelStyle: null,
+      sleepHabit: null,
+      smoking: null,
+      drinking: null,
+      interests: [],
+      instagram: null,
+      prompts: [],
+      profileComplete: true,
+    });
+  });
+});
+
 describe('UsersService.updateMe: a swapped photo file counts as a new photo', () => {
   it('sends an APPROVED user back to PENDING when the same photoKey now has a different ETag', async () => {
     const { service, storage, sentData } = setup({ verificationStatus: 'APPROVED' });
@@ -340,6 +403,13 @@ describe('UsersService.deleteAccount', () => {
         gender: null,
         homeCityId: null,
         languages: [],
+        travelStyle: null,
+        sleepHabit: null,
+        smoking: null,
+        drinking: null,
+        interests: [],
+        instagram: null,
+        prompts: [],
         photoKey: null,
         photoEtag: null,
         idImageKey: null,

@@ -299,6 +299,61 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
     });
   });
 
+  describe('Instagram handle', () => {
+    const setHandle = (who: Session, instagram: string) => ctx.http().patch('/me').set(bearer(who.accessToken)).send({ instagram }).expect(200);
+    const otherInstagram = async (who: Session, requestId: string) => (await api(who).get(`/requests/${requestId}`).expect(200)).body.otherInstagram;
+
+    it('shows each side the other handle of an ACCEPTED match, with no switch to flip, and null for a person without one', async () => {
+      const { owner, sender, requestId } = await matched();
+      expect(await otherInstagram(owner, requestId)).toBeNull();
+      expect(await otherInstagram(sender, requestId)).toBeNull();
+
+      await setHandle(owner, '@Owner.Asha');
+      expect(await otherInstagram(sender, requestId)).toBe('owner.asha');
+      expect(await otherInstagram(owner, requestId)).toBeNull(); // never my own handle
+      await setHandle(sender, 'ravi_r');
+      expect(await otherInstagram(owner, requestId)).toBe('ravi_r');
+    });
+
+    it('stops when the person removes the handle, and after the match is cancelled', async () => {
+      const { owner, sender, requestId } = await matched();
+      await setHandle(owner, 'owner.asha');
+      await setHandle(sender, 'ravi_r');
+
+      await setHandle(owner, '');
+      expect(await otherInstagram(sender, requestId)).toBeNull();
+      await setHandle(owner, 'owner.asha');
+      await api(sender).post(`/requests/${requestId}/cancel`).expect(204);
+
+      expect(await otherInstagram(owner, requestId)).toBeNull();
+      expect(await otherInstagram(sender, requestId)).toBeNull();
+    });
+
+    it('is hidden by a block in either direction (the request answers 404)', async () => {
+      const first = await matched();
+      await setHandle(first.owner, 'blocked.owner');
+      await ctx.http().post('/blocks').set(bearer(first.sender.accessToken)).send({ userId: first.owner.user.id }).expect(204);
+      await api(first.sender).get(`/requests/${first.requestId}`).expect(404);
+      await api(first.owner).get(`/requests/${first.requestId}`).expect(404);
+    });
+
+    it('is never in the match list, the chat messages or a push', async () => {
+      const { owner, sender, requestId } = await matched();
+      await setHandle(owner, 'secret.owner');
+      await setHandle(sender, 'secret.sender');
+      await api(sender).post(`/requests/${requestId}/messages`).send({ body: 'hello' }).expect(201);
+
+      const seen = JSON.stringify([
+        (await api(owner).get('/requests')).body,
+        (await api(sender).get('/requests')).body,
+        (await api(owner).get(`/requests/${requestId}/messages`)).body,
+        (await api(owner).get('/notifications')).body,
+        ctx.pushes,
+      ]);
+      expect(seen).not.toMatch(/secret\.(owner|sender)/);
+    });
+  });
+
   describe('POST /requests/:id/share-phone', () => {
     it('shows the other number only to a side whose counterpart shared it, and shares can be withdrawn', async () => {
       const { owner, sender, requestId } = await matched();

@@ -9,11 +9,11 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 
 const PROFILES = [
-  { phone: '+915000000001', name: 'Priya (Demo)', gender: 'FEMALE', home: 'Delhi', languages: ['Hindi', 'English'], dob: '1996-04-12' },
-  { phone: '+915000000002', name: 'Ananya (Demo)', gender: 'FEMALE', home: 'Bengaluru', languages: ['English', 'Kannada'], dob: '1995-09-03' },
-  { phone: '+915000000003', name: 'Meera (Demo)', gender: 'FEMALE', home: 'Mumbai', languages: ['Hindi', 'Marathi'], dob: '1998-01-21' },
-  { phone: '+915000000004', name: 'Aarav (Demo)', gender: 'MALE', home: 'Jaipur', languages: ['Hindi', 'English'], dob: '1994-06-30' },
-  { phone: '+915000000005', name: 'Rohan (Demo)', gender: 'MALE', home: 'Kolkata', languages: ['Bengali', 'English'], dob: '1993-11-15' },
+  { phone: '+915000000001', name: 'Priya (Demo)', gender: 'FEMALE', home: 'Delhi', languages: ['Hindi', 'English'], dob: '1996-04-12', travelStyle: 'MID_RANGE', sleepHabit: 'EARLY_RISER', interests: ['TREKKING', 'FOOD', 'PHOTOGRAPHY'] },
+  { phone: '+915000000002', name: 'Ananya (Demo)', gender: 'FEMALE', home: 'Bengaluru', languages: ['English', 'Kannada'], dob: '1995-09-03', travelStyle: 'BUDGET', sleepHabit: 'NIGHT_OWL', interests: ['FOOD', 'NIGHTLIFE', 'FESTIVALS'] },
+  { phone: '+915000000003', name: 'Meera (Demo)', gender: 'FEMALE', home: 'Mumbai', languages: ['Hindi', 'Marathi'], dob: '1998-01-21', travelStyle: 'LUXURY', sleepHabit: 'EARLY_RISER', interests: ['BEACHES', 'CULTURE_HISTORY', 'FOOD'] },
+  { phone: '+915000000004', name: 'Aarav (Demo)', gender: 'MALE', home: 'Jaipur', languages: ['Hindi', 'English'], dob: '1994-06-30', travelStyle: 'MID_RANGE', sleepHabit: 'NIGHT_OWL', interests: ['ROAD_TRIPS', 'TREKKING', 'WILDLIFE'] },
+  { phone: '+915000000005', name: 'Rohan (Demo)', gender: 'MALE', home: 'Kolkata', languages: ['Bengali', 'English'], dob: '1993-11-15', travelStyle: 'BUDGET', sleepHabit: 'EARLY_RISER', interests: ['CAMPING', 'TREKKING', 'ADVENTURE_SPORTS'] },
 ] as const;
 const phones = PROFILES.map((p) => p.phone);
 
@@ -44,6 +44,10 @@ async function main() {
       languages: [...p.languages],
       // No bio (founder decision, 2026-12-28): the "(Demo)" name and the AI note in chat say what they are.
       bio: null,
+      // Choices only, so "N in common" varies across the demo travellers. No prompts, habits or Instagram: free text and handles stay off demo profiles.
+      travelStyle: p.travelStyle,
+      sleepHabit: p.sleepHabit,
+      interests: [...p.interests],
     };
     const user = await prisma.user.upsert({ where: { phone: p.phone }, create: { phone: p.phone, ...data }, update: data });
     // Refresh: drop the old trips so the year window starts today.

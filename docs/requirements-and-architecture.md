@@ -19,7 +19,7 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 |---|---|
 | BR-1 | Sign up and log in with a mobile number and a one-time code (OTP) sent by SMS. |
 | BR-2 | Users must be 18 or older (date of birth captured at sign-up). |
-| BR-3 | Profile: name, photo, date of birth, gender (Male, Female, Other / prefer not to say), home city, languages, short bio. |
+| BR-3 | Profile: name, photo, date of birth, gender (Male, Female, Other / prefer not to say), home city, languages, short bio. Optional: travel style, sleep habit, smoking and drinking (No / Sometimes / Yes), up to 5 interests from a fixed list, up to 3 prompts from a fixed list (150 characters), Instagram handle (shown only to accepted matches). Bio and prompt answers may not contain phone numbers, handles or links. |
 | BR-4 | Government ID upload: masked Aadhaar, driving licence, passport or voter ID. Founders approve or reject it by hand in the admin panel, within 24 hours. |
 | BR-5 | Unverified users can post trips and browse their cards but cannot like a trip. |
 | BR-6 | Post a trip: source city, destination city, date range, travel mode (bus, train, car, bike, flight, other), looking-for gender (Any, Women only, Men only), optional note. |

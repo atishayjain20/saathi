@@ -83,6 +83,63 @@ describe('swipes and the deck (e2e)', () => {
       expect(await deckIds(me, mine)).not.toContain(ended.id);
     });
 
+    describe('ranking by what the viewer has in common', () => {
+      const setProfile = (who: Session, body: object) => ctx.http().patch('/me').set(bearer(who.accessToken)).send(body).expect(200);
+      // Owners with 0, 1 and 2 of the viewer's interests; the one with most in common starts last.
+      const ranked = async () => {
+        const me = await user('FEMALE', 'Viewer');
+        await setProfile(me, { interests: ['TREKKING', 'FOOD'], smoking: 'NO' });
+        const mine = await postTrip(me);
+        const none = await user('MALE', 'None');
+        const one = await user('MALE', 'One');
+        const two = await user('MALE', 'Two');
+        await setProfile(none, { interests: ['CAMPING'], instagram: 'none.handle' });
+        await setProfile(one, { interests: ['FOOD', 'BEACHES'], instagram: 'one.handle' });
+        await setProfile(two, { interests: ['FOOD', 'TREKKING'], instagram: 'two.handle', prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti' }] });
+        const tripNone = await postTrip(none, { dateFrom: day(10) });
+        const tripOne = await postTrip(one, { dateFrom: day(11) });
+        const tripTwo = await postTrip(two, { dateFrom: day(12) });
+        return { me, mine, tripNone, tripOne, tripTwo };
+      };
+
+      it('shows more in common first even when the trip starts later, with the count on each card', async () => {
+        const { me, mine, tripNone, tripOne, tripTwo } = await ranked();
+
+        const res = await deck(me, mine).expect(200);
+
+        expect(res.body.items.map((item: { id: string; inCommon: number }) => [item.id, item.inCommon])).toEqual([[tripTwo, 2], [tripOne, 1], [tripNone, 0]]);
+        expect(res.body.hasMore).toBe(false);
+      });
+
+      it('continues from the cursor card in the same order', async () => {
+        const { me, mine, tripNone, tripOne, tripTwo } = await ranked();
+
+        const afterFirst = await deck(me, mine, tripTwo).expect(200);
+        const afterSecond = await deck(me, mine, tripOne).expect(200);
+
+        expect(afterFirst.body.items.map((item: { id: string }) => item.id)).toEqual([tripOne, tripNone]);
+        expect(afterSecond.body.items.map((item: { id: string }) => item.id)).toEqual([tripNone]);
+        // A cursor that was swiped away since (it left the deck) still gives the right place.
+        await swipe(me, mine, tripTwo, 'PASS').expect(201);
+        expect((await deck(me, mine, tripTwo).expect(200)).body.items.map((item: { id: string }) => item.id)).toEqual([tripOne, tripNone]);
+      });
+
+      it('carries the new owner fields and "instagramLinked", but never the handle, in the deck and the undo card', async () => {
+        const { me, mine, tripTwo } = await ranked();
+        await swipe(me, mine, tripTwo, 'PASS').expect(201);
+
+        const res = await deck(me, mine).expect(200);
+        const undone = await api(me).post(`/trips/${mine}/swipes/undo`).expect(200);
+
+        const twoInDeck = await deck(me, mine).expect(200);
+        const card = twoInDeck.body.items.find((item: { id: string }) => item.id === tripTwo);
+        expect(card.owner).toMatchObject({ interests: ['FOOD', 'TREKKING'], prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti' }], instagramLinked: true });
+        expect(undone.body.item).toMatchObject({ id: tripTwo, inCommon: 2, owner: { instagramLinked: true } });
+        expect(JSON.stringify([res.body, twoInDeck.body, undone.body])).not.toMatch(/(none|one|two)\.handle/);
+        expect(card.owner).not.toHaveProperty('instagram');
+      });
+    });
+
     it('hides banned, deleted, and blocked (either way) owners', async () => {
       const me = await user();
       const mine = await postTrip(me);
@@ -171,8 +228,26 @@ describe('swipes and the deck (e2e)', () => {
       const body = (await deck(me, mine).expect(200)).body;
       expect(Object.keys(body).sort()).toEqual(['hasMore', 'items']);
       const item = body.items[0];
-      expect(Object.keys(item).sort()).toEqual(['dateFrom', 'dateTo', 'destCity', 'group', 'id', 'lookingFor', 'mode', 'note', 'owner', 'sourceCity']);
-      expect(Object.keys(item.owner).sort()).toEqual(['age', 'bio', 'gender', 'homeCity', 'id', 'languages', 'name', 'photoUrl', 'rating', 'verified']);
+      expect(Object.keys(item).sort()).toEqual(['dateFrom', 'dateTo', 'destCity', 'group', 'id', 'inCommon', 'lookingFor', 'mode', 'note', 'owner', 'sourceCity']);
+      expect(Object.keys(item.owner).sort()).toEqual([
+        'age',
+        'bio',
+        'drinking',
+        'gender',
+        'homeCity',
+        'id',
+        'instagramLinked',
+        'interests',
+        'languages',
+        'name',
+        'photoUrl',
+        'prompts',
+        'rating',
+        'sleepHabit',
+        'smoking',
+        'travelStyle',
+        'verified',
+      ]);
       expect(item).toMatchObject({ id: theirs, note: 'Window seat', group: null, owner: { name: 'Meera', verified: true } });
       expect(JSON.stringify(body)).not.toMatch(/phone|\+91|like|swipe/i);
     });

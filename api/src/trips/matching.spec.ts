@@ -1,4 +1,4 @@
-import { deckWhere, gendersAllowedBy, lookingForAllows, lookingForsAllowing } from './matching';
+import { deckOrder, deckWhere, gendersAllowedBy, inCommon, lookingForAllows, lookingForsAllowing } from './matching';
 
 type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 type LookingFor = 'ANY' | 'WOMEN' | 'MEN';
@@ -142,5 +142,46 @@ describe('deckWhere', () => {
     expect(where.lookingFor).toEqual({ in: ['ANY'] });
     expect((where.owner as { gender: unknown }).gender).toEqual({ in: ['MALE', 'FEMALE', 'OTHER'] });
     expect((deckWhere({ ...myTrip, lookingFor: 'MEN' }, other).owner as { gender: unknown }).gender).toEqual({ in: ['MALE'] });
+  });
+});
+
+describe('inCommon', () => {
+  const nobody = { interests: [], travelStyle: null, sleepHabit: null, smoking: null, drinking: null };
+  const traits = (overrides: object) => ({ ...nobody, ...overrides }) as Parameters<typeof inCommon>[0];
+
+  it('counts each shared interest once', () => {
+    expect(inCommon(traits({ interests: ['FOOD', 'TREKKING', 'CAMPING'] }), traits({ interests: ['CAMPING', 'FOOD', 'BEACHES'] }))).toBe(2);
+  });
+
+  it('counts each single choice that both people set to the same value, smoking and drinking included', () => {
+    const a = traits({ travelStyle: 'LUXURY', sleepHabit: 'NIGHT_OWL', smoking: 'NO', drinking: 'YES' });
+    const b = traits({ travelStyle: 'LUXURY', sleepHabit: 'EARLY_RISER', smoking: 'NO', drinking: 'SOMETIMES' });
+    expect(inCommon(a, b)).toBe(2);
+  });
+
+  it('never counts a choice that is unset, even when both are unset', () => {
+    expect(inCommon(nobody as never, nobody as never)).toBe(0);
+    expect(inCommon(traits({ smoking: 'NO' }), nobody as never)).toBe(0);
+  });
+
+  it('adds interests and choices together and is the same from both sides', () => {
+    const a = traits({ interests: ['FOOD'], travelStyle: 'BUDGET', smoking: 'YES' });
+    const b = traits({ interests: ['FOOD', 'CAMPING'], travelStyle: 'BUDGET', smoking: 'NO' });
+    expect(inCommon(a, b)).toBe(2);
+    expect(inCommon(b, a)).toBe(2);
+  });
+});
+
+describe('deckOrder', () => {
+  const card = (id: string, score: number, dateFrom: string) => ({ id, inCommon: score, dateFrom: new Date(dateFrom) });
+
+  it('puts more in common first, then the earlier trip, then the smaller id', () => {
+    const cards = [card('b', 1, '2027-01-01'), card('d', 3, '2027-03-01'), card('c', 1, '2027-01-01'), card('a', 1, '2027-02-01'), card('e', 3, '2027-02-01')];
+    expect([...cards].sort(deckOrder).map((c) => c.id)).toEqual(['e', 'd', 'b', 'c', 'a']);
+  });
+
+  it('is 0 only for the same card, so a cursor never repeats or skips a neighbour', () => {
+    expect(deckOrder(card('a', 2, '2027-01-01'), card('a', 2, '2027-01-01'))).toBe(0);
+    expect(deckOrder(card('a', 2, '2027-01-01'), card('b', 2, '2027-01-01'))).toBeLessThan(0);
   });
 });

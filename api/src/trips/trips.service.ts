@@ -12,13 +12,15 @@ import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, startOfTodayIST, toDate, todayIST } from './dates';
 import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
-import { deckWhere } from './matching';
+import { deckOrder, deckWhere, inCommon } from './matching';
 import { cityView, ownerCard } from './owner-card';
 
 const MAX_OPEN_TRIPS = 10;
 const MAX_SPAN_DAYS = 30;
 const MAX_DAYS_AHEAD = 365;
 const PAGE_SIZE = 20;
+// shortcut: ranks only the first 300 eligible trips by date; swiped cards leave the set, so later trips move in. Move the score into SQL when one destination's deck passes ~300 unswiped trips.
+const RANK_LIMIT = 300;
 const MINE_LIMIT = 100;
 const MAX_LIKES_PER_DAY = 20;
 const MAX_JOINS_PER_DAY = 10;
@@ -156,28 +158,36 @@ export class TripsService {
     const me = await this.requireCompleteProfile(userId);
     const myTrip = await this.requireDeckTrip(userId, tripId);
 
-    // Keyset paging: swiped cards leave the deck, so page numbers would skip cards.
-    const cursorFilter: Prisma.TripWhereInput[] = [];
-    if (query.after) {
-      const cursor = await this.prisma.trip.findFirst({ where: { id: query.after }, select: { id: true, dateFrom: true } });
-      if (!cursor) throw new BadRequestException('Unknown trip');
-      cursorFilter.push({ OR: [{ dateFrom: { gt: cursor.dateFrom } }, { dateFrom: cursor.dateFrom, id: { gt: cursor.id } }] });
-    }
+    // Keyset paging on the deck order: swiped cards leave the deck, so page numbers would skip cards.
+    // The cursor card's place is worked out again from its own trip and owner, so it works even after that card left the deck.
+    const cursor = query.after
+      ? await this.prisma.trip.findFirst({
+          where: { id: query.after },
+          select: { id: true, dateFrom: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
+        })
+      : null;
+    if (query.after && !cursor) throw new BadRequestException('Unknown trip');
     const rows = await this.prisma.trip.findMany({
       where: {
         ...deckWhere(myTrip, me as DeckViewer),
         // Only a PASS hides a group trip: a trip I liked before it became a group comes back, so I can ask to join.
         OR: [{ swipesReceived: { none: { tripId: myTrip.id } } }, { isGroup: true, swipesReceived: { none: { tripId: myTrip.id, action: 'PASS' } } }],
-        ...(cursorFilter.length && { AND: cursorFilter }),
       },
       include: cardInclude,
       orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
-      take: PAGE_SIZE + 1,
+      take: RANK_LIMIT,
     });
-    const page = rows.slice(0, PAGE_SIZE);
-    const ratings = await this.reviews.ratingsFor(page.map((trip) => trip.ownerId));
-    const groups = await this.groupCardsOf(page);
-    return { items: await Promise.all(page.map((trip) => this.toCard(trip, ratings.get(trip.ownerId) ?? null, groups.get(trip.id) ?? null))), hasMore: rows.length > PAGE_SIZE };
+    // More in common first, then the earlier trip: nobody is hidden, only moved down.
+    const ranked = rows.map((row) => ({ row, id: row.id, dateFrom: row.dateFrom, inCommon: inCommon(me, row.owner) })).sort(deckOrder);
+    const after = cursor && { id: cursor.id, dateFrom: cursor.dateFrom, inCommon: inCommon(me, cursor.owner) };
+    const rest = after ? ranked.filter((card) => deckOrder(card, after) > 0) : ranked;
+    const page = rest.slice(0, PAGE_SIZE);
+    const ratings = await this.reviews.ratingsFor(page.map((card) => card.row.ownerId));
+    const groups = await this.groupCardsOf(page.map((card) => card.row));
+    return {
+      items: await Promise.all(page.map((card) => this.toCard(card.row, ratings.get(card.row.ownerId) ?? null, groups.get(card.id) ?? null, card.inCommon))),
+      hasMore: rest.length > PAGE_SIZE,
+    };
   }
 
   async swipe(userId: string, tripId: string, dto: SwipeDto) {
@@ -258,7 +268,7 @@ export class TripsService {
     });
     const ratings = card ? await this.reviews.ratingsFor([card.ownerId]) : null;
     const groups = card ? await this.groupCardsOf([card]) : null;
-    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null, groups?.get(card.id) ?? null)) };
+    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null, groups?.get(card.id) ?? null, inCommon(me, card.owner))) };
   }
 
   private async requireOpenOwnTrip(userId: string, tripId: string) {
@@ -282,7 +292,7 @@ export class TripsService {
   }
 
   // Never add phone or any swipe information here: numbers are shared only per match.
-  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null, group: GroupCard | null) {
+  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null, group: GroupCard | null, inCommonCount: number) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -293,6 +303,8 @@ export class TripsService {
       lookingFor: trip.lookingFor,
       note: trip.note,
       group,
+      // Viewer-specific, so it sits next to the owner card, which the host also gets for join requests.
+      inCommon: inCommonCount,
       owner: await ownerCard(this.storage, trip.owner, rating),
     };
   }

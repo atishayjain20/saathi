@@ -13,6 +13,11 @@ const completeUser = (overrides = {}) => ({
   homeCityId: 1,
   photoKey: 'photos/x',
   languages: ['English'],
+  interests: [],
+  travelStyle: null,
+  sleepHabit: null,
+  smoking: null,
+  drinking: null,
   ...overrides,
 });
 
@@ -238,6 +243,13 @@ const targetRow = (overrides = {}) => ({
     languages: ['Hindi'],
     photoKey: 'photos/o',
     photoEtag: '"e"',
+    interests: ['TREKKING', 'FOOD'],
+    travelStyle: 'MID_RANGE',
+    sleepHabit: null,
+    smoking: 'NO',
+    drinking: null,
+    prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti in winter' }],
+    instagram: 'meera.travels',
   },
   ...overrides,
 });
@@ -284,7 +296,7 @@ describe('TripsService.deck', () => {
     }
   });
 
-  it('lists the deck rule, hides trips I already swiped from this trip, pages by cursor and returns 20 with hasMore', async () => {
+  it('lists the deck rule, hides trips I already swiped from this trip and returns 20 with hasMore', async () => {
     const { service, prisma } = swipeSetup();
     prisma.trip.findMany.mockResolvedValue(Array.from({ length: 21 }, (_, i) => targetRow({ id: `t${i}` })));
 
@@ -298,26 +310,89 @@ describe('TripsService.deck', () => {
     expect(args.where.OR).toEqual([{ swipesReceived: { none: { tripId: 'trip-m' } } }, { isGroup: true, swipesReceived: { none: { tripId: 'trip-m', action: 'PASS' } } }]);
     expect(args.where).not.toHaveProperty('swipesReceived');
     expect(args.orderBy).toEqual([{ dateFrom: 'asc' }, { id: 'asc' }]);
-    expect(args.take).toBe(21);
+    // The deck is ranked in memory over the first 300 eligible trips, so there is no cursor filter in the query.
+    expect(args.take).toBe(300);
+    expect(args.where).not.toHaveProperty('AND');
   });
 
-  it('continues after the cursor trip by (dateFrom, id) and answers 400 for an unknown cursor', async () => {
+  it('answers 400 for an unknown cursor', async () => {
     const { service, prisma } = swipeSetup();
-    prisma.trip.findFirst = jest
-      .fn()
-      .mockResolvedValueOnce(farTrip())
-      .mockResolvedValueOnce({ id: 'cur', dateFrom: new Date('2026-12-21T00:00:00Z') });
-    await service.deck(USER_ID, 'trip-m', { after: 'cur' });
-    expect(prisma.trip.findMany.mock.calls[0][0].where.AND).toEqual([
-      { OR: [{ dateFrom: { gt: new Date('2026-12-21T00:00:00Z') } }, { dateFrom: new Date('2026-12-21T00:00:00Z'), id: { gt: 'cur' } }] },
-    ]);
-
     prisma.trip.findFirst = jest.fn().mockResolvedValueOnce(farTrip()).mockResolvedValueOnce(null);
     await expect(service.deck(USER_ID, 'trip-m', { after: 'nope' })).rejects.toMatchObject({ status: 400, response: { message: 'Unknown trip' } });
   });
 
+  describe('ranking by what the viewer has in common', () => {
+    const day = (n: number) => new Date(Date.UTC(2026, 11, 14 + n));
+    // Owners share 0, 1 or 2 of the viewer's two interests, in a pattern that is not sorted by date.
+    const candidate = (i: number) => {
+      const shared = ['TREKKING', 'FOOD'].slice(0, i % 3);
+      return targetRow({ id: `t${String(i).padStart(2, '0')}`, ownerId: `o${i}`, dateFrom: day(i % 10), owner: { ...targetRow().owner, id: `o${i}`, interests: shared, travelStyle: null, smoking: null } });
+    };
+    const rows = Array.from({ length: 45 }, (_, i) => candidate(i)).sort((a, b) => a.dateFrom.getTime() - b.dateFrom.getTime() || (a.id < b.id ? -1 : 1));
+
+    function deckSetup() {
+      const ctx = swipeSetup({ me: completeUser({ interests: ['TREKKING', 'FOOD'] }) });
+      ctx.prisma.trip.findMany.mockResolvedValue(rows);
+      // My trip, or the cursor trip looked up by id.
+      ctx.prisma.trip.findFirst = jest.fn().mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(where.id === 'trip-m' ? farTrip() : (rows.find((r) => r.id === where.id) ?? null)));
+      return ctx;
+    }
+
+    it('shows more in common first, then the earlier trip, then the smaller id, and puts the count on each card', async () => {
+      const { service } = deckSetup();
+
+      const { items } = await service.deck(USER_ID, 'trip-m', {});
+
+      const expected = rows.map((r) => ({ id: r.id, score: r.owner.interests.length, date: r.dateFrom.getTime() })).sort((a, b) => b.score - a.score || a.date - b.date || (a.id < b.id ? -1 : 1));
+      expect(items.map((item) => [item.id, item.inCommon])).toEqual(expected.slice(0, 20).map((e) => [e.id, e.score]));
+      expect(items[0].inCommon).toBe(2);
+    });
+
+    it('pages through every card once with the last card id as cursor, across different scores', async () => {
+      const { service } = deckSetup();
+      const seen: string[] = [];
+      let after: string | undefined;
+      let hasMore = true;
+      let pages = 0;
+      while (hasMore) {
+        const page = await service.deck(USER_ID, 'trip-m', { after });
+        seen.push(...page.items.map((item) => item.id));
+        hasMore = page.hasMore;
+        after = page.items.at(-1)?.id;
+        pages += 1;
+      }
+      const { items: firstPage } = await service.deck(USER_ID, 'trip-m', {});
+      expect(pages).toBe(3);
+      expect(seen).toHaveLength(45);
+      expect(new Set(seen).size).toBe(45);
+      expect(seen.slice(0, 20)).toEqual(firstPage.map((item) => item.id));
+    });
+
+    it('keeps its place when the cursor card has already been swiped and left the list', async () => {
+      const { service, prisma } = deckSetup();
+      const first = await service.deck(USER_ID, 'trip-m', {});
+      const cursor = first.items.at(-1)!.id;
+      prisma.trip.findMany.mockResolvedValue(rows.filter((r) => !first.items.some((item) => item.id === r.id)));
+
+      const second = await service.deck(USER_ID, 'trip-m', { after: cursor });
+
+      expect(second.items.map((item) => item.id)).not.toContain(cursor);
+      expect(second.items).toHaveLength(20);
+      expect(second.items[0].inCommon).toBeLessThanOrEqual(first.items.at(-1)!.inCommon);
+    });
+
+    it('loads the cursor trip with only the five traits of its owner', async () => {
+      const { service, prisma } = deckSetup();
+      await service.deck(USER_ID, 'trip-m', { after: 't01' });
+      expect(prisma.trip.findFirst.mock.calls[1][0]).toEqual({
+        where: { id: 't01' },
+        select: { id: true, dateFrom: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
+      });
+    });
+  });
+
   it('shapes each card with the owner summary and bio, and never a phone number or swipe information', async () => {
-    const { service, prisma, storage } = swipeSetup();
+    const { service, prisma, storage } = swipeSetup({ me: completeUser({ interests: ['FOOD', 'TREKKING'], smoking: 'NO' }) });
     prisma.trip.findMany.mockResolvedValue([targetRow()]);
 
     const result = await service.deck(USER_ID, 'trip-m', {});
@@ -333,6 +408,7 @@ describe('TripsService.deck', () => {
       lookingFor: 'ANY',
       note: null,
       group: null,
+      inCommon: 3, // two interests and the smoking choice
       owner: {
         id: 'owner-1',
         name: 'Meera',
@@ -344,8 +420,17 @@ describe('TripsService.deck', () => {
         photoUrl: 'https://photo',
         verified: true,
         rating: null,
+        travelStyle: 'MID_RANGE',
+        sleepHabit: null,
+        smoking: 'NO',
+        drinking: null,
+        interests: ['TREKKING', 'FOOD'],
+        prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti in winter' }],
+        instagramLinked: true,
       },
     });
+    // The handle is contact information: the card only says that one is linked.
+    expect(JSON.stringify(result)).not.toContain('meera.travels');
     expect(JSON.stringify(result)).not.toMatch(/phone|\+91|swipe|like/i);
     expect(storage.createViewUrl).toHaveBeenCalledWith('photos/o', '"e"');
   });
@@ -519,7 +604,8 @@ describe('TripsService.undoPass', () => {
 
     expect(prisma.swipe.findFirst.mock.calls[0][0]).toMatchObject({ where: { tripId: 'trip-m', action: 'PASS' }, orderBy: { createdAt: 'desc' } });
     expect(prisma.swipe.deleteMany).toHaveBeenCalledWith({ where: { tripId: 'trip-m', targetTripId: 'trip-t', action: 'PASS' } });
-    expect(result.item).toMatchObject({ id: 'trip-t' });
+    expect(result.item).toMatchObject({ id: 'trip-t', inCommon: 0, owner: { instagramLinked: true } });
+    expect(JSON.stringify(result)).not.toContain('meera.travels');
 
     prisma.trip.findFirst.mockResolvedValueOnce(farTrip());
     prisma.swipe.deleteMany.mockResolvedValue({ count: 0 });

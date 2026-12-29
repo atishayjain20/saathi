@@ -89,6 +89,34 @@ const LIKES: [number, number][] = [
   [11, 3],
 ];
 
+// Optional profile details for local testing, by user index: every state shows up (none set, some set, prompts on about half).
+const TRAVEL_STYLES = ['BUDGET', 'MID_RANGE', 'LUXURY'] as const;
+const SLEEP_HABITS = ['EARLY_RISER', 'NIGHT_OWL', null] as const;
+const HABITS = ['NO', 'SOMETIMES', 'YES', null] as const;
+const INTEREST_SETS = [
+  ['TREKKING', 'FOOD', 'PHOTOGRAPHY'],
+  ['FOOD', 'BEACHES', 'NIGHTLIFE'],
+  ['CULTURE_HISTORY', 'SPIRITUAL'],
+  ['ROAD_TRIPS', 'CAMPING', 'WILDLIFE', 'ADVENTURE_SPORTS', 'TREKKING'],
+  ['FESTIVALS'],
+];
+const PROMPT_SETS = [
+  [{ promptId: 'DREAM_TRIP', answer: 'Spiti Valley in winter' }],
+  [
+    { promptId: 'NEVER_WITHOUT', answer: 'A good book and a power bank' },
+    { promptId: 'DISH_WORTH_IT', answer: 'Thukpa in Manali' },
+  ],
+];
+const profileDetails = (i: number) => ({
+  travelStyle: TRAVEL_STYLES[i % TRAVEL_STYLES.length],
+  sleepHabit: SLEEP_HABITS[i % SLEEP_HABITS.length],
+  smoking: HABITS[(i + 1) % HABITS.length],
+  drinking: HABITS[(i + 2) % HABITS.length],
+  interests: INTEREST_SETS[i % INTEREST_SETS.length],
+  // Every second user has prompts; no one has an Instagram handle here.
+  prompts: i % 2 === 0 ? PROMPT_SETS[(i / 2) % PROMPT_SETS.length] : [],
+});
+
 async function main() {
   const cityIds = new Map((await prisma.city.findMany()).map((c) => [c.name, c.id]));
   const cityId = (name: string) => {
@@ -107,6 +135,7 @@ async function main() {
       homeCityId: cityId(u.home),
       languages: u.languages,
       verificationStatus: u.verified ? ('APPROVED' as const) : ('NONE' as const),
+      ...profileDetails(i),
     };
     const user = await prisma.user.upsert({ where: { phone }, create: { phone, ...data }, update: data });
     // The key must sit under photos/<userId>/, so the user row exists before the upload.

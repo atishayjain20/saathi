@@ -1,4 +1,4 @@
-import { Gender, LookingFor, Prisma, Trip } from '@prisma/client';
+import { Gender, LookingFor, Prisma, Trip, User } from '@prisma/client';
 import { notBlockedWith } from '../blocks/block-filter';
 import { toDate, todayIST } from './dates';
 
@@ -64,3 +64,15 @@ export const deckWhere = (
     },
   };
 };
+
+export type Traits = Pick<User, 'interests' | 'travelStyle' | 'sleepHabit' | 'smoking' | 'drinking'>;
+// Habits count too: two non-smokers have that in common.
+const SINGLE_CHOICES = ['travelStyle', 'sleepHabit', 'smoking', 'drinking'] as const;
+
+// Shared interests, plus each single choice both people set to the same value. An unset value never counts.
+export const inCommon = (a: Traits, b: Traits) =>
+  a.interests.filter((interest) => b.interests.includes(interest)).length + SINGLE_CHOICES.filter((key) => a[key] !== null && a[key] === b[key]).length;
+
+// Deck order: more in common first, then the earlier trip, then id (so the cursor is stable).
+export const deckOrder = (x: { inCommon: number; dateFrom: Date; id: string }, y: typeof x) =>
+  y.inCommon - x.inCommon || x.dateFrom.getTime() - y.dateFrom.getTime() || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
