@@ -25,5 +25,6 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, 'serviceWorker')
   Reflect.deleteProperty(navigator, 'geolocation')
   Reflect.deleteProperty(navigator, 'permissions')
+  Reflect.deleteProperty(navigator, 'mediaDevices')
 })
 afterAll(() => server.close())

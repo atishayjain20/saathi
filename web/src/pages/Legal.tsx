@@ -39,6 +39,7 @@ export function Privacy() {
           'Your mobile phone number, to log you in with a one-time code (OTP).',
           'Your profile: name, photo, date of birth, gender, home city, languages and a short bio, and if you add them, your travel style, interests, sleep habit, whether you smoke or drink, your answers to profile prompts and your Instagram username.',
           'Your ID: the type of ID, the masked ID number (for example XXXX-XXXX-1234) and a picture of the ID. We never store a full ID number. Upload only a masked Aadhaar, not a full one.',
+          'A selfie you take live with your front camera when you verify your ID, and the hand pose we asked for. You cannot upload a photo from your gallery for this.',
           'Your trips, your likes and skips, your matches, and the messages you write in chats.',
           'The group trips you host, join or ask to join, and the messages you write in group chats.',
           'Your blocks, your reports about others, and reports about you.',
@@ -50,6 +51,7 @@ export function Privacy() {
       <Section title="Why we collect it">
         {bullets([
           'To run Saathi: log you in, show your profile and trips to people who may travel with you, and let you chat after you match.',
+          'Our admins use the selfie to check that the person who sent the ID is the person in the ID photo and your profile. We do not use software to match faces. A person looks at the selfie.',
           'To keep people safe: we check every ID by hand and review reports. Your age is shown to others, not your date of birth.',
           'To follow the law and to answer complaints.',
         ])}
@@ -62,7 +64,7 @@ export function Privacy() {
           'If a trip is a group trip, travellers who can see it are shown how many people are in the group and how many are women, men or other, but not who they are. The host sees the profile of everyone who asks to join. Members of a group see each other\'s profile and all of the group\'s messages, including those sent before they joined, while they are in the group. People who leave or are removed lose access to the group chat.',
           'Your phone number is shown to another person only when you choose to share it, and only to that person in that chat. You can stop sharing at any time. Numbers you have already seen cannot be taken back, so share with care. Phone sharing is not available in group chats.',
           'Your Instagram username is shown only to people you have matched with, in that chat, while the match is active. Your card shows only that you linked Instagram. You can remove the username from your profile at any time; people who already saw it may have noted it. It is not shown in group chats.',
-          'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
+          'Only our admins can see your ID image, ID number and selfie. They see the images through links that stop working after 60 seconds, and every view is written to a log.',
           'After a trip ends, you can rate the people you chatted with on it. Other travellers see only your average rating and how many ratings you have, and only once you have 3 or more. Nobody can see who rated you or what they gave. A rating counts only after both people have rated each other, or 14 days after the trip ends. Comments are read only by our team, and our team checks low ratings and can hide ratings that break our Terms.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
           'When you share live location, only the people you chose see it: the other person in that chat, the current members of that group (except people you have blocked or who have blocked you), or anyone who has your family link. The family link page shows your first name and location only. Sharing ends at the time you chose, when you tap Stop, when the match ends, when you leave or are removed from the group, when the group ends, or when your account is banned or deleted. If you block your match, sharing with them ends. If you block (or are blocked by) someone in a group, your share continues for the rest of the group, but that person stops seeing it.',
@@ -75,8 +77,8 @@ export function Privacy() {
       </Section>
       <Section title="How long we keep it">
         <p>Your live location is hidden from others at once when sharing ends, and deleted shortly after. Backups are kept for up to 7 days.</p>
-        <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>
-        <p>Deleting your account (Settings, then Delete account) removes your profile (including your interests, habits, prompt answers and Instagram username), photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. You leave every group. Groups you host end. Your group chat messages are blanked. Your trips are closed and your matches end. Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person's average, without your name.</p>
+        <p>We keep your data while your account is active. Your ID image and selfie are kept while your account is active and are deleted when you delete your account.</p>
+        <p>Deleting your account (Settings, then Delete account) removes your profile (including your interests, habits, prompt answers and Instagram username), photo, selfie, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. You leave every group. Groups you host end. Your group chat messages are blanked. Your trips are closed and your matches end. Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person's average, without your name.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
         <p>If an account is banned, we keep a scrambled fingerprint of the ID type, the last 4 characters of the ID number and the date of birth, even after the account is deleted, to stop the banned person from signing up again.</p>
         <p>When you delete your account, we keep the same scrambled fingerprint for 90 days, so that an account banned for something it did before deletion cannot simply sign up again; after 90 days it is no longer used and is erased soon after.</p>

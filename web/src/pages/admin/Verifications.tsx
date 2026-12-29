@@ -18,6 +18,8 @@ interface Submission {
   /** Sent back with approve/reject so the server can refuse if the profile changed meanwhile. */
   updatedAt: string
   duplicates: Duplicates
+  /** The pose the user was asked to do. Null for a request sent before selfies were required. */
+  selfie: { pose: string; poseText: string } | null
 }
 
 interface Duplicates {
@@ -38,6 +40,8 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
   const name = nameOrFallback(submission.name)
   const [idImageUrl, setIdImageUrl] = useState<string | null>(null)
   const [idLoaded, setIdLoaded] = useState(false)
+  const [selfieUrl, setSelfieUrl] = useState<string | null>(null)
+  const [selfieLoaded, setSelfieLoaded] = useState(false)
   // The one reason box serves both Reject and Ban.
   const [asking, setAsking] = useState<'reject' | 'ban' | null>(null)
   const [reason, setReason] = useState('')
@@ -46,6 +50,8 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const base = `/admin/verifications/${userId}`
+  // A request with a selfie needs the selfie seen too; one sent before selfies were required needs only the ID.
+  const seen = idLoaded && (submission.selfie || selfieUrl ? selfieLoaded : true)
   const { sameIdAccounts, earlierAccountsOnNumber, earlierReports, matchesBannedId } = submission.duplicates
   const warnings = [
     ...(sameIdAccounts.length > 0
@@ -59,11 +65,16 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
     setBusy(true)
     setErrors([])
     setIdLoaded(false)
+    setSelfieLoaded(false)
     try {
-      setIdImageUrl((await api<{ url: string }>(`${base}/id-image-url`, { method: 'POST' })).url)
+      const urls = await api<{ url: string; selfieUrl: string | null }>(`${base}/id-image-url`, { method: 'POST' })
+      setIdImageUrl(urls.url)
+      setSelfieUrl(urls.selfieUrl)
+      if (submission.selfie && !urls.selfieUrl) setErrors(['The selfie is not available, ask user to re-upload'])
     } catch (error) {
       setIdImageUrl(null)
-      setErrors(error instanceof ApiError && error.status === 409 ? ['ID image changed, ask user to re-upload'] : errorMessages(error))
+      setSelfieUrl(null)
+      setErrors(error instanceof ApiError && error.status === 409 ? ['An image changed, ask user to re-upload'] : errorMessages(error))
     }
     setBusy(false)
   }
@@ -77,7 +88,10 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
     } catch (error) {
       const isConflict = error instanceof ApiError && error.status === 409
       setConflict(isConflict)
-      if (isConflict) setIdLoaded(false) // the profile changed: the admin must look at the ID again before approving
+      if (isConflict) { // the profile changed: the admin must look at the ID and selfie again before approving
+        setIdLoaded(false)
+        setSelfieLoaded(false)
+      }
       setErrors(errorMessages(error))
       setBusy(false)
     }
@@ -124,15 +138,33 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
         </div>
       )}
 
+      {submission.selfie ? (
+        <p className="mt-3">Asked to: <span className="font-medium">{submission.selfie.poseText}</span></p>
+      ) : (
+        <p className="mt-3 font-medium">No selfie (submitted before selfies were required)</p>
+      )}
+
       {idImageUrl && (
-        <img
-          key={idImageUrl}
-          src={idImageUrl}
-          alt={`ID document of ${name}`}
-          onLoad={() => setIdLoaded(true)}
-          onError={() => setErrors(['The ID image could not be loaded. Try View ID again.'])}
-          className="mt-3 max-h-96 w-full rounded-lg border border-line object-contain"
-        />
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <img
+            key={idImageUrl}
+            src={idImageUrl}
+            alt={`ID document of ${name}`}
+            onLoad={() => setIdLoaded(true)}
+            onError={() => setErrors(['The ID image could not be loaded. Try View ID again.'])}
+            className="max-h-96 w-full rounded-lg border border-line object-contain"
+          />
+          {selfieUrl && (
+            <img
+              key={selfieUrl}
+              src={selfieUrl}
+              alt={`Selfie of ${name}`}
+              onLoad={() => setSelfieLoaded(true)}
+              onError={() => setErrors(['The selfie could not be loaded. Try View ID and selfie again.'])}
+              className="max-h-96 w-full rounded-lg border border-line object-contain"
+            />
+          )}
+        </div>
       )}
 
       {asking && (
@@ -151,7 +183,7 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary" disabled={busy} onClick={viewId}>View ID</button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={viewId}>{submission.selfie ? 'View ID and selfie' : 'View ID'}</button>
         {asking ? (
           <>
             <button type="button" className="btn" disabled={busy} onClick={confirm}>{asking === 'ban' ? 'Confirm ban' : 'Confirm reject'}</button>
@@ -159,8 +191,8 @@ function SubmissionCard({ submission, onDone, onReload }: { submission: Submissi
           </>
         ) : (
           <>
-            {/* Approving without having seen the ID is not allowed: wait until the picture has really loaded. */}
-            <button type="button" className="btn" disabled={busy || !idLoaded} onClick={() => review('approve', { seenUpdatedAt: updatedAt })}>Approve</button>
+            {/* Approving without having seen the ID and selfie is not allowed: wait until the pictures have really loaded. */}
+            <button type="button" className="btn" disabled={busy || !seen} onClick={() => review('approve', { seenUpdatedAt: updatedAt })}>Approve</button>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => setAsking('reject')}>Reject</button>
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => setAsking('ban')}>Ban</button>
           </>

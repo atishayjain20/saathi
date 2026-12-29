@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { api, errorMessages, type IdType, type User } from '../api'
+import { api, ApiError, errorMessages, type IdType, type User } from '../api'
 import { useAuth } from '../auth'
 import { AlertIcon } from '../components'
 import { uploadImage, validateImageFile } from '../image'
 import { ID_TYPES } from '../labels'
 import PushPrompt from '../PushPrompt'
+import SelfieCamera from './SelfieCamera'
 import { sanitizeLast4 } from '../validation'
 
 const UIDAI_URL = 'https://myaadhaar.uidai.gov.in/'
@@ -13,8 +14,10 @@ export default function Verify() {
   const { user, setUser } = useAuth()
   const [idType, setIdType] = useState<IdType>('AADHAAR_MASKED')
   const [image, setImage] = useState<File | null>(null)
+  const [selfie, setSelfie] = useState<File | null>(null)
+  const [selfieStep, setSelfieStep] = useState(0) // a new number starts the selfie step again, with a new pose
   const [last4, setLast4] = useState('')
-  const [errors, setErrors] = useState<{ image?: string; last4?: string }>({})
+  const [errors, setErrors] = useState<{ image?: string; last4?: string; selfie?: string }>({})
   const [formErrors, setFormErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
 
@@ -27,19 +30,27 @@ export default function Verify() {
     const found: typeof errors = {}
     if (!image) found.image = 'Choose a photo or scan of your ID.'
     if (last4.length !== 4) found.last4 = 'Enter exactly the last 4 characters of the ID number.'
+    if (!selfie) found.selfie = 'Take a live selfie.'
     setErrors(found)
     setFormErrors([])
-    if (found.image || found.last4) {
-      document.getElementById(found.image ? 'idImage' : 'last4')?.focus()
+    if (found.image || found.last4 || found.selfie) {
+      document.getElementById(found.image ? 'idImage' : found.last4 ? 'last4' : 'selfie-action')?.focus()
       return
     }
     setBusy(true)
     try {
+      const selfieKey = await uploadImage(selfie!, '/me/id-verification/selfie-upload-url')
       const idImageKey = await uploadImage(image!, '/me/id-verification/upload-url')
-      setUser(await api<User>('/me/id-verification', { method: 'POST', body: { idType, idLast4: last4, idImageKey } }))
+      setUser(await api<User>('/me/id-verification', { method: 'POST', body: { idType, idLast4: last4, idImageKey, selfieKey } }))
       setImage(null)
+      setSelfie(null)
       setLast4('')
     } catch (e) {
+      // Any 409 restarts the selfie step; the usual cause is a lost pose ("Take your selfie again"), and a new pose is cheap.
+      if (e instanceof ApiError && e.status === 409) {
+        setSelfie(null)
+        setSelfieStep((step) => step + 1)
+      }
       setFormErrors(errorMessages(e))
     } finally {
       setBusy(false)
@@ -130,6 +141,16 @@ export default function Verify() {
             <p id="last4-hint" className="hint">We never store your full ID number, only these 4 characters.</p>
             {errors.last4 && <p id="last4-error" className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors.last4}</p>}
           </div>
+
+          <SelfieCamera
+            key={selfieStep}
+            error={errors.selfie}
+            disabled={busy}
+            onChange={(photo) => {
+              setSelfie(photo)
+              setErrors((prev) => ({ ...prev, selfie: undefined }))
+            }}
+          />
 
           {formErrors.length > 0 && (
             <div role="alert" className="error">

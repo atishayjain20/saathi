@@ -18,6 +18,7 @@ const pending = (userId: string, name: string | null, over = {}) => ({
   submittedAt: '2027-01-02T10:00:00.000Z',
   updatedAt: UPDATED_AT,
   duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
+  selfie: { pose: 'THUMBS_UP', poseText: 'Give a thumbs up beside your face' },
   ...over,
 })
 
@@ -29,7 +30,9 @@ function listPending(items = [pending('u1', 'Asha Rao'), pending('u2', 'Meera Na
       seen.calls++
       return HttpResponse.json(items)
     }),
-    http.post(`${API}/admin/verifications/:id/id-image-url`, ({ params }) => HttpResponse.json({ url: `${API}/id/${params.id}.jpg` })),
+    http.post(`${API}/admin/verifications/:id/id-image-url`, ({ params }) =>
+      HttpResponse.json({ url: `${API}/id/${params.id}.jpg`, selfieUrl: `${API}/selfie/${params.id}.jpg` }),
+    ),
   )
   return seen
 }
@@ -37,11 +40,13 @@ function listPending(items = [pending('u1', 'Asha Rao'), pending('u2', 'Meera Na
 const card = (name: string) => within(screen.getByRole('article', { name }))
 const waitForCard = (name: string) => screen.findByRole('article', { name })
 
-/** Open the ID image in the card and let it "finish loading" (jsdom never loads images itself). */
+/** Open the images in the card and let them "finish loading" (jsdom never loads images itself). A card with no selfie shows only the ID. */
 async function viewId(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(card(name).getByRole('button', { name: /view id/i }))
   const image = await card(name).findByRole('img', { name: /id document/i })
   fireEvent.load(image)
+  const selfie = card(name).queryByRole('img', { name: /selfie/i })
+  if (selfie) fireEvent.load(selfie)
   return image
 }
 
@@ -80,8 +85,66 @@ describe('Admin: ID verifications', () => {
     expect(card('Meera Nair').queryByRole('img', { name: /id document/i })).not.toBeInTheDocument()
   })
 
-  it('keeps Approve disabled until the ID image has really loaded', async () => {
+  it('shows the pose the user was asked to do, and says so when there is no selfie (submitted before selfies were required)', async () => {
+    listPending([pending('u1', 'Asha Rao'), pending('u2', 'Meera Nair', { selfie: null })])
+    renderApp('/admin/verifications')
+    expect(await waitForCard('Asha Rao')).toHaveTextContent('Asked to: Give a thumbs up beside your face')
+    expect(card('Meera Nair').getByText('No selfie (submitted before selfies were required)')).toBeInTheDocument()
+    expect(card('Meera Nair').queryByText(/asked to/i)).not.toBeInTheDocument()
+    expect(card('Asha Rao').queryByText(/no selfie/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the selfie next to the ID image in the same card', async () => {
     listPending()
+    const user = userEvent.setup()
+    renderApp('/admin/verifications')
+    await waitForCard('Asha Rao')
+    await user.click(card('Asha Rao').getByRole('button', { name: /view id and selfie/i }))
+    expect(await card('Asha Rao').findByRole('img', { name: /selfie of asha rao/i })).toHaveAttribute('src', `${API}/selfie/u1.jpg`)
+    expect(card('Asha Rao').getByRole('img', { name: /id document/i })).toHaveAttribute('src', `${API}/id/u1.jpg`)
+    expect(card('Meera Nair').queryByRole('img', { name: /selfie/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps Approve disabled until the selfie has loaded too, not only the ID', async () => {
+    listPending()
+    const user = userEvent.setup()
+    renderApp('/admin/verifications')
+    await waitForCard('Asha Rao')
+    await user.click(card('Asha Rao').getByRole('button', { name: /view id/i }))
+    fireEvent.load(await card('Asha Rao').findByRole('img', { name: /id document/i }))
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeDisabled() // ID loaded, selfie not yet
+    fireEvent.load(card('Asha Rao').getByRole('img', { name: /selfie/i }))
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeEnabled()
+  })
+
+  it('keeps Approve disabled and says why when the selfie is expected but the server sends no link', async () => {
+    listPending()
+    server.use(http.post(`${API}/admin/verifications/u1/id-image-url`, () => HttpResponse.json({ url: `${API}/id/u1.jpg`, selfieUrl: null })))
+    const user = userEvent.setup()
+    renderApp('/admin/verifications')
+    await waitForCard('Asha Rao')
+    await user.click(card('Asha Rao').getByRole('button', { name: /view id/i }))
+    fireEvent.load(await card('Asha Rao').findByRole('img', { name: /id document/i }))
+    expect(await card('Asha Rao').findByRole('alert')).toHaveTextContent(/selfie is not available/i)
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeDisabled()
+  })
+
+  it('approves a request with no selfie once the ID has loaded', async () => {
+    listPending([pending('u1', 'Asha Rao', { selfie: null })])
+    server.use(
+      http.post(`${API}/admin/verifications/u1/id-image-url`, () => HttpResponse.json({ url: `${API}/id/u1.jpg`, selfieUrl: null })),
+    )
+    const user = userEvent.setup()
+    renderApp('/admin/verifications')
+    await waitForCard('Asha Rao')
+    await viewId(user, 'Asha Rao')
+    expect(card('Asha Rao').queryByRole('img', { name: /selfie/i })).not.toBeInTheDocument()
+    expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeEnabled()
+  })
+
+  it('keeps Approve disabled until the ID image has really loaded (a request with no selfie needs only the ID)', async () => {
+    listPending([pending('u1', 'Asha Rao', { selfie: null }), pending('u2', 'Meera Nair')])
+    server.use(http.post(`${API}/admin/verifications/u1/id-image-url`, () => HttpResponse.json({ url: `${API}/id/u1.jpg`, selfieUrl: null })))
     const user = userEvent.setup()
     renderApp('/admin/verifications')
     await waitForCard('Asha Rao')
@@ -101,7 +164,7 @@ describe('Admin: ID verifications', () => {
     await viewId(user, 'Asha Rao')
     server.use(http.post(`${API}/admin/verifications/u1/id-image-url`, () => HttpResponse.json({ message: 'changed' }, { status: 409 })))
     await user.click(card('Asha Rao').getByRole('button', { name: /view id/i }))
-    expect(await card('Asha Rao').findByRole('alert')).toHaveTextContent('ID image changed, ask user to re-upload')
+    expect(await card('Asha Rao').findByRole('alert')).toHaveTextContent('An image changed, ask user to re-upload')
     expect(card('Asha Rao').getByRole('button', { name: /approve/i })).toBeDisabled()
   })
 

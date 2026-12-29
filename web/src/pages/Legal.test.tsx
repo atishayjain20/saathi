@@ -22,7 +22,7 @@ describe('Legal pages', () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')
     for (const text of [
-      'removes your profile (including your interests, habits, prompt answers and Instagram username), photo, ID image and ID details, phone number and notifications',
+      'removes your profile (including your interests, habits, prompt answers and Instagram username), photo, selfie, ID image and ID details, phone number and notifications',
       'likes and skips are removed',
       'chat messages and trip notes are blanked, and your open chats are closed for the other person',
       'trips are closed and your matches end',
@@ -102,10 +102,25 @@ describe('Legal pages', () => {
     }
   })
 
+  it('privacy policy covers the selfie: collected for ID checks, admins only through expiring logged links, kept while active, deleted with the account, no face matching', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'A selfie you take live with your front camera when you verify your ID, and the hand pose we asked for.',
+      'Our admins use the selfie to check that the person who sent the ID is the person in the ID photo and your profile.',
+      'Only our admins can see your ID image, ID number and selfie. They see the images through links that stop working after 60 seconds, and every view is written to a log.',
+      'Your ID image and selfie are kept while your account is active and are deleted when you delete your account.',
+      'We do not use software to match faces. A person looks at the selfie.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+    expect(main).not.toHaveTextContent(/similarity|face template|score/i)
+  })
+
   it('privacy policy says who sees what: phone only when shared, ID image only admins', async () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')
-    expect(main).toHaveTextContent(/only our admins can see your id image/i)
+    expect(main).toHaveTextContent(/only our admins can see your id image, id number and selfie/i)
     expect(main).toHaveTextContent(/phone number is shown to another person only when you choose to share it/i)
   })
 })

@@ -54,7 +54,7 @@ Account: personal developer account. New personal accounts must run a **closed t
 | Name | Yes | No | App functionality | Required |
 | Date of birth (Personal info → Other) | Yes | No | Account management (18+ check) | Required |
 | Gender (Personal info → Other) | Yes | No | App functionality (matching) | Required |
-| Photos | Yes | No | App functionality | Optional |
+| Photos | Yes | No | App functionality (profile photo); fraud prevention (live selfie for ID checks, seen only by admins) | Optional (the selfie is required to like others) |
 | Personal info → User IDs: Instagram username | Yes | No | App functionality (shown only to matches) | Optional |
 | Personal info → Other info: travel style, interests, sleep, smoking and drinking habits | Yes | No | App functionality (shown on the profile, orders the deck) | Optional |
 | Other info: ID type, masked ID number, ID image | Yes | No | Fraud prevention, security | Required to like others |
@@ -90,6 +90,7 @@ No contacts, financial info, health, web history or advertising IDs are collecte
 - **Foreground service declaration** (App content, needed for targetSdk 34+): type `location`, use case "User-initiated location sharing". Description: "The user taps Share live location in a chat, group or Settings, chooses 1, 4 or 8 hours, and Saathi sends their location to the people they chose until the time ends or they tap Stop in the app or notification." Impact if interrupted: "The chosen people stop receiving updates and see the time of the last update; the user can start again." Video: tap Share, choose a duration, disclosure, permission prompt, notification, Stop. Submit it, the Data safety change and the content rating change with the first AAB that contains live location, on any track.
 - **No background location declaration** is needed: the app never asks for `ACCESS_BACKGROUND_LOCATION`. If a reviewer calls 8 hours "equivalent to background", drop the choices to 1 and 4 hours.
 - **Live location is off by default** (`LIVE_LOCATION_ENABLED=false` in Render). Turn it on for the closed test after the forms are submitted.
+- **Camera permission** is used only for the live selfie in ID verification (front camera, no gallery). It is asked when the user taps Start camera. No Play permission form is needed; mention the selfie in the Data safety "Photos" row with the first AAB that has it.
 - **Notification permission** is asked only after the user taps "Turn on", never at app start. No Play permission form is needed for it.
 - **Release build needs `google-services.json`** (see `deploy/README.md`, Push notifications).
 - **Every web change needs a new AAB** with a higher `versionCode`: the app does not update itself.
