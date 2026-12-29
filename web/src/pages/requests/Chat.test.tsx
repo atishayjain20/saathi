@@ -153,12 +153,20 @@ describe('Chat', () => {
 
   it('offers "Load earlier" after a full page and prepends the older messages using before=<oldest id>', async () => {
     const full = Array.from({ length: 50 }, (_, i) => chatMessage(`m${i + 51}`, `Newer ${i + 51}`))
-    const asked = serveChat(detail(), [full, [chatMessage('m50', 'Much older')]])
+    const asked = serveChat(detail())
+    // Answer by URL, not call order: a socket reconnect can reload the latest page at any time.
+    server.use(
+      http.get(`${API}/requests/r1/messages`, ({ request: req }) => {
+        const url = new URL(req.url)
+        asked.messageUrls.push(url)
+        return HttpResponse.json(url.searchParams.has('before') ? [chatMessage('m50', 'Much older')] : full)
+      }),
+    )
     const user = userEvent.setup()
     await openChat()
     await user.click(await screen.findByRole('button', { name: 'Load earlier' }))
     expect(await screen.findByText('Much older')).toBeInTheDocument()
-    expect(asked.messageUrls[1].searchParams.get('before')).toBe('m51')
+    expect(asked.messageUrls.find((url) => url.searchParams.has('before'))?.searchParams.get('before')).toBe('m51')
     const items = within(screen.getByRole('list', { name: 'Messages' })).getAllByRole('listitem')
     expect(items).toHaveLength(51)
     expect(items[0]).toHaveTextContent('Much older')
