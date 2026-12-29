@@ -8,8 +8,8 @@ type Session = Awaited<ReturnType<typeof loginVerified>>;
 describe('reviews (e2e)', () => {
   let ctx: TestContext;
   let route: { sourceCityId: number; destCityId: number };
-  const day = (offset: number) => addDays(todayIST(), offset);
-  const date = (offset: number) => new Date(`${day(offset)}T00:00:00Z`);
+  const day = (offset: number, now = new Date()) => addDays(todayIST(now), offset);
+  const date = (offset: number, now = new Date()) => new Date(`${day(offset, now)}T00:00:00Z`);
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -26,10 +26,10 @@ describe('reviews (e2e)', () => {
   const review = (who: Session, requestId: string, body: object) => api(who).post(`/requests/${requestId}/review`).send(body);
   const user = (name: string) => loginVerified(ctx, { gender: 'FEMALE', name });
 
-  // A match straight in the database: `owner` owns the trip, `sender` completed the match. The trip ended `endedDaysAgo` days ago.
-  async function seedMatch(sender: Session, owner: Session, { endedDaysAgo = 2, chatted = true } = {}) {
+  // A match straight in the database: `owner` owns the trip, `sender` completed the match. The trip ended `endedDaysAgo` days before `now`.
+  async function seedMatch(sender: Session, owner: Session, { endedDaysAgo = 2, chatted = true, now = new Date() } = {}) {
     const trip = await ctx.prisma.trip.create({
-      data: { ownerId: owner.user.id, ...route, dateFrom: date(-endedDaysAgo - 3), dateTo: date(-endedDaysAgo), mode: 'BUS', lookingFor: 'ANY' },
+      data: { ownerId: owner.user.id, ...route, dateFrom: date(-endedDaysAgo - 3, now), dateTo: date(-endedDaysAgo, now), mode: 'BUS', lookingFor: 'ANY' },
     });
     const request = await ctx.prisma.request.create({ data: { tripId: trip.id, fromUserId: sender.user.id, toUserId: owner.user.id, status: 'ACCEPTED' } });
     if (chatted) {
@@ -380,6 +380,9 @@ describe('reviews (e2e)', () => {
     // Each explicit sweep runs 11 minutes after the last one, so the 10-minute throttle never blocks it.
     let clock = Date.now();
     const sweep = () => reviews().sweepPrompts(new Date((clock += 11 * MINUTE)));
+    // Seed relative to the next sweep's IST day: the sweep clock runs ahead of real time and can cross midnight.
+    const seed = (sender: Session, owner: Session, options: { endedDaysAgo?: number; chatted?: boolean } = {}) =>
+      seedMatch(sender, owner, { ...options, now: new Date(clock + 11 * MINUTE) });
     const pushesFor = (requestId: string) => ctx.pushes.filter((sent) => sent.push.url === `chat/${requestId}`);
     const promptedAt = async (requestId: string) => (await ctx.prisma.request.findUniqueOrThrow({ where: { id: requestId } })).reviewPromptedAt;
 
@@ -391,7 +394,7 @@ describe('reviews (e2e)', () => {
 
     it('pushes each person once with the other first name, and never again for the same trip', async () => {
       const [a, b] = [await user('Asha Rao'), await user('Bina Shah')];
-      const requestId = await seedMatch(a, b, { endedDaysAgo: 1 });
+      const requestId = await seed(a, b, { endedDaysAgo: 1 });
 
       await sweep();
 
@@ -406,10 +409,10 @@ describe('reviews (e2e)', () => {
 
     it('leaves out trips not over yet, trips past the 14-day window, and chats with one silent side (claimed, no push)', async () => {
       const [a, b] = [await user('Asha'), await user('Bina')];
-      const today = await seedMatch(a, b, { endedDaysAgo: 0 });
-      const old = await seedMatch(a, b, { endedDaysAgo: 15 });
-      const edge = await seedMatch(a, b, { endedDaysAgo: 14 });
-      const silent = await seedMatch(a, b, { endedDaysAgo: 2, chatted: false });
+      const today = await seed(a, b, { endedDaysAgo: 0 });
+      const old = await seed(a, b, { endedDaysAgo: 15 });
+      const edge = await seed(a, b, { endedDaysAgo: 14 });
+      const silent = await seed(a, b, { endedDaysAgo: 2, chatted: false });
 
       await sweep();
 
@@ -424,11 +427,11 @@ describe('reviews (e2e)', () => {
 
     it('skips the person who already reviewed, and never pushes about a demo, banned, deleted or blocked person', async () => {
       const [a, b, banned, blocker, blocked] = await Promise.all(['Asha', 'Bina', 'Bad', 'Blocker', 'Blocked'].map(user));
-      const reviewed = await seedMatch(a, b);
+      const reviewed = await seed(a, b);
       await ctx.prisma.review.create({ data: { requestId: reviewed, reviewerId: a.user.id, revieweeId: b.user.id, stars: 5 } });
-      const withBanned = await seedMatch(a, banned);
+      const withBanned = await seed(a, banned);
       await ctx.prisma.user.update({ where: { id: banned.user.id }, data: { bannedAt: new Date() } });
-      const withBlocked = await seedMatch(blocker, blocked);
+      const withBlocked = await seed(blocker, blocked);
       await ctx.prisma.block.create({ data: { blockerId: blocker.user.id, blockedId: blocked.user.id } });
 
       await sweep();
@@ -440,7 +443,7 @@ describe('reviews (e2e)', () => {
 
     it('sends one push per person when two server instances sweep at the same time', async () => {
       const [a, b] = [await user('Asha'), await user('Bina')];
-      const requestId = await seedMatch(a, b);
+      const requestId = await seed(a, b);
       const another = new ReviewsService(ctx.prisma, ctx.app.get(PushService));
       // Both sweeps read the request before either claims it, which is the race the claim must settle.
       const realFindMany = ctx.prisma.request.findMany.bind(ctx.prisma.request);
@@ -466,7 +469,7 @@ describe('reviews (e2e)', () => {
 
     it('starts when someone opens Chats, and the list still answers 200', async () => {
       const [a, b] = [await user('Asha'), await user('Bina')];
-      const requestId = await seedMatch(a, b);
+      const requestId = await seedMatch(a, b); // this sweep runs at real time, not on the test clock
       (reviews() as unknown as { lastSweepAt: number }).lastSweepAt = 0;
 
       await api(a).get('/requests').expect(200);
