@@ -57,9 +57,11 @@ Account: personal developer account. New personal accounts must run a **closed t
 | Photos | Yes | No | App functionality | Optional |
 | Other info: ID type, masked ID number, ID image | Yes | No | Fraud prevention, security | Required to like others |
 | Messages (in-app messages) | Yes | No* | App functionality | Optional |
-| Other user-generated content (trips, bio, reports, trip ratings and rating comments) | Yes | No | App functionality, safety | Optional |
+| Other user-generated content (trips, group trip membership, bio, reports, trip ratings and rating comments) | Yes | No | App functionality, safety | Optional |
 | App interactions (likes, skips) | Yes | No | App functionality | Optional |
 | Device or other IDs (push token or browser push address) | Yes | No (Firebase Cloud Messaging is a service provider) | App functionality (notifications) | Optional (only after the user turns on notifications) |
+
+Group chat messages are collected and not shared (they never go to Gemini).
 
 \* Messages sent to demo profiles go to Google Gemini to write the reply. Google's free tier may use them to improve its products, which counts as **sharing** under Play's rules. Mark "Messages → Shared" (purpose: app functionality) to be safe.
 

@@ -34,10 +34,13 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 | BR-15 | Admin panel: ID verification queue, reports queue, ban or unban, audit log. |
 | BR-16 | Legal: privacy policy, terms, 18+ confirmation, account deletion, grievance officer contact. |
 | BR-17 | Language: English. Market: India. Price: free. |
+| BR-18 | Push notifications (web and Android app) for new matches, chat messages, ID results, rate-your-trip reminders, group join requests and decisions, and group messages; first name or group destination only, never message text or phone numbers. |
+| BR-19 | Post-trip ratings: 1-5 stars and an optional comment read only by the Saathi team; average shown from 3 ratings; ratings of 1 or 2 stars go to an admin. |
+| BR-20 | Group trips: a verified host turns a trip into a group (max 6); verified travellers ask to join; the host approves or declines (final); one group chat; no phone sharing in groups. |
 
 ### Out of scope (later phases)
 
-Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, ratings, group trips of 3+, SOS and live location, Android or iOS native apps, Hindi, push notifications on phones.
+Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, SOS and live location, native iOS app, Hindi.
 
 ## 3. ID data rules
 
