@@ -38,6 +38,8 @@ export interface Trip {
   lookingFor: LookingFor
   note: string | null
   status: 'OPEN' | 'CLOSED'
+  /** Set once the host made this a group trip; null for a solo trip. Absent on a trip saved on a guest's phone. */
+  group?: { memberCount: number; pendingCount: number } | null
 }
 /** A request is a match: it exists only after two people liked each other's trips. */
 export type RequestStatus = 'ACCEPTED' | 'CANCELLED'
@@ -64,6 +66,8 @@ export interface DeckItem {
   lookingFor: LookingFor
   note: string | null
   owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; bio: string | null; photoUrl: string | null; verified: boolean; rating: Rating }
+  /** Set when this card is a group trip: people ask to join it instead of liking it. Counts only, never names. */
+  group: { memberCount: number; maxMembers: number; genderCounts: Record<Gender, number> } | null
 }
 export interface DeckPage {
   items: DeckItem[]
@@ -95,6 +99,27 @@ export interface ChatMessage {
   body: string | null
   deleted?: boolean
   createdAt: string
+}
+/** A group trip is the host's trip with up to 6 people. A group lives and ends with its trip. */
+export interface GroupItem {
+  tripId: string
+  trip: { sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
+  host: { id: string; name: string | null; photoUrl: string | null }
+  memberCount: number
+  maxMembers: number
+  myStatus: 'MEMBER' | 'PENDING'
+  isHost: boolean
+  ended: boolean
+  /** Join requests waiting; 0 unless I am the host. */
+  pendingCount: number
+  /** Group messages I have not read (up to 99); 0 when the group ended or my request is pending. */
+  unreadCount: number
+  lastMessage: ChatMessage | null
+}
+export interface GroupDetail extends Omit<GroupItem, 'lastMessage'> {
+  members: (OtherUser & { isHost: boolean })[]
+  /** Host only (else empty): the full card profile of each requester, so the host can decide. */
+  pending: { user: DeckItem['owner']; requestedAt: string }[]
 }
 export interface Tokens {
   accessToken: string

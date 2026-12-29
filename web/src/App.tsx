@@ -21,6 +21,7 @@ import MyTrips from './pages/trips/MyTrips'
 import Search from './pages/trips/Search'
 import Requests from './pages/requests/Requests'
 import Chat from './pages/requests/Chat'
+import GroupChat from './pages/groups/GroupChat'
 import Notifications from './pages/Notifications'
 import Settings from './pages/Settings'
 import { Privacy, Terms } from './pages/Legal'
@@ -140,10 +141,14 @@ function Layout() {
   }, [userId])
   const navigate = useNavigate()
   useEffect(() => onPushTap(navigate), [navigate]) // Android app: a tap on a notification opens its page
-  // A chat fills the screen between the top bar and the message box, and only its message list scrolls.
+  // A chat (1:1 or a group) fills the screen between the top bar and the message box, and only its message list scrolls.
   // `relative` so that sr-only text (absolutely positioned) is clipped with the rest instead of stretching the page.
-  const onChat = useMatch('/chat/:requestId') !== null
-  const unreadChats = useRealtime().notifications?.unreadCount ?? 0 // every notification is chat activity, so this is the same count as the bell
+  const onMatchChat = useMatch('/chat/:requestId') !== null
+  const onGroupChat = useMatch('/groups/:tripId') !== null
+  const onChat = onMatchChat || onGroupChat
+  const { notifications, groups } = useRealtime()
+  // 1:1 unread (every notification is chat activity, so this is the bell's count), plus group unread, plus the join requests waiting for me as host.
+  const unreadChats = (notifications?.unreadCount ?? 0) + (groups ?? []).reduce((sum, group) => sum + group.unreadCount + (group.isHost ? group.pendingCount : 0), 0)
   // The profile hub and the pages under it all belong to the Profile tab.
   const onProfileArea = ['/me', '/profile', '/verify', '/settings'].includes(pathname)
   // Landing and Login stand alone for a guest; a signed-in visitor on the landing page still needs the tabs.
@@ -255,6 +260,7 @@ export function AppRoutes() {
               <Route path="/search" element={<Search />} />
               <Route path="/requests" element={<Requests />} />
               <Route path="/chat/:requestId" element={<Chat />} />
+              <Route path="/groups/:tripId" element={<GroupChat />} />
               <Route path="/notifications" element={<Notifications />} />
             </Route>
             <Route element={<RequireAdmin />}>

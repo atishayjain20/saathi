@@ -63,6 +63,8 @@ function setup(user: object | null = userRow()) {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    trip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]), findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -71,7 +73,7 @@ function setup(user: object | null = userRow()) {
     createAdminViewUrl: jest.fn().mockResolvedValue('https://id-image'),
     assertIdImageUnchanged: jest.fn().mockResolvedValue(undefined),
   };
-  const realtime = { disconnectUser: jest.fn() };
+  const realtime = { disconnectUser: jest.fn(), emit: jest.fn() };
   const config = { getOrThrow: () => SECRET };
   const push = { notify: jest.fn() };
   return { prisma, storage, realtime, push, service: new AdminService(prisma as never, storage as never, realtime as never, config as never, push as never) };
@@ -474,6 +476,50 @@ describe('AdminService.ban and unban', () => {
     expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
   });
 
+  describe('group trips', () => {
+    it('removes the banned user from every group (MEMBER and PENDING rows become REMOVED) and closes the open group trips they host, in the ban transaction', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findMany.mockResolvedValue([]); // no other account on the same number
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(prisma.tripMember.updateManyAndReturn.mock.calls[0][0]).toEqual({
+        where: { userId: { in: [USER_ID] }, status: { in: ['MEMBER', 'PENDING'] } },
+        data: { status: 'REMOVED' },
+        select: { tripId: true, userId: true },
+      });
+      expect(prisma.trip.updateMany).toHaveBeenCalledWith({ where: { ownerId: { in: [USER_ID] }, isGroup: true, status: 'OPEN' }, data: { status: 'CLOSED' } });
+      expect(prisma.tripMember.updateManyAndReturn.mock.calls[1][0]).toMatchObject({ where: { status: 'PENDING', trip: { isGroup: true, ownerId: { in: [USER_ID] } } }, data: { status: 'DECLINED' } });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('does the same for every other account banned with the same phone', async () => {
+      const { service, prisma } = setup();
+      prisma.user.findMany.mockResolvedValue([{ id: 'sibling-1' }]);
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(prisma.tripMember.updateManyAndReturn.mock.calls[0][0].where.userId).toEqual({ in: [USER_ID, 'sibling-1'] });
+    });
+
+    it('after the commit, tells the people of each affected group; the ban is not named', async () => {
+      const { service, prisma, realtime } = setup();
+      prisma.tripMember.updateManyAndReturn.mockResolvedValueOnce([{ tripId: 'g1', userId: USER_ID }]).mockResolvedValue([]);
+      prisma.tripMember.findMany.mockResolvedValue([{ tripId: 'g1', userId: 'host' }]);
+
+      await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+      expect(realtime.emit).toHaveBeenCalledWith(['host', USER_ID], 'group-updated', { tripId: 'g1' });
+      expect(JSON.stringify(realtime.emit.mock.calls)).not.toMatch(/Harassment|ban/i);
+    });
+
+    it('a ban that fails (admin target) changes no group', async () => {
+      const { service, prisma } = setup(userRow({ role: 'ADMIN' }));
+      await expect(service.ban(ADMIN_ID, USER_ID, 'because')).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.tripMember.updateManyAndReturn).not.toHaveBeenCalled();
+    });
+  });
+
   it('refuses to ban an admin', async () => {
     const { service, prisma } = setup(userRow({ role: 'ADMIN' }));
     await expect(service.ban(ADMIN_ID, USER_ID, 'because')).rejects.toBeInstanceOf(ConflictException);
@@ -580,6 +626,8 @@ describe('AdminService.listReports and resolveReport', () => {
     expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
     expect(prisma.report.updateMany.mock.calls[0][0].data.status).toBe('ACTIONED');
     expect(audit(prisma).map((a: { action: string }) => a.action)).toEqual(['USER_BANNED', 'REPORT_RESOLVED']);
+    // The groups too: a ban through a report removes the user from every group.
+    expect(prisma.tripMember.updateManyAndReturn.mock.calls[0][0].data).toEqual({ status: 'REMOVED' });
   });
 
   it('answers 409 and does nothing else when another admin resolved the report first (0 rows updated)', async () => {
@@ -685,6 +733,8 @@ describe('AdminService.listReviews and resolveReview', () => {
     expect(prisma.review.updateMany.mock.calls[0][0].data.hiddenAt).toBeUndefined();
     expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
     expect(audit(prisma).map((a: { action: string }) => a.action)).toEqual(['USER_BANNED', 'REVIEW_RESOLVED']);
+    // The groups too: a ban through a review removes the user from every group.
+    expect(prisma.tripMember.updateManyAndReturn.mock.calls[0][0].data).toEqual({ status: 'REMOVED' });
   });
 
   it('answers 409 and does nothing else when another admin checked it first (0 rows updated)', async () => {

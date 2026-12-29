@@ -82,6 +82,14 @@ enum SwipeAction {
   PASS
 }
 
+enum TripMemberStatus {
+  PENDING // asked to join, waiting for the host
+  MEMBER // in the group (the host has a MEMBER row from the moment the trip becomes a group)
+  DECLINED // the host said no, the group filled up, a block or the end of the group closed the request
+  LEFT // left or withdrew; also set when the account is deleted
+  REMOVED // removed by the host, by a block with the host, or by a ban
+}
+
 enum AuditAction {
   ID_IMAGE_VIEWED
   ID_APPROVED
@@ -104,55 +112,57 @@ model City {
 }
 
 model User {
-  id                 String             @id @default(uuid())
+  id                   String             @id @default(uuid())
   // Null once the account is deleted, so the number can sign up again.
-  phone              String?            @unique
+  phone                String?            @unique
   // Keyed hash (HMAC-SHA256 with PHONE_HASH_SECRET) of the phone. Kept after deletion so a later ban still reaches the number.
-  phoneHash          String?
-  name               String?
-  dob                DateTime?          @db.Date
-  gender             Gender?
-  homeCityId         Int?
-  homeCity           City?              @relation(fields: [homeCityId], references: [id])
-  languages          String[]
-  bio                String?
-  photoKey           String?
+  phoneHash            String?
+  name                 String?
+  dob                  DateTime?          @db.Date
+  gender               Gender?
+  homeCityId           Int?
+  homeCity             City?              @relation(fields: [homeCityId], references: [id])
+  languages            String[]
+  bio                  String?
+  photoKey             String?
   // ETag of the file when it was attached. A different ETag later means the file was swapped.
-  photoEtag          String?
-  role               Role               @default(USER)
-  verificationStatus VerificationStatus @default(NONE)
-  idType             IdType?
-  idNumberMasked     String?
-  idImageKey         String?
-  idImageEtag        String?
-  idSubmittedAt      DateTime?
+  photoEtag            String?
+  role                 Role               @default(USER)
+  verificationStatus   VerificationStatus @default(NONE)
+  idType               IdType?
+  idNumberMasked       String?
+  idImageKey           String?
+  idImageEtag          String?
+  idSubmittedAt        DateTime?
   // Shown to the user when the founders reject their ID.
-  rejectionReason    String?
-  bannedAt           DateTime?
-  banReason          String?
-  deletedAt          DateTime?
+  rejectionReason      String?
+  bannedAt             DateTime?
+  banReason            String?
+  deletedAt            DateTime?
   // Keyed hash (HMAC-SHA256 with PHONE_HASH_SECRET) of ID type, last 4 and date of birth, set when a user with ID details is banned.
   // Kept after deletion so the same ID can be recognised on a new number. Cleared on unban.
-  bannedIdFingerprint String?
+  bannedIdFingerprint  String?
   // The same fingerprint taken when the account is deleted, kept 90 days so a ban placed after the deletion can still record it.
   // Read only by id at ban time, so it needs no index. Never sent in a response.
   deletedIdFingerprint String?
-  termsAcceptedAt    DateTime?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
-  refreshTokens      RefreshToken[]
-  trips              Trip[]
-  reportsMade        Report[]           @relation("ReportsMade")
-  reportsReceived    Report[]           @relation("ReportsReceived")
-  reviewsWritten     Review[]           @relation("ReviewsWritten")
-  reviewsReceived    Review[]           @relation("ReviewsReceived")
-  requestsSent       Request[]          @relation("RequestFrom")
-  requestsReceived   Request[]          @relation("RequestTo")
-  messages           Message[]
-  notifications      Notification[]
-  blocksMade         Block[]            @relation("Blocker")
-  blocksReceived     Block[]            @relation("Blocked")
-  pushSubscriptions  PushSubscription[]
+  termsAcceptedAt      DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  refreshTokens        RefreshToken[]
+  trips                Trip[]
+  reportsMade          Report[]           @relation("ReportsMade")
+  reportsReceived      Report[]           @relation("ReportsReceived")
+  reviewsWritten       Review[]           @relation("ReviewsWritten")
+  reviewsReceived      Review[]           @relation("ReviewsReceived")
+  requestsSent         Request[]          @relation("RequestFrom")
+  requestsReceived     Request[]          @relation("RequestTo")
+  messages             Message[]
+  notifications        Notification[]
+  blocksMade           Block[]            @relation("Blocker")
+  blocksReceived       Block[]            @relation("Blocked")
+  pushSubscriptions    PushSubscription[]
+  tripMemberships      TripMember[]
+  groupMessages        GroupMessage[]
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -193,23 +203,27 @@ model BannedPhone {
 }
 
 model Trip {
-  id             String     @id @default(uuid())
+  id             String         @id @default(uuid())
   ownerId        String
-  owner          User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner          User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   sourceCityId   Int
-  sourceCity     City       @relation("TripSource", fields: [sourceCityId], references: [id])
+  sourceCity     City           @relation("TripSource", fields: [sourceCityId], references: [id])
   destCityId     Int
-  destCity       City       @relation("TripDest", fields: [destCityId], references: [id])
-  dateFrom       DateTime   @db.Date
-  dateTo         DateTime   @db.Date
+  destCity       City           @relation("TripDest", fields: [destCityId], references: [id])
+  dateFrom       DateTime       @db.Date
+  dateTo         DateTime       @db.Date
   mode           TripMode
   lookingFor     LookingFor
   note           String?
-  status         TripStatus @default(OPEN)
-  createdAt      DateTime   @default(now())
+  status         TripStatus     @default(OPEN)
+  createdAt      DateTime       @default(now())
   requests       Request[]
-  swipesMade     Swipe[]    @relation("SwipesMade")
-  swipesReceived Swipe[]    @relation("SwipesReceived")
+  swipesMade     Swipe[]        @relation("SwipesMade")
+  swipesReceived Swipe[]        @relation("SwipesReceived")
+  // Set once by the host, with no way back. A closed group trip means the group has ended.
+  isGroup        Boolean        @default(false)
+  members        TripMember[]
+  groupMessages  GroupMessage[]
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -255,6 +269,41 @@ model Request {
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
   @@index([tripId])
+}
+
+// One row per person per group trip, whatever happened. The row is final: nobody can ask to join the same group twice.
+model TripMember {
+  tripId       String
+  trip         Trip             @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       TripMemberStatus
+  // The requester's own trip preference when they asked; approval checks it again against the members of that time. Null on the host's row.
+  lookingFor   LookingFor?
+  // Group messages after this time are unread for this person.
+  lastReadAt   DateTime         @default(now())
+  // The last group-message push to this person, for the 5-minute quiet window.
+  lastPushedAt DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@id([tripId, userId])
+  @@index([userId, status])
+}
+
+model GroupMessage {
+  id        String    @id @default(uuid())
+  tripId    String
+  trip      Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  senderId  String
+  sender    User      @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  // Blanked when the sender deletes their account.
+  body      String
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([tripId, createdAt, id])
+  @@index([senderId, createdAt])
 }
 
 // Private to the swiper: no API returns it (except the swiper's own undo) and the admin panel never reads it.

@@ -39,6 +39,7 @@ function setup(userOverrides = {}) {
       count: jest.fn().mockResolvedValue(0),
     },
     city: { findUnique: jest.fn().mockResolvedValue({ id: 1 }) },
+    tripMember: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(),
   };
   const storage = {
@@ -50,7 +51,7 @@ function setup(userOverrides = {}) {
     get: (name: string) => (name === 'ADMIN_PHONES' ? '+919999999999, +919888888888' : undefined),
     getOrThrow: () => PHONE_SECRET,
   };
-  const realtime = { disconnectUser: jest.fn(), emitCancelled: jest.fn() };
+  const realtime = { disconnectUser: jest.fn(), emitCancelled: jest.fn(), emit: jest.fn() };
   const service = new UsersService(prisma as never, storage as never, config as never, realtime as never);
   const sentData = () => prisma.user.update.mock.calls[0][0].data;
   return { service, prisma, storage, realtime, sentData };
@@ -297,6 +298,8 @@ describe('UsersService.deleteAccount', () => {
       trip: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       request: { updateManyAndReturn: jest.fn().mockResolvedValue(cancelled) },
       message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
+      groupMessage: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
       pushSubscription: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       swipe: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
@@ -407,7 +410,7 @@ describe('UsersService.deleteAccount', () => {
     const order: string[] = [];
     prisma.$transaction.mockImplementation(async () => {
       order.push('commit');
-      return cancelled;
+      return { cancelled, groups: [] };
     });
     storage.deleteUserFiles.mockImplementation(async () => void order.push('files'));
     realtime.emitCancelled.mockImplementation(() => void order.push('emit'));
@@ -418,6 +421,51 @@ describe('UsersService.deleteAccount', () => {
     expect(order).toEqual(['commit', 'files', 'emit', 'disconnect']);
     expect(storage.deleteUserFiles).toHaveBeenCalledWith(USER_ID);
     expect(realtime.disconnectUser).toHaveBeenCalledWith(USER_ID);
+  });
+
+  describe('group trips', () => {
+    it('leaves every group the person is in or has asked to join: MEMBER and PENDING rows become LEFT, in the same transaction', async () => {
+      const { service, tx } = setupDeletion();
+
+      await service.deleteAccount(USER_ID);
+
+      expect(tx.tripMember.updateManyAndReturn.mock.calls[0][0]).toEqual({
+        where: { userId: { in: [USER_ID] }, status: { in: ['MEMBER', 'PENDING'] } },
+        data: { status: 'LEFT' },
+        select: { tripId: true, userId: true },
+      });
+    });
+
+    it('blanks every group message the person wrote, like 1:1 messages', async () => {
+      const { service, tx } = setupDeletion();
+
+      await service.deleteAccount(USER_ID);
+
+      expect(tx.groupMessage.updateMany).toHaveBeenCalledWith({ where: { senderId: USER_ID }, data: { body: '', deletedAt: expect.any(Date) } });
+    });
+
+    it('ends the groups they host: pending requests there are declined (the open trips are already closed by the existing line)', async () => {
+      const { service, tx } = setupDeletion();
+
+      await service.deleteAccount(USER_ID);
+
+      expect(tx.tripMember.updateManyAndReturn.mock.calls[1][0]).toEqual({
+        where: { status: 'PENDING', trip: { isGroup: true, ownerId: { in: [USER_ID] } } },
+        data: { status: 'DECLINED' },
+        select: { tripId: true, userId: true },
+      });
+      expect(tx.trip.updateMany.mock.calls[0][0]).toEqual({ where: { ownerId: USER_ID, status: 'OPEN' }, data: { status: 'CLOSED' } });
+    });
+
+    it('after the commit, tells the other members of every affected group', async () => {
+      const { service, tx, prisma, realtime } = setupDeletion();
+      tx.tripMember.updateManyAndReturn.mockResolvedValueOnce([{ tripId: 'g1', userId: USER_ID }]).mockResolvedValue([]);
+      prisma.tripMember.findMany.mockResolvedValue([{ tripId: 'g1', userId: 'host' }, { tripId: 'g1', userId: 'm2' }]);
+
+      await service.deleteAccount(USER_ID);
+
+      expect(realtime.emit).toHaveBeenCalledWith(['host', 'm2', USER_ID], 'group-updated', { tripId: 'g1' });
+    });
   });
 
   it('passes the cancelled requests to the realtime emitter', async () => {

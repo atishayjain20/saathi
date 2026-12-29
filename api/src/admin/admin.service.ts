@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { ConfigService } from '@nestjs/config';
 import { IdType, Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
 import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
+import { announceGroupChanges, GroupChange, leaveGroups } from '../groups/group-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -15,6 +16,10 @@ const REVIEW_LIST_LIMIT = 100;
 // Ratings up to this many stars wait for an admin to look at them.
 const LOW_STARS = 2;
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
+
+// Who a ban reached: every user id banned, and the group memberships that changed with it.
+type Banned = { ids: string[]; groups: GroupChange[] };
+const nobody: Banned = { ids: [], groups: [] };
 
 const bannedPhoneKeys = (user: { phone: string | null; phoneHash: string | null }) => [
   ...(user.phone ? [{ phone: user.phone }] : []),
@@ -110,8 +115,7 @@ export class AdminService {
   }
 
   async ban(adminId: string, userId: string, reason: string) {
-    const banned = await this.prisma.$transaction((tx) => this.banUser(tx, adminId, userId, reason));
-    banned.forEach((id) => this.realtime.disconnectUser(id));
+    await this.afterBan(await this.prisma.$transaction((tx) => this.banUser(tx, adminId, userId, reason)));
   }
 
   async unban(adminId: string, userId: string) {
@@ -173,7 +177,7 @@ export class AdminService {
 
   async resolveReport(adminId: string, reportId: string, dto: ResolveReportDto) {
     const banned = await this.prisma.$transaction(async (tx) => {
-      let bannedIds: string[] = [];
+      let result = nobody;
       const report = await tx.report.findUnique({ where: { id: reportId } });
       if (!report) throw new NotFoundException('Report not found');
 
@@ -189,7 +193,7 @@ export class AdminService {
       if (claimed.count === 0) throw new ConflictException('Report is already resolved');
 
       if (dto.action === 'BAN') {
-        bannedIds = await this.banUser(tx, adminId, report.reportedUserId, dto.note ?? `Banned after report ${report.id}`);
+        result = await this.banUser(tx, adminId, report.reportedUserId, dto.note ?? `Banned after report ${report.id}`);
       }
       await tx.auditLog.create({
         data: {
@@ -199,9 +203,9 @@ export class AdminService {
           details: { reportId, action: dto.action, note: dto.note ?? null },
         },
       });
-      return bannedIds;
+      return result;
     });
-    banned.forEach((id) => this.realtime.disconnectUser(id));
+    await this.afterBan(banned);
   }
 
   // Low ratings nobody has looked at yet, oldest first. Reviews about deleted accounts are left out.
@@ -247,7 +251,7 @@ export class AdminService {
 
   async resolveReview(adminId: string, reviewId: string, dto: ResolveReviewDto) {
     const banned = await this.prisma.$transaction(async (tx) => {
-      let bannedIds: string[] = [];
+      let result = nobody;
       const review = await tx.review.findUnique({ where: { id: reviewId } });
       if (!review) throw new NotFoundException('Review not found');
 
@@ -260,13 +264,13 @@ export class AdminService {
       if (claimed.count === 0) throw new ConflictException('Review is already checked');
 
       // The person rated is banned, not the author. The review stays: it is about them.
-      if (dto.action === 'BAN') bannedIds = await this.banUser(tx, adminId, review.revieweeId, dto.note ?? `Banned after review ${review.id}`);
+      if (dto.action === 'BAN') result = await this.banUser(tx, adminId, review.revieweeId, dto.note ?? `Banned after review ${review.id}`);
       await tx.auditLog.create({
         data: { adminId, action: 'REVIEW_RESOLVED', targetUserId: review.revieweeId, details: { reviewId, action: dto.action, note: dto.note ?? null } },
       });
-      return bannedIds;
+      return result;
     });
-    banned.forEach((id) => this.realtime.disconnectUser(id));
+    await this.afterBan(banned);
   }
 
   async auditLog(limit: number) {
@@ -367,8 +371,14 @@ export class AdminService {
     });
   }
 
-  // Banning also blocks the phone from signing up again and ends every session. Returns every user id banned.
-  private async banUser(tx: Prisma.TransactionClient, adminId: string, userId: string, reason: string): Promise<string[]> {
+  // After the commit: end the sockets of everyone banned, and tell the groups they left. The ban is not named to the members.
+  private async afterBan({ ids, groups }: Banned) {
+    ids.forEach((id) => this.realtime.disconnectUser(id));
+    await announceGroupChanges(this.prisma, this.realtime, groups);
+  }
+
+  // Banning also blocks the phone from signing up again and ends every session. Returns every user id banned and the group changes.
+  private async banUser(tx: Prisma.TransactionClient, adminId: string, userId: string, reason: string): Promise<Banned> {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     if (user.role === 'ADMIN') throw new ConflictException('An admin cannot be banned');
@@ -419,6 +429,8 @@ export class AdminService {
         await tx.auditLog.create({ data: { adminId, action: 'USER_BANNED', targetUserId: id, details: { reason, sameNumberAs: userId } } });
       }
     }
-    return [userId, ...otherIds];
+    // They leave every group; the open group trips they host close, which ends those groups.
+    const ids = [userId, ...otherIds];
+    return { ids, groups: await leaveGroups(tx, ids, 'REMOVED') };
   }
 }

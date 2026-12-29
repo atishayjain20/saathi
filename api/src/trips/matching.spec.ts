@@ -71,6 +71,8 @@ describe('two-way gender filter as the search query applies it, every combinatio
   });
 });
 
+const blocksWithMe = [{ blocksMade: { some: { blockedId: 'me' } } }, { blocksReceived: { some: { blockerId: 'me' } } }];
+
 describe('deckWhere', () => {
   const myTrip = {
     id: 'm1',
@@ -100,6 +102,32 @@ describe('deckWhere', () => {
         blocksReceived: { none: { blockerId: 'me' } },
         gender: { in: ['FEMALE'] },
       },
+      // Group trips only matter here: a solo trip has no member rows, so this is true for it.
+      members: { none: { OR: [{ userId: 'me' }, { status: 'MEMBER', user: { OR: [...blocksWithMe, { gender: { notIn: ['FEMALE'] } }] } }] } },
+    });
+  });
+
+  describe('group trips', () => {
+    const memberRule = (lookingFor: 'ANY' | 'WOMEN' | 'MEN', meId = 'me') =>
+      (deckWhere({ ...myTrip, lookingFor }, { id: meId, gender: 'FEMALE' }).members as { none: { OR: object[] } }).none.OR;
+
+    it('hides a group where I have any row (pending, member, declined, left or removed): every outcome is final', () => {
+      expect(memberRule('ANY')).toContainEqual({ userId: 'me' });
+      expect(memberRule('ANY', 'someone-else')).toContainEqual({ userId: 'someone-else' });
+    });
+
+    it('hides a group when any current member has a block with me, in either direction', () => {
+      expect(memberRule('ANY')).toContainEqual({
+        status: 'MEMBER',
+        user: { OR: [...blocksWithMe, { gender: { notIn: ['MALE', 'FEMALE', 'OTHER'] } }] },
+      });
+    });
+
+    it('hides a group when any current member is outside my trip preference (a women-only searcher sees only all-women groups)', () => {
+      const member = memberRule('WOMEN')[1] as { user: { OR: object[] } };
+      expect(member.user.OR).toContainEqual({ gender: { notIn: ['FEMALE'] } });
+      const men = memberRule('MEN')[1] as { user: { OR: object[] } };
+      expect(men.user.OR).toContainEqual({ gender: { notIn: ['MALE'] } });
     });
   });
 

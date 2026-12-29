@@ -13,6 +13,7 @@ const LOW_WATER = 3
 const FLY_OFF_MS = 200
 const TIP_KEY = 'saathi.deckTipSeen'
 const NO_LONGER_AVAILABLE = 'That traveller is no longer available.'
+const GROUP_NO_LONGER_AVAILABLE = 'That group is no longer available.'
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
 interface Problem {
@@ -33,6 +34,8 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
   const [focusTick, setFocusTick] = useState(0)
   const [announcement, setAnnouncement] = useState('')
   const [problem, setProblem] = useState<Problem | null>(null)
+  /** Shown after a join request, which (unlike a like) the person should see was sent. */
+  const [notice, setNotice] = useState<string | null>(null)
   const { user } = useAuth()
   const [match, setMatch] = useState<{ name: string; photoUrl: string | null; requestId: string; line: string } | null>(null)
   const [tipSeen, setTipSeen] = useState(() => localStorage.getItem(TIP_KEY) === 'yes')
@@ -84,17 +87,24 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
   async function swipe(item: DeckItem, action: Action) {
     const name = nameOrFallback(item.owner.name)
     const flyOff = view === 'cards' && !reducedMotion()
+    // On a group card "like" means asking to join: the host decides, so there is no match yet.
+    const join = action === 'LIKE' && !!item.group
     setBusy(true)
     setProblem(null)
+    setNotice(null)
     if (flyOff) setLeaving({ id: item.id, action })
     try {
       const [result] = await Promise.all([
-        api<SwipeResult>(`/trips/${tripId}/swipes`, { method: 'POST', body: { targetTripId: item.id, action } }),
+        join
+          ? api<{ status: 'PENDING' }>(`/trips/${tripId}/join-requests`, { method: 'POST', body: { targetTripId: item.id } })
+          : api<SwipeResult>(`/trips/${tripId}/swipes`, { method: 'POST', body: { targetTripId: item.id, action } }),
         flyOff && new Promise((resolve) => setTimeout(resolve, FLY_OFF_MS)),
       ])
       remove((held) => held.id !== item.id)
       if (action === 'PASS') setSkips((n) => n + 1)
-      if (result.matched) {
+      if (join) {
+        setNotice(`Request sent. ${name} will decide.`)
+      } else if ('matched' in result && result.matched) {
         setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId, line: `${item.sourceCity.name} → ${item.destCity.name}, ${formatDateRangeShort(item.dateFrom, item.dateTo)}` })
         setAnnouncement(`It's a match with ${name}`)
       } else {
@@ -104,9 +114,9 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
       const status = error instanceof ApiError ? error.status : 0
       if (status === 404 || status === 409) {
         remove((held) => held.id !== item.id)
-        setProblem({ messages: [NO_LONGER_AVAILABLE] })
+        setProblem({ messages: [join ? GROUP_NO_LONGER_AVAILABLE : NO_LONGER_AVAILABLE] })
       } else if (status === 403 && action === 'LIKE') {
-        setProblem({ messages: ['Verify your ID to like travellers'], verify: true })
+        setProblem({ messages: [join ? 'Verify your ID to ask to join' : 'Verify your ID to like travellers'], verify: true })
       } else if (status === 429) {
         setProblem({ messages: errorMessages(error).map((message) => `${message}. Try again tomorrow.`) })
       } else {
@@ -121,6 +131,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
   async function undo() {
     setBusy(true)
     setProblem(null)
+    setNotice(null)
     try {
       const { item } = await api<{ item: DeckItem | null }>(`/trips/${tripId}/swipes/undo`, { method: 'POST' })
       setSkips((n) => n - 1)
@@ -175,7 +186,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
           </div>
           {/* Sticky, so Skip and Like stay on screen however tall the card is. */}
           <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 mt-3 flex min-h-20 items-center justify-center gap-5 bg-linear-to-t from-canvas via-canvas to-transparent py-2 md:bottom-0">
-            <SwipeButtons name={nameOrFallback(top.owner.name)} disabled={busy} onSwipe={(action) => swipe(top, action)} />
+            <SwipeButtons name={nameOrFallback(top.owner.name)} group={top.group} disabled={busy} onSwipe={(action) => swipe(top, action)} />
             {undoRound}
           </div>
         </div>
@@ -211,6 +222,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
           {problem.verify && <Link to="/verify" className="inline-flex min-h-11 items-center font-bold text-link underline">Verify now</Link>}
         </div>
       )}
+      {notice && <p role="status" className="mt-3 rounded-2xl bg-primary-soft p-3 font-medium">{notice}</p>}
       <div className="mt-3">{body}</div>
       {match && (
         <Dialog title="It's a match!" variant="celebrate" onClose={() => setMatch(null)}>
@@ -258,7 +270,8 @@ export default function Search() {
     content = <LoadFailed messages={error} onRetry={retry} />
   } else {
     const open = data!.filter(isOpenTrip)
-    const current = open.find((trip) => trip.id === params.get('trip')) ?? open[0]
+    // A group trip has no deck (people ask to join it), so a solo trip is the better first choice.
+    const current = open.find((trip) => trip.id === params.get('trip')) ?? open.find((trip) => !trip.group) ?? open[0]
     content = current ? (
       <>
         <div className="flex items-center gap-2">
@@ -270,21 +283,40 @@ export default function Search() {
               ))}
             </select>
           </div>
-          <div role="group" aria-label="View" className="flex rounded-full bg-surface-muted p-1">
-            {(['cards', 'list'] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={view === value}
-                onClick={() => setView(value)}
-                className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-bold ${view === value ? 'bg-primary text-on-primary' : 'text-ink'}`}
-              >
-                {value === 'cards' ? 'Cards' : 'List'}
-              </button>
-            ))}
-          </div>
+          {!current.group && (
+            <div role="group" aria-label="View" className="flex rounded-full bg-surface-muted p-1">
+              {(['cards', 'list'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={view === value}
+                  onClick={() => setView(value)}
+                  className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-bold ${view === value ? 'bg-primary text-on-primary' : 'text-ink'}`}
+                >
+                  {value === 'cards' ? 'Cards' : 'List'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        <Deck key={current.id} tripId={current.id} destination={current.destCity.name} view={view} />
+        {current.group ? (
+          <div className="mt-3">
+            <EmptyState
+              city={current.destCity.name}
+              title="Your group trip has no deck"
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Link to={`/groups/${current.id}`} className="btn">Open group</Link>
+                  <Link to="/trips/new" className="btn-secondary">Post a solo trip</Link>
+                </div>
+              }
+            >
+              <p>People ask to join your group, and you approve each one. To meet travellers one to one, post a solo trip.</p>
+            </EmptyState>
+          </div>
+        ) : (
+          <Deck key={current.id} tripId={current.id} destination={current.destCity.name} view={view} />
+        )}
       </>
     ) : (
       <EmptyState title="Post your trip to start matching" action={<Link to="/trips/new" className="btn">Post a trip</Link>}>

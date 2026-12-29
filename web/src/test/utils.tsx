@@ -50,6 +50,7 @@ export function signedInAs(user: User) {
     http.get(`${API}/me`, () => HttpResponse.json(user)),
     http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })), // every page's header asks for it
     http.get(`${API}/trips/mine`, () => HttpResponse.json([])), // Home asks for the next trip
+    http.get(`${API}/groups`, () => HttpResponse.json([])), // the Chats badge counts group unread and requests
   )
 }
 
@@ -176,3 +177,52 @@ export const deckItem = (id: string, over: Record<string, unknown> = {}, owner: 
 })
 
 export const chatMessage = (id: string, body: string, senderId = 'o1') => ({ id, senderId, body, createdAt: '2027-01-06T09:30:00.000Z' })
+
+/** A group as GET /groups returns it: someone else's group of 3, which I am in. */
+export const groupItem = (tripId: string, over: Record<string, unknown> = {}) => ({
+  tripId,
+  trip: {
+    sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
+    destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+    dateFrom: '2027-01-20',
+    dateTo: '2027-01-24',
+    mode: 'BUS',
+  },
+  host: { id: 'h1', name: 'Meera Nair', photoUrl: `${API}/photos/h1.jpg` },
+  memberCount: 3,
+  maxMembers: 6,
+  myStatus: 'MEMBER',
+  isHost: false,
+  ended: false,
+  pendingCount: 0,
+  unreadCount: 0,
+  lastMessage: null,
+  ...over,
+})
+
+/** A member as GroupDetail lists them. */
+export const groupMember = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  age: 29,
+  gender: 'FEMALE',
+  photoUrl: null,
+  verified: true,
+  rating: null,
+  isHost: false,
+  ...over,
+})
+
+/** A requester as GroupDetail.pending lists them. */
+export const groupRequester = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+  user: { id, name, age: 31, gender: 'MALE', homeCity: { id: 3, name: 'Pune', state: 'Maharashtra' }, languages: ['English', 'Marathi'], bio: 'Trekker.', photoUrl: null, verified: true, rating: null, ...over },
+  requestedAt: '2027-01-05T10:00:00.000Z',
+})
+
+/** A group as GET /groups/:tripId returns it. I am Asha, a member; Meera is the host. */
+export const groupDetail = (tripId: string, over: Record<string, unknown> = {}) => ({
+  ...groupItem(tripId),
+  members: [groupMember('h1', 'Meera Nair', { isHost: true }), groupMember('u1', 'Asha Rao'), groupMember('m3', 'Kabir Shah', { gender: 'MALE' })],
+  pending: [],
+  ...over,
+})

@@ -22,7 +22,7 @@ export const ownerVisibleTo = (viewerId: string): Prisma.UserWhereInput => ({
   ...notBlockedWith(viewerId),
 });
 
-// Which trips may be shown to, liked by or matched with the owner `me` of `myTrip` (rules 1-4 of the deck rule).
+// Which trips may be shown to, liked by, matched with or asked to join by the owner `me` of `myTrip` (rules 1-4 of the deck rule).
 // The deck and every swipe check use this one function, so they cannot drift. Rule 5 (not swiped yet) is the deck listing's own filter.
 export const deckWhere = (
   myTrip: Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor'>,
@@ -43,5 +43,24 @@ export const deckWhere = (
     lookingFor: { in: lookingForsAllowing(me.gender) },
     // ... and my trip's preference accepts the owner's gender.
     owner: { ...ownerVisibleTo(me.id), gender: { in: gendersAllowedBy(myTrip.lookingFor) } },
+    // Group trips only; a solo trip has no member rows, so this is true for it. I have no row in the group (every outcome is final),
+    // no current member has a block with me, and every current member (the host included) fits my trip's preference.
+    members: {
+      none: {
+        OR: [
+          { userId: me.id },
+          {
+            status: 'MEMBER',
+            user: {
+              OR: [
+                { blocksMade: { some: { blockedId: me.id } } },
+                { blocksReceived: { some: { blockerId: me.id } } },
+                { gender: { notIn: gendersAllowedBy(myTrip.lookingFor) } },
+              ],
+            },
+          },
+        ],
+      },
+    },
   };
 };

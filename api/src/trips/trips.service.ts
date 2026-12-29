@@ -1,16 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { City, Gender, Prisma, Trip } from '@prisma/client';
+import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
+import { announceGroupChanges, declinePending } from '../groups/group-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
-import { ageOn } from '../users/age';
 import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, startOfTodayIST, toDate, todayIST } from './dates';
-import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
+import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { deckWhere } from './matching';
+import { cityView, ownerCard } from './owner-card';
 
 const MAX_OPEN_TRIPS = 10;
 const MAX_SPAN_DAYS = 30;
@@ -18,11 +20,11 @@ const MAX_DAYS_AHEAD = 365;
 const PAGE_SIZE = 20;
 const MINE_LIMIT = 100;
 const MAX_LIKES_PER_DAY = 20;
+const MAX_JOINS_PER_DAY = 10;
 const cardInclude = { sourceCity: true, destCity: true, owner: { include: { homeCity: true } } } satisfies Prisma.TripInclude;
 // requireCompleteProfile has checked the gender, which is why deckWhere may take it as set.
 type DeckViewer = { id: string; gender: Gender };
 
-const cityView = (city: City) => ({ id: city.id, name: city.name, state: city.state });
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 type TripWithCities = Trip & { sourceCity: City; destCity: City };
@@ -70,6 +72,59 @@ export class TripsService {
     return this.toTripView(trip);
   }
 
+  // The host turns an open trip of theirs into a group trip. Repeating it changes nothing; there is no way back.
+  async makeGroup(userId: string, tripId: string) {
+    const trip = await this.requireOpenOwnTrip(userId, tripId);
+    const me = await this.requireCompleteProfile(userId);
+    if (me.verificationStatus !== 'APPROVED') throw new ForbiddenException('Verify your ID before starting a group');
+    if (trip.isGroup) return;
+    await this.prisma.$transaction(async (tx) => {
+      const converted = await tx.trip.updateMany({ where: { id: tripId, ownerId: userId, status: 'OPEN' }, data: { isGroup: true } });
+      if (converted.count === 0) throw new BadRequestException('This trip is no longer open');
+      await tx.tripMember.createMany({ data: [{ tripId, userId, status: 'MEMBER' }], skipDuplicates: true });
+    });
+  }
+
+  // `tripId` is my own open trip (my deck); `dto.targetTripId` is the group I ask to join. The host decides later.
+  async requestJoin(userId: string, tripId: string, dto: JoinRequestDto) {
+    const me = await this.requireCompleteProfile(userId);
+    const myTrip = await this.requireDeckTrip(userId, tripId);
+    if (me.verificationStatus !== 'APPROVED') throw new ForbiddenException('Verify your ID before asking to join');
+
+    const target = await this.prisma.$transaction(async (tx) => {
+      // The lock makes "count, then create" atomic per person, so parallel requests cannot pass the daily limit.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`joins:${userId}`}))`;
+      // The host's own row, made when they start a group, is not a request.
+      const today = await tx.tripMember.count({ where: { userId, createdAt: { gte: startOfTodayIST() }, trip: { ownerId: { not: userId } } } });
+      if (today >= MAX_JOINS_PER_DAY) throw new HttpException('You have sent too many join requests today', HttpStatus.TOO_MANY_REQUESTS);
+
+      // The deck rule again, so a hidden group, a solo trip and a group where I already have a row are all the same 404.
+      const found = await tx.trip.findFirst({
+        where: { id: dto.targetTripId, isGroup: true, ...deckWhere(myTrip, me as DeckViewer) },
+        include: { destCity: true, owner: { select: { name: true } } },
+      });
+      if (!found) throw new NotFoundException('Trip not found');
+      // Only a hint: approval counts again under the group lock.
+      if ((await tx.tripMember.count({ where: { tripId: found.id, status: 'MEMBER' } })) >= MAX_GROUP_MEMBERS) throw new ConflictException('This group is full');
+
+      const created = await tx.tripMember.createMany({
+        data: [{ tripId: found.id, userId, status: 'PENDING', lookingFor: myTrip.lookingFor }],
+        skipDuplicates: true,
+      });
+      if (created.count === 0) throw new NotFoundException('Trip not found');
+      return found;
+    });
+
+    this.realtime.emit([target.ownerId, userId], 'group-updated', { tripId: target.id });
+    this.push.notify([target.ownerId], {
+      title: 'New join request',
+      body: `${firstName(me.name)} wants to join your ${target.destCity.name} trip`,
+      url: `groups/${target.id}`,
+      tag: `group-${target.id}-requests`,
+    });
+    return { status: 'PENDING' as const };
+  }
+
   async mine(userId: string) {
     const trips = await this.prisma.trip.findMany({
       where: { ownerId: userId },
@@ -77,17 +132,25 @@ export class TripsService {
       take: MINE_LIMIT,
       include: { sourceCity: true, destCity: true },
     });
-    return trips.map((trip) => this.toTripView(trip));
+    const groupIds = trips.filter((trip) => trip.isGroup).map((trip) => trip.id);
+    const counts = groupIds.length > 0 ? await groupCounts(this.prisma, groupIds) : new Map<string, TripGroup>();
+    return trips.map((trip) => this.toTripView(trip, counts.get(trip.id) ?? null));
   }
 
+  // Closing a group trip ends the group: pending requests are declined and the members are told. The lock keeps an approval from landing in between.
   async close(userId: string, tripId: string) {
-    const closed = await this.prisma.trip.updateMany({ where: { id: tripId, ownerId: userId }, data: { status: 'CLOSED' } });
-    if (closed.count === 0) throw new NotFoundException('Trip not found');
+    const changes = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`group:${tripId}`}))`;
+      const closed = await tx.trip.updateManyAndReturn({ where: { id: tripId, ownerId: userId }, data: { status: 'CLOSED' }, select: { isGroup: true } });
+      if (closed.length === 0) throw new NotFoundException('Trip not found');
+      return closed[0].isGroup ? [{ tripId, userId }, ...(await declinePending(tx, tripId))] : [];
+    });
+    await announceGroupChanges(this.prisma, this.realtime, changes);
   }
 
   async deck(userId: string, tripId: string, query: DeckQueryDto) {
     const me = await this.requireCompleteProfile(userId);
-    const myTrip = await this.requireOpenOwnTrip(userId, tripId);
+    const myTrip = await this.requireDeckTrip(userId, tripId);
 
     // Keyset paging: swiped cards leave the deck, so page numbers would skip cards.
     const cursorFilter: Prisma.TripWhereInput[] = [];
@@ -99,7 +162,8 @@ export class TripsService {
     const rows = await this.prisma.trip.findMany({
       where: {
         ...deckWhere(myTrip, me as DeckViewer),
-        swipesReceived: { none: { tripId: myTrip.id } },
+        // Only a PASS hides a group trip: a trip I liked before it became a group comes back, so I can ask to join.
+        OR: [{ swipesReceived: { none: { tripId: myTrip.id } } }, { isGroup: true, swipesReceived: { none: { tripId: myTrip.id, action: 'PASS' } } }],
         ...(cursorFilter.length && { AND: cursorFilter }),
       },
       include: cardInclude,
@@ -108,12 +172,13 @@ export class TripsService {
     });
     const page = rows.slice(0, PAGE_SIZE);
     const ratings = await this.reviews.ratingsFor(page.map((trip) => trip.ownerId));
-    return { items: await Promise.all(page.map((trip) => this.toCard(trip, ratings.get(trip.ownerId) ?? null))), hasMore: rows.length > PAGE_SIZE };
+    const groups = await this.groupCardsOf(page);
+    return { items: await Promise.all(page.map((trip) => this.toCard(trip, ratings.get(trip.ownerId) ?? null, groups.get(trip.id) ?? null))), hasMore: rows.length > PAGE_SIZE };
   }
 
   async swipe(userId: string, tripId: string, dto: SwipeDto) {
     const me = await this.requireCompleteProfile(userId);
-    const myTrip = await this.requireOpenOwnTrip(userId, tripId);
+    const myTrip = await this.requireDeckTrip(userId, tripId);
     const like = dto.action === 'LIKE';
     if (like && me.verificationStatus !== 'APPROVED') throw new ForbiddenException('Verify your ID before liking');
 
@@ -136,6 +201,8 @@ export class TripsService {
         include: { owner: { select: { verificationStatus: true, phone: true } } },
       });
       if (!target) throw new NotFoundException('Trip not found');
+      // Old app versions show a group trip as a normal card. A like would make a 1:1 match with the host, so it is refused; the new app asks to join instead.
+      if (like && target.isGroup) throw new ConflictException('This is a group trip. Update Saathi to ask to join.');
 
       const created = await tx.swipe.createMany({
         data: [{ tripId: myTrip.id, targetTripId: target.id, action: dto.action }],
@@ -186,7 +253,8 @@ export class TripsService {
       include: cardInclude,
     });
     const ratings = card ? await this.reviews.ratingsFor([card.ownerId]) : null;
-    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null)) };
+    const groups = card ? await this.groupCardsOf([card]) : null;
+    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null, groups?.get(card.id) ?? null)) };
   }
 
   private async requireOpenOwnTrip(userId: string, tripId: string) {
@@ -196,8 +264,21 @@ export class TripsService {
     return trip;
   }
 
+  // A group trip has no deck of its own: its host only gets requests.
+  private async requireDeckTrip(userId: string, tripId: string) {
+    const trip = await this.requireOpenOwnTrip(userId, tripId);
+    if (trip.isGroup) throw new ConflictException('Group trips grow by join requests');
+    return trip;
+  }
+
+  // One query for all group trips of a page; none when the page has no group trip.
+  private async groupCardsOf(trips: { id: string; isGroup: boolean }[]) {
+    const ids = trips.filter((trip) => trip.isGroup).map((trip) => trip.id);
+    return ids.length > 0 ? groupCards(this.prisma, ids) : new Map<string, GroupCard>();
+  }
+
   // Never add phone or any swipe information here: numbers are shared only per match.
-  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null) {
+  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null, group: GroupCard | null) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -207,18 +288,8 @@ export class TripsService {
       mode: trip.mode,
       lookingFor: trip.lookingFor,
       note: trip.note,
-      owner: {
-        id: trip.owner.id,
-        name: trip.owner.name,
-        age: trip.owner.dob ? ageOn(trip.owner.dob) : null,
-        gender: trip.owner.gender,
-        homeCity: trip.owner.homeCity && cityView(trip.owner.homeCity),
-        languages: trip.owner.languages,
-        bio: trip.owner.bio,
-        photoUrl: await this.storage.createViewUrl(trip.owner.photoKey, trip.owner.photoEtag),
-        verified: trip.owner.verificationStatus === 'APPROVED',
-        rating,
-      },
+      group,
+      owner: await ownerCard(this.storage, trip.owner, rating),
     };
   }
 
@@ -237,7 +308,7 @@ export class TripsService {
     if (dateFrom > addDays(today, MAX_DAYS_AHEAD)) throw new BadRequestException(`dateFrom can be at most ${MAX_DAYS_AHEAD} days ahead`);
   }
 
-  private toTripView(trip: TripWithCities) {
+  private toTripView(trip: TripWithCities, group: TripGroup | null = null) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -248,6 +319,7 @@ export class TripsService {
       lookingFor: trip.lookingFor,
       note: trip.note,
       status: trip.status,
+      group,
       createdAt: trip.createdAt.toISOString(),
     };
   }

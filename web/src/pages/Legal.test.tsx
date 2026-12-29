@@ -58,7 +58,7 @@ describe('Legal pages', () => {
       'If you turn on notifications, we store a push address for that browser or device',
       'Google Firebase Cloud Messaging',
       "your browser's push service",
-      "the other person's first name but never message text or phone numbers",
+      "the other person's first name, or the group's destination and the sender's first name, but never message text or phone numbers",
       'You can turn them off in Settings',
       'deleted when you turn them off, log out on that device, or delete your account',
     ]) {
@@ -71,6 +71,25 @@ describe('Legal pages', () => {
     const main = await screen.findByRole('main')
     expect(main).toHaveTextContent(/only our admins can see your id image/i)
     expect(main).toHaveTextContent(/phone number is shown to another person only when you choose to share it/i)
+  })
+})
+
+describe('Privacy policy: group trips', () => {
+  it('covers what is collected, who sees what, phone sharing, notifications and deletion for groups', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'The group trips you host, join or ask to join, and the messages you write in group chats',
+      'If a trip is a group trip, travellers who can see it are shown how many people are in the group and how many are women, men or other, but not who they are.',
+      'The host sees the profile of everyone who asks to join.',
+      "Members of a group see each other's profile and all of the group's messages, including those sent before they joined, while they are in the group.",
+      'People who leave or are removed lose access to the group chat.',
+      'Phone sharing is not available in group chats.',
+      "the other person's first name, or the group's destination and the sender's first name, but never message text or phone numbers",
+      'You leave every group. Groups you host end. Your group chat messages are blanked.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
   })
 })
 

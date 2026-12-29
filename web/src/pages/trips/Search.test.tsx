@@ -667,3 +667,170 @@ function requestWithOther() {
     unreadCount: 0,
   }
 }
+
+describe('Find travellers: group trips', () => {
+  beforeEach(() => signedInAs(completeUser))
+  const group = (over: Record<string, unknown> = {}) => ({ memberCount: 3, maxMembers: 6, genderCounts: { FEMALE: 2, MALE: 1, OTHER: 0 }, ...over })
+  const groupCard = (over: Record<string, unknown> = {}) => deckItem('g1', { group: group(over) })
+  const joinAnswer = (status: number, message: string) => HttpResponse.json({ statusCode: status, message }, { status })
+  /** Serve the join route; returns what the browser sent to it. */
+  function serveJoin() {
+    const sent: { url: string; body: Record<string, unknown> }[] = []
+    server.use(
+      http.post(`${API}/trips/:id/join-requests`, async ({ request }) => {
+        sent.push({ url: new URL(request.url).pathname, body: (await request.json()) as Record<string, unknown> })
+        return HttpResponse.json({ status: 'PENDING' }, { status: 201 })
+      }),
+    )
+    return sent
+  }
+
+  it('shows "Group · 3 of 6 · 2 women, 1 man" on the card, and "Request to join" in place of Like', async () => {
+    serveDeck([groupCard()])
+    renderApp('/search')
+    const card = await topCard()
+    expect(card).toHaveTextContent('Group · 3 of 6 · 2 women, 1 man')
+    expect(screen.getByRole('button', { name: "Request to join Meera Nair's group" })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Skip Meera Nair' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Like Meera Nair' })).not.toBeInTheDocument()
+  })
+
+  it('shows no group line, and Like as before, on a solo card', async () => {
+    serveDeck([deckItem('d1', { group: null })])
+    renderApp('/search')
+    expect(await topCard()).not.toHaveTextContent(/Group ·/)
+    expect(screen.getByRole('button', { name: 'Like Meera Nair' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /request to join/i })).not.toBeInTheDocument()
+  })
+
+  it('"Request to join" posts the join request (not a like), removes the card and says the host will decide', async () => {
+    const seen = serveDeck([groupCard(), deckItem('d2', {}, { name: 'Kabir Shah' })])
+    const sent = serveJoin()
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: "Request to join Meera Nair's group" }))
+    expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    expect(sent).toEqual([{ url: '/trips/t1/join-requests', body: { targetTripId: 'g1' } }])
+    expect(seen.swipes).toEqual([])
+    expect(screen.getByText('Request sent. Meera Nair will decide.')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Meera Nair' })).not.toBeInTheDocument()
+  })
+
+  it('a right swipe (ArrowRight) on a group card sends the join request', async () => {
+    serveDeck([groupCard(), deckItem('d2', {}, { name: 'Kabir Shah' })])
+    const sent = serveJoin()
+    const user = userEvent.setup()
+    renderApp('/search')
+    const card = await topCard()
+    card.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('skips a group card with a normal PASS', async () => {
+    const seen = serveDeck([groupCard(), deckItem('d2', {}, { name: 'Kabir Shah' })])
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: 'Skip Meera Nair' }))
+    await topCard('Kabir Shah')
+    expect(seen.swipes).toEqual([{ url: '/trips/t1/swipes', body: { targetTripId: 'g1', action: 'PASS' } }])
+  })
+
+  it('a full group says "Group full" and offers Skip only, also for the keyboard', async () => {
+    serveDeck([groupCard({ memberCount: 6 })])
+    const sent = serveJoin()
+    const user = userEvent.setup()
+    renderApp('/search')
+    const card = await topCard()
+    expect(card).toHaveTextContent('Group full')
+    expect(screen.getByRole('button', { name: 'Skip Meera Nair' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /request to join/i })).not.toBeInTheDocument()
+    card.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(sent).toEqual([])
+    expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+  })
+
+  it('for an unverified user keeps the card, says to verify and links to /verify', async () => {
+    serveDeck([groupCard()])
+    server.use(http.post(`${API}/trips/:id/join-requests`, () => joinAnswer(403, 'Verify your ID before asking to join')))
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: "Request to join Meera Nair's group" }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Verify your ID to ask to join')
+    expect(within(alert).getByRole('link', { name: /verify/i })).toHaveAttribute('href', '/verify')
+    expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [404, 'Trip not found'],
+    [409, 'This group is full'],
+  ])('on %i drops the card and says "That group is no longer available."', async (status, message) => {
+    serveDeck([groupCard(), deckItem('d2', {}, { name: 'Kabir Shah' })])
+    server.use(http.post(`${API}/trips/:id/join-requests`, () => joinAnswer(status, message)))
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: "Request to join Meera Nair's group" }))
+    expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('That group is no longer available.')
+  })
+
+  it('shows the daily limit and keeps the card on 429', async () => {
+    serveDeck([groupCard()])
+    server.use(http.post(`${API}/trips/:id/join-requests`, () => joinAnswer(429, 'You have sent too many join requests today')))
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: "Request to join Meera Nair's group" }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('You have sent too many join requests today. Try again tomorrow.')
+    expect(screen.getByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+  })
+
+  it('the list view shows the same line and the same request button', async () => {
+    serveDeck([groupCard(), deckItem('d2', {}, { name: 'Kabir Shah' })])
+    const sent = serveJoin()
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard()
+    await user.click(screen.getByRole('button', { name: 'List' }))
+    const [first, second] = within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')
+    expect(first).toHaveTextContent('Group · 3 of 6 · 2 women, 1 man')
+    expect(second).not.toHaveTextContent('Group ·')
+    await user.click(within(first).getByRole('button', { name: "Request to join Meera Nair's group" }))
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await vi.waitFor(() => expect(screen.queryByText('Group · 3 of 6 · 2 women, 1 man')).not.toBeInTheDocument())
+  })
+
+  it('names the group in the profile sheet', async () => {
+    serveDeck([groupCard()])
+    const user = userEvent.setup()
+    renderApp('/search')
+    await user.click(within(await topCard()).getByRole('button', { name: 'About Meera Nair' }))
+    expect(await screen.findByRole('dialog', { name: 'Meera Nair' })).toHaveTextContent('Group · 3 of 6 · 2 women, 1 man')
+  })
+
+  describe('when my own trip is a group trip', () => {
+    it('opens the deck of a solo trip first, not the group trip', async () => {
+      const seen = serveDeck([deckItem('d1')], { trips: [myTrip('t1', { group: { memberCount: 2, pendingCount: 0 } }), myTrip('t2')] })
+      renderApp('/search')
+      await topCard()
+      expect(seen.deckUrls[0].pathname).toBe('/trips/t2/deck')
+    })
+
+    it('explains why there is no deck, suggests a solo trip, and asks the server for no deck', async () => {
+      const seen = serveDeck([], { trips: [myTrip('t1', { group: { memberCount: 2, pendingCount: 0 } })] })
+      renderApp('/search')
+      expect(await screen.findByText(/your group trip has no deck/i)).toBeInTheDocument()
+      expect(screen.getByText(/people ask to join your group, and you approve each one/i)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Post a solo trip' })).toHaveAttribute('href', '/trips/new')
+      expect(screen.getByRole('link', { name: 'Open group' })).toHaveAttribute('href', '/groups/t1')
+      expect(seen.deckUrls).toEqual([])
+    })
+  })
+})

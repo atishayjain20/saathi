@@ -6,6 +6,7 @@ import { AccountSuspendedException } from '../auth/account-suspended.exception';
 import { TermsRequiredException } from '../auth/terms-required.exception';
 import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { hashPhone } from '../common/phone-hash';
+import { announceGroupChanges, leaveGroups } from '../groups/group-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService, UploadFolder } from '../storage/storage.service';
@@ -130,7 +131,7 @@ export class UsersService {
     // The hash outlives the phone: a ban placed after the deletion still reaches the number.
     const phoneHash = user.phoneHash ?? (user.phone ? hashPhone(this.phoneHashSecret, user.phone) : null);
 
-    const cancelled = await this.prisma.$transaction(async (tx) => {
+    const { cancelled, groups } = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -167,6 +168,9 @@ export class UsersService {
       // Free text the person wrote.
       await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
       await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
+      await tx.groupMessage.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
+      // The person leaves every group; the groups they host end (their open trips are closed above).
+      const groups = await leaveGroups(tx, [userId], 'LEFT');
       await tx.notification.deleteMany({ where: { userId } });
       await tx.pushSubscription.deleteMany({ where: { userId } });
       // Likes and passes are private: none of them, made by or about this person, outlives the account.
@@ -174,15 +178,17 @@ export class UsersService {
       // Comments are free text: gone on both sides. The stars stay, without a name, in the other person's average.
       await tx.review.updateMany({ where: { OR: [{ reviewerId: userId }, { revieweeId: userId }] }, data: { comment: null } });
       if (user.phone) await tx.otpCode.deleteMany({ where: { phone: user.phone } });
-      return tx.request.updateManyAndReturn({
+      const cancelled = await tx.request.updateManyAndReturn({
         where: { status: 'ACCEPTED', OR: [{ fromUserId: userId }, { toUserId: userId }] },
         data: { status: 'CANCELLED' },
         select: { id: true, fromUserId: true, toUserId: true },
       });
+      return { cancelled, groups };
     });
     // After the commit: a storage failure must not undo the deletion of the account.
     await this.storage.deleteUserFiles(userId);
     this.realtime.emitCancelled(cancelled);
+    await announceGroupChanges(this.prisma, this.realtime, groups);
     this.realtime.disconnectUser(userId);
   }
 

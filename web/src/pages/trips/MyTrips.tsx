@@ -1,12 +1,12 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, errorMessages, type Trip } from '../../api'
+import { api, ApiError, errorMessages, type Trip } from '../../api'
 import { useAuth } from '../../auth'
-import { AlertIcon, EmptyState, LoadFailed, Loading } from '../../components'
+import { AlertIcon, ConfirmDialog, EmptyState, LoadFailed, Loading } from '../../components'
 import { DestinationPhoto } from '../../destinations'
 import { formatDateRangeShort, isOpenTrip } from '../../dates'
 import { removeGuestTrip, useGuestTrips, useReloadWhenGuestTripsMove } from '../../guestTrips'
-import { LOOKING_FOR_LABEL, MODE_LABEL } from '../../labels'
+import { LOOKING_FOR_LABEL, MAX_GROUP_MEMBERS, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
 
 // account: a trip on the server. guest: a trip saved on this device by someone who is not logged in.
@@ -15,20 +15,26 @@ type Kind = 'account' | 'guest' | 'pending'
 
 const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', className: 'size-4', fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
-function StatusChip({ open }: { open: boolean }) {
+/** `ended` is a closed group trip: closing the trip ends the group chat, so the word says more than "Closed". */
+function StatusChip({ open, ended = false }: { open: boolean; ended?: boolean }) {
   return (
     <p className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-sm font-bold ${open ? 'bg-primary text-on-primary' : 'bg-surface-muted text-muted'}`}>
       {open ? <svg {...ICON}><path d="M5 12.5l4.5 4.5L19 7" /></svg> : <svg {...ICON}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>}
-      {open ? 'Open' : 'Closed'}
+      {open ? 'Open' : ended ? 'Ended' : 'Closed'}
     </p>
   )
 }
 
-function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () => Promise<void> }) {
+/** `makeGroup` is given only for a trip in the account: a guest's or a waiting device trip has no group. */
+function MyTripCard({ trip, kind, close, makeGroup }: { trip: Trip; kind: Kind; close: () => Promise<void>; makeGroup?: () => Promise<void> }) {
   const [errors, setErrors] = useState<string[]>([])
+  const [needsVerify, setNeedsVerify] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const [justMadeGroup, setJustMadeGroup] = useState(false)
   const [busy, setBusy] = useState(false)
   const closeButton = useRef<HTMLButtonElement>(null)
+  const openGroup = useRef<HTMLAnchorElement>(null)
   const title = `${trip.sourceCity.name} → ${trip.destCity.name}`
   const onDevice = kind !== 'account'
 
@@ -43,8 +49,31 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
     }
   }
 
+  // The "Make it a group trip" button is gone once it worked, so the dialog cannot hand focus back to it; the new link takes it.
+  useEffect(() => {
+    if (justMadeGroup) openGroup.current?.focus()
+  }, [justMadeGroup])
+
+  async function confirmGroup() {
+    setErrors([])
+    setNeedsVerify(false)
+    try {
+      await makeGroup!()
+      setJustMadeGroup(true)
+      setAsking(false)
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 403)) throw error // the dialog shows it and stays open
+      const messages = errorMessages(error)
+      setErrors(messages)
+      setNeedsVerify(messages.some((message) => /verify/i.test(message)))
+      setAsking(false)
+    }
+  }
+
   // A trip past its end date counts as closed, even though it was never closed by hand.
   const open = isOpenTrip(trip)
+  const group = trip.group
+  const ended = !!group && trip.status === 'CLOSED'
   return (
     <article aria-label={title} className="overflow-hidden rounded-3xl bg-surface">
       {open ? (
@@ -59,19 +88,32 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
             <h2 className="text-[1.0625rem] leading-snug font-bold">{title}</h2>
             <p className="text-sm font-medium">{formatDateRangeShort(trip.dateFrom, trip.dateTo)}</p>
           </div>
-          <StatusChip open={false} />
+          <StatusChip open={false} ended={ended} />
         </div>
       )}
       <div className="p-4">
         <div className="flex flex-wrap gap-2">
           <span className="chip">{MODE_LABEL[trip.mode]}</span>
           <span className="chip">Looking for: {LOOKING_FOR_LABEL[trip.lookingFor]}</span>
+          {group && <span className="chip">{`Group · ${group.memberCount} of ${MAX_GROUP_MEMBERS}`}</span>}
+          {group && !ended && group.pendingCount > 0 && <span className="chip bg-badge text-white">{group.pendingCount} {group.pendingCount === 1 ? 'request' : 'requests'}</span>}
         </div>
         {trip.note && <p className="mt-3">{trip.note}</p>}
-        {errors.length > 0 && <div role="alert" className="error">{errors.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}</div>}
+        {errors.length > 0 && (
+          <div role="alert" className="error">
+            {errors.map((message) => <p key={message} className="flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{message}</p>)}
+            {needsVerify && <Link to="/verify" className="inline-flex min-h-11 items-center font-bold text-link underline">Verify now</Link>}
+          </div>
+        )}
         {open && (confirming ? (
           <div className="mt-3 rounded-2xl bg-primary-soft p-4">
-            <p className="font-medium">{onDevice ? 'Remove this trip? It is only saved on this phone.' : 'Close this trip? Travellers will no longer find it.'}</p>
+            <p className="font-medium">
+              {onDevice
+                ? 'Remove this trip? It is only saved on this phone.'
+                : group
+                  ? 'Close this trip and end the group? This ends the group chat for everyone, and travellers will no longer find the trip.'
+                  : 'Close this trip? Travellers will no longer find it.'}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" className="btn btn-sm" disabled={busy} onClick={confirmClose}>{onDevice ? 'Yes, remove trip' : 'Yes, close trip'}</button>
               <button type="button" className="btn-secondary btn-sm" disabled={busy} autoFocus onClick={() => (setConfirming(false), queueMicrotask(() => closeButton.current?.focus()))}>Cancel</button>
@@ -80,20 +122,31 @@ function MyTripCard({ trip, kind, close }: { trip: Trip; kind: Kind; close: () =
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {kind === 'guest' && <Link to="/login" state={{ from: '/trips' }} className="btn grow">Log in to find companions</Link>}
-            {kind === 'account' && <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>}
+            {kind === 'account' && (group
+              ? <Link ref={openGroup} to={`/groups/${trip.id}`} className="btn grow">Open group</Link>
+              : <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>)}
+            {makeGroup && !group && <button type="button" className="btn-secondary btn-sm" onClick={() => setAsking(true)}>Make it a group trip</button>}
             <button ref={closeButton} type="button" className="inline-flex min-h-11 items-center px-3 font-bold text-link underline-offset-4 hover:underline" onClick={() => setConfirming(true)}>{onDevice ? 'Remove' : 'Close trip'}</button>
           </div>
         ))}
+        {/* A trip past its end date still has its group: members keep chatting until the host closes the trip. */}
+        {!open && group && !ended && <Link to={`/groups/${trip.id}`} className="btn mt-3 w-full">Open group</Link>}
       </div>
+      {asking && (
+        <ConfirmDialog title="Make it a group trip?" confirmLabel="Yes, make it a group" onClose={() => setAsking(false)} onConfirm={confirmGroup}>
+          <p>Up to {MAX_GROUP_MEMBERS} people including you. Travellers going to {trip.destCity.name} on these dates can ask to join; you approve each one. Everyone shares one group chat. You cannot turn it back.</p>
+          <p className="mt-2">Your own deck for this trip turns off, because nobody can like a group trip. To keep meeting travellers one to one, post a solo trip too.</p>
+        </ConfirmDialog>
+      )}
     </article>
   )
 }
 
 /** Open trips first as photo cards, closed ones folded away underneath. */
-function TripList({ trips, kind, close }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void> }) {
+function TripList({ trips, kind, close, makeGroup }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void>; makeGroup?: (trip: Trip) => Promise<void> }) {
   const open = trips.filter(isOpenTrip)
   const closed = trips.filter((trip) => !isOpenTrip(trip))
-  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} /></li>
+  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} makeGroup={makeGroup && (() => makeGroup(trip))} /></li>
   return (
     <>
       <ul className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">{open.map(card)}</ul>
@@ -150,6 +203,10 @@ function AccountMyTrips() {
     await api(`/trips/${trip.id}/close`, { method: 'POST' })
     setData(data!.map((t) => (t.id === trip.id ? { ...t, status: 'CLOSED' } : t)))
   }
+  const makeGroup = async (trip: Trip) => {
+    await api(`/trips/${trip.id}/group`, { method: 'POST' })
+    setData(data!.map((t) => (t.id === trip.id ? { ...t, group: { memberCount: 1, pendingCount: 0 } } : t)))
+  }
   const empty = data && data.length === 0 && pending.length === 0
   return (
     <Page showPost={!empty}>
@@ -162,7 +219,7 @@ function AccountMyTrips() {
       {loading && <Loading rows={2} className="h-52" />}
       {error && <LoadFailed messages={error} onRetry={retry} />}
       {empty && emptyState}
-      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} />}
+      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} makeGroup={makeGroup} />}
     </Page>
   )
 }

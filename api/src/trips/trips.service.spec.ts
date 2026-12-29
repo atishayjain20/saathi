@@ -156,12 +156,40 @@ describe('TripsService.create', () => {
 });
 
 describe('TripsService.close', () => {
+  const closeSetup = (closed: { isGroup: boolean }[], declined: object[] = []) => {
+    const base = setup();
+    const tripMember = { updateManyAndReturn: jest.fn().mockResolvedValue(declined), findMany: jest.fn().mockResolvedValue([{ tripId: 'trip-9', userId: USER_ID }, { tripId: 'trip-9', userId: 'member-1' }]) };
+    Object.assign(base.prisma, { tripMember });
+    Object.assign(base.prisma.trip, { updateManyAndReturn: jest.fn().mockResolvedValue(closed) });
+    const realtime = { emit: jest.fn() };
+    const service = new TripsService(base.prisma as never, base.storage as never, realtime as never, { notify: jest.fn() } as never, base.reviews as never);
+    return { ...base, service, tripMember, realtime, trip: base.prisma.trip as unknown as { updateManyAndReturn: jest.Mock } };
+  };
+
   it('closes only the owner\'s trip and answers 404 for anyone else\'s', async () => {
-    const { service, prisma } = setup();
-    Object.assign(prisma.trip, { updateMany: jest.fn().mockResolvedValue({ count: 0 }) });
+    const { service, trip } = closeSetup([]);
 
     await expect(service.close(USER_ID, 'trip-9')).rejects.toMatchObject({ status: 404 });
-    expect((prisma.trip as unknown as { updateMany: jest.Mock }).updateMany.mock.calls[0][0].where).toEqual({ id: 'trip-9', ownerId: USER_ID });
+    expect(trip.updateManyAndReturn.mock.calls[0][0].where).toEqual({ id: 'trip-9', ownerId: USER_ID });
+  });
+
+  it('closing a group trip ends the group: pending requests are declined under the group lock, and the members are told', async () => {
+    const { service, prisma, tripMember, realtime } = closeSetup([{ isGroup: true }], [{ tripId: 'trip-9', userId: 'asker' }]);
+
+    await service.close(USER_ID, 'trip-9');
+
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual(['group:trip-9']);
+    expect(tripMember.updateManyAndReturn.mock.calls[0][0]).toMatchObject({ where: { tripId: 'trip-9', status: 'PENDING' }, data: { status: 'DECLINED' } });
+    expect(realtime.emit).toHaveBeenCalledWith(expect.arrayContaining([USER_ID, 'member-1', 'asker']), 'group-updated', { tripId: 'trip-9' });
+  });
+
+  it('closing a solo trip touches no group and sends no group event', async () => {
+    const { service, tripMember, realtime } = closeSetup([{ isGroup: false }]);
+
+    await service.close(USER_ID, 'trip-9');
+
+    expect(tripMember.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(realtime.emit).not.toHaveBeenCalled();
   });
 });
 
@@ -254,7 +282,10 @@ describe('TripsService.deck', () => {
     expect(result.items).toHaveLength(20);
     expect(result.hasMore).toBe(true);
     const args = prisma.trip.findMany.mock.calls[0][0];
-    expect(args.where).toMatchObject({ status: 'OPEN', ownerId: { not: USER_ID }, swipesReceived: { none: { tripId: 'trip-m' } } });
+    expect(args.where).toMatchObject({ status: 'OPEN', ownerId: { not: USER_ID } });
+    // Only a PASS hides a group trip: a trip I liked before it became a group comes back, so I can ask to join.
+    expect(args.where.OR).toEqual([{ swipesReceived: { none: { tripId: 'trip-m' } } }, { isGroup: true, swipesReceived: { none: { tripId: 'trip-m', action: 'PASS' } } }]);
+    expect(args.where).not.toHaveProperty('swipesReceived');
     expect(args.orderBy).toEqual([{ dateFrom: 'asc' }, { id: 'asc' }]);
     expect(args.take).toBe(21);
   });
@@ -290,6 +321,7 @@ describe('TripsService.deck', () => {
       mode: 'BUS',
       lookingFor: 'ANY',
       note: null,
+      group: null,
       owner: {
         id: 'owner-1',
         name: 'Meera',
@@ -481,5 +513,222 @@ describe('TripsService.undoPass', () => {
     prisma.trip.findFirst.mockResolvedValueOnce(farTrip());
     prisma.swipe.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.undoPass(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+const groupTrip = (overrides = {}) => targetRow({ isGroup: true, ...overrides });
+
+// swipeSetup plus the group tables.
+function groupSetup(opts: Parameters<typeof swipeSetup>[0] & { memberCount?: number; todaysJoins?: number; created?: number } = {}) {
+  const base = swipeSetup(opts);
+  const tripMember = {
+    count: jest.fn().mockImplementation(({ where }) => Promise.resolve(where.status === 'MEMBER' ? (opts.memberCount ?? 1) : (opts.todaysJoins ?? 0))),
+    createMany: jest.fn().mockResolvedValue({ count: opts.created ?? 1 }),
+    groupBy: jest.fn().mockResolvedValue([]),
+    findMany: jest.fn().mockResolvedValue([]),
+  };
+  Object.assign(base.prisma, { tripMember });
+  Object.assign(base.prisma.trip, { updateMany: jest.fn().mockResolvedValue({ count: 1 }) });
+  return { ...base, tripMember, trip: base.prisma.trip as unknown as { updateMany: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock } };
+}
+
+describe('TripsService.makeGroup', () => {
+  const verifiedHost = completeUser({ verificationStatus: 'APPROVED' });
+
+  it('turns my open trip into a group and adds me as its first member, in one transaction', async () => {
+    const { service, trip, tripMember } = groupSetup({ me: verifiedHost });
+
+    await service.makeGroup(USER_ID, 'trip-m');
+
+    expect(trip.updateMany).toHaveBeenCalledWith({ where: { id: 'trip-m', ownerId: USER_ID, status: 'OPEN' }, data: { isGroup: true } });
+    expect(tripMember.createMany).toHaveBeenCalledWith({ data: [{ tripId: 'trip-m', userId: USER_ID, status: 'MEMBER' }], skipDuplicates: true });
+  });
+
+  it('is a no-op for a trip that is already a group (repeat taps and retries are safe)', async () => {
+    const { service, trip, tripMember } = groupSetup({ me: verifiedHost, myTrip: farTrip({ isGroup: true }) });
+
+    await service.makeGroup(USER_ID, 'trip-m');
+
+    expect(trip.updateMany).not.toHaveBeenCalled();
+    expect(tripMember.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a trip that is not mine, 400 for a closed or ended trip', async () => {
+    await expect(groupSetup({ me: verifiedHost, myTrip: null }).service.makeGroup(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 404 });
+    for (const myTrip of [farTrip({ status: 'CLOSED' }), farTrip({ dateTo: new Date('2026-12-11T00:00:00Z') })]) {
+      await expect(groupSetup({ me: verifiedHost, myTrip }).service.makeGroup(USER_ID, 'trip-m')).rejects.toMatchObject({
+        status: 400,
+        response: { message: 'This trip is no longer open' },
+      });
+    }
+  });
+
+  it('answers 403 when the host has not verified their ID, and 403 when the profile is incomplete; nothing is written', async () => {
+    const unverified = groupSetup({ me: completeUser({ verificationStatus: 'PENDING' }) });
+    await expect(unverified.service.makeGroup(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 403, response: { message: 'Verify your ID before starting a group' } });
+    const incomplete = groupSetup({ me: completeUser({ languages: [], verificationStatus: 'APPROVED' }) });
+    await expect(incomplete.service.makeGroup(USER_ID, 'trip-m')).rejects.toMatchObject({ status: 403, response: { message: 'Complete your profile first' } });
+    expect(unverified.tripMember.createMany).not.toHaveBeenCalled();
+    expect(incomplete.trip.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('TripsService.requestJoin', () => {
+  const verified = completeUser({ verificationStatus: 'APPROVED' });
+  const join = { targetTripId: 'trip-t' };
+  const target = () => groupTrip({ owner: { ...targetRow().owner, name: 'Meera Rao' } });
+
+  it('creates a PENDING row carrying my own trip preference, under the per-person lock, and tells the host by event and push (first name only)', async () => {
+    const { service, prisma, tripMember, realtime, push } = groupSetup({ me: verified, target: target(), myTrip: farTrip({ lookingFor: 'WOMEN' }) });
+
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).resolves.toEqual({ status: 'PENDING' });
+
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual([`joins:${USER_ID}`]);
+    expect(tripMember.createMany).toHaveBeenCalledWith({
+      data: [{ tripId: 'trip-t', userId: USER_ID, status: 'PENDING', lookingFor: 'WOMEN' }],
+      skipDuplicates: true,
+    });
+    expect(realtime.emit).toHaveBeenCalledWith(['owner-1', USER_ID], 'group-updated', { tripId: 'trip-t' });
+    expect(push.notify).toHaveBeenCalledWith(['owner-1'], {
+      title: 'New join request',
+      body: 'Asha wants to join your Manali trip',
+      url: 'groups/trip-t',
+      tag: 'group-trip-t-requests',
+    });
+  });
+
+  it('finds the target only through the deck rule and only if it is a group trip, else 404 (a hidden trip is not revealed)', async () => {
+    const { service, trip } = groupSetup({ me: verified, target: null });
+
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 404, response: { message: 'Trip not found' } });
+
+    const where = trip.findFirst.mock.calls[1][0].where;
+    expect(where).toMatchObject({ id: 'trip-t', isGroup: true, status: 'OPEN', ownerId: { not: USER_ID } });
+    expect(where.members).toBeDefined(); // the deck rule: no row of mine, no block with a member, gender rule
+  });
+
+  it('answers 403 when I am not verified, and 403 for an incomplete profile; 404 and 400 for my own trip', async () => {
+    await expect(groupSetup({ me: completeUser({ verificationStatus: 'NONE' }) }).service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({
+      status: 403,
+      response: { message: 'Verify your ID before asking to join' },
+    });
+    await expect(groupSetup({ me: completeUser({ languages: [] }) }).service.requestJoin(USER_ID, 'trip-m', join)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(groupSetup({ me: verified, myTrip: null }).service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 404 });
+    await expect(groupSetup({ me: verified, myTrip: farTrip({ status: 'CLOSED' }) }).service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({
+      status: 400,
+      response: { message: 'This trip is no longer open' },
+    });
+  });
+
+  it('answers 409 when my own trip is a group: group trips grow by join requests', async () => {
+    const { service, tripMember } = groupSetup({ me: verified, myTrip: farTrip({ isGroup: true }) });
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 409, response: { message: 'Group trips grow by join requests' } });
+    expect(tripMember.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 429 for the 11th join request of the Indian day (the host row of my own groups does not count)', async () => {
+    const { service, tripMember } = groupSetup({ me: verified, target: target(), todaysJoins: 10 });
+
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 429, response: 'You have sent too many join requests today' });
+
+    expect(tripMember.count.mock.calls[0][0].where).toEqual({
+      userId: USER_ID,
+      createdAt: { gte: new Date('2026-12-11T18:30:00Z') }, // midnight IST of 12 December
+      trip: { ownerId: { not: USER_ID } },
+    });
+    expect(tripMember.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the group already has 6 members, and creates nothing', async () => {
+    const { service, tripMember } = groupSetup({ me: verified, target: target(), memberCount: 6 });
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 409, response: { message: 'This group is full' } });
+    expect(tripMember.createMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when a row of mine appeared in the meantime (the create was skipped), with no event or push', async () => {
+    const { service, realtime, push } = groupSetup({ me: verified, target: target(), created: 0 });
+    await expect(service.requestJoin(USER_ID, 'trip-m', join)).rejects.toMatchObject({ status: 404 });
+    expect(realtime.emit).not.toHaveBeenCalled();
+    expect(push.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('TripsService: group trips and the swipe routes', () => {
+  it('a LIKE on a group trip answers 409 "Update Saathi to ask to join" and stores nothing; a PASS still works', async () => {
+    const like = groupSetup({ target: groupTrip() });
+    await expect(like.service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({
+      status: 409,
+      response: { message: 'This is a group trip. Update Saathi to ask to join.' },
+    });
+    expect(like.prisma.swipe.createMany).not.toHaveBeenCalled();
+    expect(like.prisma.request.create).not.toHaveBeenCalled();
+
+    const pass = groupSetup({ target: groupTrip() });
+    await expect(pass.service.swipe(USER_ID, 'trip-m', swipeDto({ action: 'PASS' }))).resolves.toEqual({ matched: false });
+    expect(pass.prisma.swipe.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('a group trip outside the deck rule is still a plain 404, not a 409 (nothing is revealed)', async () => {
+    const { service } = groupSetup({ target: null });
+    await expect(service.swipe(USER_ID, 'trip-m', swipeDto())).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('the host of a group trip has no deck and no swipes: 409 "Group trips grow by join requests"', async () => {
+    const { service, prisma } = groupSetup({ myTrip: farTrip({ isGroup: true }) });
+    await expect(service.deck(USER_ID, 'trip-m', {})).rejects.toMatchObject({ status: 409, response: { message: 'Group trips grow by join requests' } });
+    expect(prisma.trip.findMany).not.toHaveBeenCalled();
+
+    const swipe = groupSetup({ myTrip: farTrip({ isGroup: true }) });
+    await expect(swipe.service.swipe(USER_ID, 'trip-m', swipeDto({ action: 'PASS' }))).rejects.toMatchObject({ status: 409, response: { message: 'Group trips grow by join requests' } });
+    expect(swipe.prisma.swipe.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('TripsService: the group part of a card and of my trips', () => {
+  it('a deck card of a group trip carries the member count, the maximum and the gender mix as counts only; a solo card has group null', async () => {
+    const { service, prisma, tripMember } = groupSetup();
+    prisma.trip.findMany.mockResolvedValue([groupTrip({ id: 'g1' }), targetRow({ id: 's1' })]);
+    tripMember.findMany.mockResolvedValue([
+      { tripId: 'g1', user: { gender: 'FEMALE' } },
+      { tripId: 'g1', user: { gender: 'FEMALE' } },
+      { tripId: 'g1', user: { gender: 'MALE' } },
+    ]);
+
+    const { items } = await service.deck(USER_ID, 'trip-m', {});
+
+    expect(items[0].group).toEqual({ memberCount: 3, maxMembers: 6, genderCounts: { FEMALE: 2, MALE: 1, OTHER: 0 } });
+    expect(items[1].group).toBeNull();
+    expect(tripMember.findMany.mock.calls[0][0].where).toEqual({ tripId: { in: ['g1'] }, status: 'MEMBER' }); // one query, group trips only
+    expect(JSON.stringify(items[0].group)).not.toMatch(/userId|name|id"/);
+  });
+
+  it('the card an undo brings back carries the group part too', async () => {
+    const { service, prisma, tripMember } = groupSetup({ target: groupTrip() });
+    prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'trip-t' });
+    tripMember.findMany.mockResolvedValue([{ tripId: 'trip-t', user: { gender: 'OTHER' } }]);
+
+    const { item } = await service.undoPass(USER_ID, 'trip-m');
+
+    expect(item?.group).toEqual({ memberCount: 1, maxMembers: 6, genderCounts: { FEMALE: 0, MALE: 0, OTHER: 1 } });
+  });
+
+  it('my trips: a group trip shows its member and request counts, a solo trip and a new trip show group null; no count query without a group trip', async () => {
+    const { service, prisma, tripMember } = groupSetup();
+    const row = (id: string, isGroup: boolean) => ({ id, isGroup, status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
+    prisma.trip.findMany.mockResolvedValue([row('g', true), row('s', false)]);
+    tripMember.groupBy.mockResolvedValue([
+      { tripId: 'g', status: 'MEMBER', _count: { _all: 3 } },
+      { tripId: 'g', status: 'PENDING', _count: { _all: 2 } },
+    ]);
+
+    const trips = await service.mine(USER_ID);
+
+    expect(trips.map((trip) => trip.group)).toEqual([{ memberCount: 3, pendingCount: 2 }, null]);
+
+    tripMember.groupBy.mockClear();
+    prisma.trip.findMany.mockResolvedValue([row('s', false)]);
+    await service.mine(USER_ID);
+    expect(tripMember.groupBy).not.toHaveBeenCalled();
+    expect((await service.create(USER_ID, dto())).group).toBeNull();
   });
 });

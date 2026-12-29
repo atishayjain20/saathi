@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { BlocksModule } from './blocks/blocks.module';
 import { CitiesController } from './cities/cities.controller';
 import { validateEnv } from './config/env.validation';
+import { GroupsModule } from './groups/groups.module';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
 import { PushModule } from './push/push.module';
@@ -33,6 +34,7 @@ import { UsersModule } from './users/users.module';
     AdminModule,
     ReportsModule,
     TripsModule,
+    GroupsModule,
     RequestsModule,
     ReviewsModule,
     BlocksModule,

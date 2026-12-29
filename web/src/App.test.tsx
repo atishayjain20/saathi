@@ -5,7 +5,7 @@ import { server } from './test/setup'
 import { connectedSocket } from './test/fakeSocket'
 import { ENDPOINT, servePush, stubPushBrowser } from './test/push'
 import { emit, PushNotifications, stubNativePush, TOKEN } from './test/fakePushPlugin'
-import { adminUser, API, completeUser, newUser, renderApp, requestItem, signedInAs } from './test/utils'
+import { adminUser, API, completeUser, groupDetail, groupItem, newUser, renderApp, requestItem, signedInAs } from './test/utils'
 
 vi.mock('@capacitor/push-notifications', async () => await import('./test/fakePushPlugin'))
 
@@ -173,6 +173,70 @@ describe('Chats tab badge', () => {
     serveUnread(2)
     await act(async () => (await connectedSocket()).emit('notification', { type: 'MESSAGE', requestId: 'r1' }))
     expect(await within(nav).findByRole('link', { name: 'Chats, 2 unread' })).toBeInTheDocument()
+  })
+})
+
+describe('Chats tab badge with groups', () => {
+  const serve = (unreadCount: number, groups: unknown[]) =>
+    server.use(
+      http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount })),
+      http.get(`${API}/groups`, () => HttpResponse.json(groups)),
+    )
+
+  it('adds group unread and, for groups I host, waiting join requests to the 1:1 unread count', async () => {
+    signedInAs(completeUser)
+    serve(2, [
+      groupItem('g1', { unreadCount: 3 }),
+      groupItem('g2', { isHost: true, unreadCount: 1, pendingCount: 4 }),
+      groupItem('g3', { myStatus: 'PENDING' }),
+      groupItem('g4', { ended: true }),
+    ])
+    renderApp('/home')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Chats, 10 unread' })).toBeInTheDocument()
+  })
+
+  it('counts a group alone, and drops to a plain "Chats" at 0', async () => {
+    signedInAs(completeUser)
+    serve(0, [groupItem('g1', { unreadCount: 5 })])
+    renderApp('/home')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Chats, 5 unread' })).toBeInTheDocument()
+    serve(0, [groupItem('g1', { unreadCount: 0 })])
+    await act(async () => (await connectedSocket()).emit('group-updated', { tripId: 'g1' }))
+    expect(await within(nav).findByRole('link', { name: 'Chats' })).toBeInTheDocument()
+  })
+
+  it('keeps the Chats tab marked as current on a group page', async () => {
+    signedInAs(completeUser)
+    server.use(
+      http.get(`${API}/groups/g1`, () => HttpResponse.json(groupDetail('g1'))),
+      http.get(`${API}/groups/g1/messages`, () => HttpResponse.json([])),
+    )
+    renderApp('/groups/g1')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    await screen.findByRole('heading', { name: 'Manali group' })
+    expect(within(nav).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'true')
+    expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('sends a logged-out visitor from a group page to /login', async () => {
+    renderApp('/groups/g1')
+    expect(await screen.findByRole('heading', { name: /log in/i })).toBeInTheDocument()
+  })
+
+  it('opens the group page from a push notification that names it', async () => {
+    signedInAs(completeUser)
+    stubNativePush()
+    server.use(
+      http.get(`${API}/groups/g1`, () => HttpResponse.json(groupDetail('g1'))),
+      http.get(`${API}/groups/g1/messages`, () => HttpResponse.json([])),
+    )
+    renderApp('/home')
+    await screen.findByText(/hi, asha/i)
+    await vi.waitFor(() => expect(vi.mocked(PushNotifications.addListener).mock.calls.some(([name]) => name === 'pushNotificationActionPerformed')).toBe(true))
+    act(() => emit('pushNotificationActionPerformed', { notification: { data: { url: 'groups/g1' } } }))
+    expect(await screen.findByRole('heading', { name: 'Manali group' })).toBeInTheDocument()
   })
 })
 

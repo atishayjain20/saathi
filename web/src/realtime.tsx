@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { io } from 'socket.io-client'
-import { api, BASE_URL, errorMessages, getAccessToken, getRefreshToken, refreshAccessToken, type ChatMessage, type RequestStatus } from './api'
+import { api, BASE_URL, errorMessages, getAccessToken, getRefreshToken, refreshAccessToken, type ChatMessage, type GroupItem, type RequestStatus } from './api'
 import { useAuth } from './auth'
 
 export interface NotificationItem {
@@ -23,6 +23,9 @@ interface ServerEvents {
   message: { requestId: string; message: ChatMessage }
   notification: { type: NotificationItem['type']; requestId: string }
   'request-updated': { requestId: string; status: RequestStatus }
+  'group-message': { tripId: string; message: ChatMessage }
+  /** A member joined, left or was removed, or the group ended. Carries no profile data: reload the group. */
+  'group-updated': { tripId: string }
 }
 type Listener = (payload: never) => void
 
@@ -32,11 +35,17 @@ interface Realtime {
   notifications: Notifications | null
   notificationsError: string[] | null
   reloadNotifications: () => void
+  /** My groups and my join requests (GET /groups): the Chats list and the Chats badge share it. Null until loaded. */
+  groups: GroupItem[] | null
+  groupsError: string[] | null
+  reloadGroups: () => void
   subscribe: <E extends keyof ServerEvents>(event: E, listener: (payload: ServerEvents[E]) => void) => () => void
 }
 
 // Pauses between refresh attempts when the network or server is down; the last one repeats.
 const RETRY_PAUSES_MS = [5_000, 15_000, 60_000]
+// A busy group sends many messages; reload the groups once, a second after the last one.
+const GROUP_RELOAD_DELAY_MS = 1000
 
 const RealtimeContext = createContext<Realtime | null>(null)
 
@@ -47,14 +56,25 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const listeners = useRef(new Map<string, Set<Listener>>())
   const [notifications, setNotifications] = useState<Notifications | null>(null)
   const [notificationsError, setNotificationsError] = useState<string[] | null>(null)
+  const [groups, setGroups] = useState<GroupItem[] | null>(null)
+  const [groupsError, setGroupsError] = useState<string[] | null>(null)
   const [disconnected, setDisconnected] = useState(false)
   const latestLoad = useRef(0)
+  const latestGroupsLoad = useRef(0)
+  const groupsDebounce = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const reloadNotifications = useCallback(() => {
     const load = ++latestLoad.current
     api<Notifications>('/notifications')
       .then((data) => load === latestLoad.current && (setNotifications(data), setNotificationsError(null)))
       .catch((error) => load === latestLoad.current && setNotificationsError(errorMessages(error)))
+  }, [])
+
+  const reloadGroups = useCallback(() => {
+    const load = ++latestGroupsLoad.current
+    api<GroupItem[]>('/groups')
+      .then((data) => load === latestGroupsLoad.current && (setGroups(data), setGroupsError(null)))
+      .catch((error) => load === latestGroupsLoad.current && setGroupsError(errorMessages(error)))
   }, [])
 
   const subscribe = useCallback<Realtime['subscribe']>((event, listener) => {
@@ -68,7 +88,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return
     reloadNotifications()
-    const loads = latestLoad // a plain counter, not a DOM node
+    reloadGroups()
+    const loads = latestLoad // plain counters and a timer, not DOM nodes
+    const groupLoads = latestGroupsLoad
+    const debounce = groupsDebounce
     // The function form of `auth` is read on every connection attempt, so a refreshed token is used on reconnect.
     const socket = io(`${BASE_URL}/chat`, { auth: (send) => send({ token: getAccessToken() }) })
     let stopped = false
@@ -77,9 +100,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let failedRefreshes = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    for (const event of ['message', 'notification', 'request-updated'] as const) {
+    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated'] as const) {
       socket.on(event, (payload: unknown) => {
         if (event === 'notification') reloadNotifications()
+        if (event === 'group-updated') reloadGroups()
+        if (event === 'group-message') {
+          clearTimeout(debounce.current)
+          debounce.current = setTimeout(reloadGroups, GROUP_RELOAD_DELAY_MS)
+        }
         listeners.current.get(event)?.forEach((listener) => listener(payload as never))
       })
     }
@@ -89,6 +117,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       setDisconnected(false)
       if (everConnected) {
         reloadNotifications()
+        reloadGroups()
         listeners.current.get('reconnected')?.forEach((listener) => listener(undefined as never))
       }
       everConnected = true
@@ -121,16 +150,20 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     return () => {
       stopped = true
       clearTimeout(retryTimer)
+      clearTimeout(debounce.current)
       socket.disconnect()
       loads.current++ // a late answer belongs to the user who just left
+      groupLoads.current++
       setNotifications(null)
+      setGroups(null)
+      setGroupsError(null)
       setDisconnected(false)
     }
-  }, [userId, reloadNotifications])
+  }, [userId, reloadNotifications, reloadGroups])
 
   const value = useMemo(
-    () => ({ disconnected, notifications, notificationsError, reloadNotifications, subscribe }),
-    [disconnected, notifications, notificationsError, reloadNotifications, subscribe],
+    () => ({ disconnected, notifications, notificationsError, reloadNotifications, groups, groupsError, reloadGroups, subscribe }),
+    [disconnected, notifications, notificationsError, reloadNotifications, groups, groupsError, reloadGroups, subscribe],
   )
   return <RealtimeContext value={value}>{children}</RealtimeContext>
 }

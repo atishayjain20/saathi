@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { API, completeUser, renderApp, requestItem, signedInAs } from '../../test/utils'
+import userEvent from '@testing-library/user-event'
+import { API, completeUser, groupItem, renderApp, requestItem, signedInAs } from '../../test/utils'
 import { connectedSocket } from '../../test/fakeSocket'
 import { server } from '../../test/setup'
 import { formatDay, formatTime } from '../../dates'
@@ -180,5 +181,131 @@ describe('Chats page', () => {
     await vi.waitFor(() => expect(asked).toHaveLength(2), { timeout: 2000 })
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(asked).toHaveLength(2)
+  })
+})
+
+describe('Chats page: groups', () => {
+  beforeEach(() => signedInAs(completeUser))
+  /** Serve GET /groups and GET /requests; returns the number of times each was asked. */
+  function serve(groups: unknown[], matches: unknown[] = []) {
+    const asked = { groups: 0, requests: 0 }
+    server.use(
+      http.get(`${API}/groups`, () => (asked.groups++, HttpResponse.json(groups))),
+      http.get(`${API}/requests`, () => (asked.requests++, HttpResponse.json(matches))),
+    )
+    return asked
+  }
+  const message = (over: Record<string, unknown> = {}) => ({ id: 'gm1', senderId: 'h1', body: 'I booked the 9pm bus', createdAt: new Date().toISOString(), ...over })
+
+  it('lists my groups in a Groups section above the matches, each with its size, last message and unread count', async () => {
+    serve([groupItem('g1', { unreadCount: 4, lastMessage: message() })], [requestItem('r1')])
+    renderApp('/requests')
+    const row = await screen.findByRole('article', { name: 'Manali group' })
+    expect(row).toHaveTextContent('Manali group · 3 of 6')
+    expect(row).toHaveTextContent('I booked the 9pm bus')
+    expect(row).toHaveTextContent('4 new')
+    expect(within(row).getByRole('link', { name: /open group chat/i })).toHaveAttribute('href', '/groups/g1')
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(headings.indexOf('Groups')).toBeGreaterThan(-1)
+    expect(headings.indexOf('Groups')).toBeLessThan(headings.indexOf('Matches'))
+    expect(await screen.findByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+  })
+
+  it('puts "You: " before my own last message', async () => {
+    serve([groupItem('g1', { lastMessage: message({ senderId: completeUser.id, body: 'ok' }) })])
+    renderApp('/requests')
+    expect(within(await screen.findByRole('article', { name: 'Manali group' })).getByText('You: ok')).toBeInTheDocument()
+  })
+
+  it('tells the host how many join requests are waiting, with a link to the group', async () => {
+    serve([groupItem('g1', { isHost: true, pendingCount: 2 })])
+    renderApp('/requests')
+    const row = await screen.findByRole('article', { name: 'Manali group' })
+    expect(row).toHaveTextContent('2 requests')
+    expect(within(row).getByRole('link', { name: /open group chat/i })).toBeInTheDocument()
+  })
+
+  it('shows a pending request as "Waiting for {host}" with Withdraw and no link', async () => {
+    serve([groupItem('g1', { myStatus: 'PENDING', memberCount: 4 })])
+    renderApp('/requests')
+    const row = await screen.findByRole('article', { name: 'Manali group' })
+    expect(row).toHaveTextContent('Waiting for Meera Nair')
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: /withdraw/i })).toBeInTheDocument()
+  })
+
+  it('Withdraw says it is final, then leaves the group and drops the row', async () => {
+    const groups = [groupItem('g1', { myStatus: 'PENDING' })]
+    serve(groups)
+    const left = vi.fn()
+    server.use(
+      http.post(`${API}/groups/g1/leave`, () => (left(), groups.length = 0, new HttpResponse(null, { status: 204 }))),
+    )
+    const user = userEvent.setup()
+    renderApp('/requests')
+    await user.click(await screen.findByRole('button', { name: /withdraw/i }))
+    const dialog = await screen.findByRole('dialog', { name: /withdraw your request/i })
+    expect(dialog).toHaveTextContent(/final/i)
+    expect(dialog).toHaveTextContent(/cannot ask to join this group again/i)
+    expect(left).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, withdraw' }))
+    await vi.waitFor(() => expect(screen.queryByRole('article', { name: 'Manali group' })).not.toBeInTheDocument())
+    expect(left).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.body).not.toHaveFocus() // focus did not fall off the page
+  })
+
+  it('keeps Withdraw and says why when it fails', async () => {
+    serve([groupItem('g1', { myStatus: 'PENDING' })])
+    server.use(http.post(`${API}/groups/g1/leave`, () => HttpResponse.json({ statusCode: 404, message: 'Group not found' }, { status: 404 })))
+    const user = userEvent.setup()
+    renderApp('/requests')
+    await user.click(await screen.findByRole('button', { name: /withdraw/i }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, withdraw' }))
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Group not found')
+  })
+
+  it('shows an ended group as muted "Ended", not a link', async () => {
+    serve([groupItem('g1', { ended: true })])
+    renderApp('/requests')
+    const row = await screen.findByRole('article', { name: 'Manali group' })
+    expect(row).toHaveTextContent('Ended')
+    expect(within(row).queryByRole('link')).not.toBeInTheDocument()
+    expect(row).not.toHaveTextContent(/new\b|requests/)
+  })
+
+  it('shows no Groups section when there are none, and the empty state when there is nothing at all', async () => {
+    serve([], [])
+    renderApp('/requests')
+    expect(await screen.findByText(/no matches yet/i)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Groups' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Matches' })).not.toBeInTheDocument()
+  })
+
+  it('with groups but no matches shows only the groups, no empty state', async () => {
+    serve([groupItem('g1')], [])
+    renderApp('/requests')
+    await screen.findByRole('article', { name: 'Manali group' })
+    expect(screen.queryByText(/no matches yet/i)).not.toBeInTheDocument()
+  })
+
+  it('shows the matches when the groups cannot be loaded, and says the groups could not be', async () => {
+    server.use(
+      http.get(`${API}/groups`, () => HttpResponse.json({ statusCode: 500, message: 'Something broke' }, { status: 500 })),
+      http.get(`${API}/requests`, () => HttpResponse.json([requestItem('r1')])),
+    )
+    renderApp('/requests')
+    expect(await screen.findByRole('article', { name: 'Meera Nair' })).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your groups')
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument()
+  })
+
+  it('reloads the groups when the server says one changed', async () => {
+    const asked = serve([groupItem('g1')])
+    renderApp('/requests')
+    await screen.findByRole('article', { name: 'Manali group' })
+    const before = asked.groups
+    await act(async () => (await connectedSocket()).emit('group-updated', { tripId: 'g1' }))
+    await vi.waitFor(() => expect(asked.groups).toBe(before + 1))
   })
 })

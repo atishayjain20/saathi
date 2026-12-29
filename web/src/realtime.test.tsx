@@ -236,3 +236,66 @@ describe('chat socket', () => {
     })
   })
 })
+
+describe('groups summary', () => {
+  /** Serve GET /groups; returns how many times it was asked. */
+  function serveGroups(items: unknown[] = []) {
+    const asked = { count: 0 }
+    server.use(http.get(`${API}/groups`, () => (asked.count++, HttpResponse.json(items))))
+    return asked
+  }
+  const homeLoaded = async () => {
+    renderApp('/home')
+    await screen.findByText(/hi, asha/i)
+    await connectedSocket()
+  }
+
+  beforeEach(() => signedInAs(completeUser))
+
+  it('loads the groups once when a user logs in', async () => {
+    const asked = serveGroups()
+    await homeLoaded()
+    await vi.waitFor(() => expect(asked.count).toBe(1))
+  })
+
+  it('does not ask for groups for a visitor who is not logged in', async () => {
+    const asked = serveGroups()
+    localStorage.clear() // no stored session: a visitor
+    renderApp('/')
+    await screen.findAllByRole('link', { name: /plan a trip/i })
+    expect(asked.count).toBe(0)
+  })
+
+  it('reloads the groups when the server sends group-updated', async () => {
+    const asked = serveGroups()
+    await homeLoaded()
+    await vi.waitFor(() => expect(asked.count).toBe(1))
+    await act(async () => (await connectedSocket()).emit('group-updated', { tripId: 'g1' }))
+    await vi.waitFor(() => expect(asked.count).toBe(2))
+  })
+
+  it('reloads once, a second after the last group-message, however many arrive', async () => {
+    const asked = serveGroups()
+    await homeLoaded()
+    await vi.waitFor(() => expect(asked.count).toBe(1))
+    const socket = await connectedSocket()
+    for (let i = 0; i < 3; i++) await act(async () => socket.emit('group-message', { tripId: 'g1', message: { id: `m${i}` } }))
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(asked.count).toBe(1) // still waiting
+    await vi.waitFor(() => expect(asked.count).toBe(2), { timeout: 2500 })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(asked.count).toBe(2)
+  })
+
+  it('reloads the groups after the connection comes back (not on the first connect)', async () => {
+    const asked = serveGroups()
+    await homeLoaded()
+    const socket = await connectedSocket()
+    await vi.waitFor(() => expect(asked.count).toBe(1))
+    await act(async () => socket.serverConnects())
+    expect(asked.count).toBe(1)
+    await act(async () => socket.connectionDrops())
+    await act(async () => socket.serverConnects())
+    await vi.waitFor(() => expect(asked.count).toBe(2))
+  })
+})

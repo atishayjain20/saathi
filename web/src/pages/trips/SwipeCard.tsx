@@ -3,7 +3,7 @@ import type { DeckItem } from '../../api'
 import { Avatar, Dialog, Menu, nameOrFallback, Rating, Verified } from '../../components'
 import { DestinationPhoto } from '../../destinations'
 import { formatDateRange } from '../../dates'
-import { GENDER_LABEL, MODE_LABEL } from '../../labels'
+import { GENDER_LABEL, groupLine, isGroupFull, MODE_LABEL } from '../../labels'
 
 export type Action = 'LIKE' | 'PASS'
 export interface DeckHandlers {
@@ -28,16 +28,28 @@ const ROUND_BUTTON = 'inline-flex items-center justify-center rounded-full shado
 const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 const HEART = 'M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z'
 
-/** Skip (left) and Like (right) as buttons: the way to swipe with a keyboard or a screen reader. */
-export function SwipeButtons({ name, disabled, onSwipe }: { name: string; disabled: boolean; onSwipe: (action: Action) => void }) {
+/** Whether a card can be liked, or for a group asked to join: a full group can only be skipped. */
+const canLike = (item: DeckItem) => !item.group || !isGroupFull(item.group)
+
+/** Skip (left) and Like (right) as buttons: the way to swipe with a keyboard or a screen reader. A group card has "Request to join" in place of Like, and a full group only Skip. */
+export function SwipeButtons({ name, group, disabled, onSwipe }: { name: string; group: DeckItem['group']; disabled: boolean; onSwipe: (action: Action) => void }) {
   return (
     <>
       <button type="button" aria-label={`Skip ${name}`} disabled={disabled} onClick={() => onSwipe('PASS')} className={`${ROUND_BUTTON} size-14 border border-line-strong bg-surface text-ink`}>
         <svg {...ICON} className="size-7"><path d="M6 6l12 12M18 6L6 18" /></svg>
       </button>
-      <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} size-16 bg-primary text-on-primary`}>
-        <svg {...ICON} className="size-8" fill="currentColor"><path d={HEART} /></svg>
-      </button>
+      {group ? (
+        !isGroupFull(group) && (
+          <button type="button" aria-label={`Request to join ${name}'s group`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} h-16 gap-2 bg-primary px-6 text-base font-bold text-on-primary`}>
+            <svg {...ICON} className="size-6"><circle cx="10" cy="8" r="4" /><path d="M2 21c0-4 3.6-6 8-6M18 9v6M15 12h6" /></svg>
+            Request to join
+          </button>
+        )
+      ) : (
+        <button type="button" aria-label={`Like ${name}`} disabled={disabled} onClick={() => onSwipe('LIKE')} className={`${ROUND_BUTTON} size-16 bg-primary text-on-primary`}>
+          <svg {...ICON} className="size-8" fill="currentColor"><path d={HEART} /></svg>
+        </button>
+      )}
     </>
   )
 }
@@ -72,6 +84,7 @@ function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: Dec
       </div>
       <div className="mt-3 space-y-1">
         <p className="font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
+        {item.group && <p className="font-semibold">{groupLine(item.group)}</p>}
         {item.note && <p>{item.note}</p>}
         {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
         {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
@@ -94,6 +107,7 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
   const [sheet, setSheet] = useState(false)
   const drag = useRef<{ x: number; at: number } | null>(null)
   const reduced = reducedMotion()
+  const likeable = canLike(item)
 
   function onPointerDown(event: PointerEvent<HTMLElement>) {
     if (disabled || event.button !== 0 || (event.target as HTMLElement).closest('button, a, select, summary')) return
@@ -107,19 +121,20 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
     const speed = Math.abs(moved) / Math.max(now() - drag.current.at, 1)
     drag.current = null
     setDx(0)
+    if (moved > 0 && !likeable) return
     if (Math.abs(moved) >= SWIPE_DISTANCE_PX || (Math.abs(moved) >= FLICK_MIN_PX && speed >= FLICK_PX_PER_MS)) handlers.onSwipe(moved > 0 ? 'LIKE' : 'PASS')
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (disabled || event.target !== event.currentTarget) return
     if (event.key === 'ArrowLeft') handlers.onSwipe('PASS')
-    if (event.key === 'ArrowRight') handlers.onSwipe('LIKE')
+    if (event.key === 'ArrowRight' && likeable) handlers.onSwipe('LIKE')
   }
 
   const away = leaving === 'LIKE' ? 1 : -1
   const transform = leaving ? `translateX(${away * 150}%) rotate(${away * 8}deg)` : `translateX(${dx}px)${reduced ? '' : ` rotate(${Math.max(-8, Math.min(8, dx / 20))}deg)`}`
   // A stamp fades in as the card moves its way, and is fully shown while the card flies off that way.
-  const stampOpacity = (direction: 1 | -1) => (leaving ? (away === direction ? 1 : 0) : Math.min(Math.max(dx * direction, 0) / SWIPE_DISTANCE_PX, 1))
+  const stampOpacity = (direction: 1 | -1) => (direction === 1 && !likeable ? 0 : leaving ? (away === direction ? 1 : 0) : Math.min(Math.max(dx * direction, 0) / SWIPE_DISTANCE_PX, 1))
   // Filled pills with an icon and a word, so the stamps do not rely on colour.
   const stamp = 'pointer-events-none absolute top-16 inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-2xl font-extrabold tracking-wider'
 
@@ -146,12 +161,13 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
             {item.sourceCity.name} → {item.destCity.name}
           </p>
           <div className="flex flex-wrap gap-2 pr-12">
+            {item.group && <span className={chip}>{groupLine(item.group)}</span>}
             <span className={chip}>{formatDateRange(item.dateFrom, item.dateTo)}</span>
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
           </div>
         </div>
         <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-primary text-on-primary`} style={{ opacity: stampOpacity(1) }}>
-          <svg {...ICON} className="size-6" fill="currentColor"><path d={HEART} /></svg>LIKE
+          {item.group ? <svg {...ICON} className="size-6"><circle cx="10" cy="8" r="4" /><path d="M2 21c0-4 3.6-6 8-6M18 9v6M15 12h6" /></svg> : <svg {...ICON} className="size-6" fill="currentColor"><path d={HEART} /></svg>}{item.group ? 'REQUEST' : 'LIKE'}
         </p>
         <p aria-hidden="true" className={`${stamp} right-6 rotate-12 bg-ink text-canvas`} style={{ opacity: stampOpacity(-1) }}>
           <svg {...ICON} className="size-6"><path d="M6 6l12 12M18 6L6 18" /></svg>SKIP
@@ -185,10 +201,11 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
       </div>
       <p className="mt-2 font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
       <p className="text-sm text-muted">{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
+      {item.group && <p className="text-sm font-semibold">{groupLine(item.group)}</p>}
       {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}
       {owner.bio && <p className="break-words text-sm text-muted">{owner.bio}</p>}
       <div className="mt-3 flex items-center gap-3">
-        <SwipeButtons name={name} disabled={disabled} onSwipe={handlers.onSwipe} />
+        <SwipeButtons name={name} group={item.group} disabled={disabled} onSwipe={handlers.onSwipe} />
       </div>
     </li>
   )

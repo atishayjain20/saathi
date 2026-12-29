@@ -1,4 +1,4 @@
-import type { Gender, IdType, LookingFor, RequestStatus, TripMode } from './api'
+import type { DeckItem, Gender, IdType, LookingFor, RequestStatus, TripMode } from './api'
 
 export const GENDER_LABEL: Record<Gender, string> = { MALE: 'Male', FEMALE: 'Female', OTHER: 'Other / prefer not to say' }
 
@@ -36,3 +36,18 @@ export const REPORT_REASONS = [
   { value: 'SPAM', label: 'Spam' },
   { value: 'OTHER', label: 'Something else' },
 ]
+
+export const isGroupFull = (group: { memberCount: number; maxMembers: number }) => group.memberCount >= group.maxMembers
+
+const MIX_LABEL: Record<Gender, [one: string, many: string]> = { FEMALE: ['woman', 'women'], MALE: ['man', 'men'], OTHER: ['other', 'others'] }
+
+/** "Group · 3 of 6 · 2 women, 1 man": how big the group is and its gender mix as counts, never names. A full group says "Group full". */
+export function groupLine(group: NonNullable<DeckItem['group']>) {
+  const mix = (Object.keys(MIX_LABEL) as Gender[])
+    .filter((gender) => group.genderCounts[gender] > 0)
+    .map((gender) => `${group.genderCounts[gender]} ${MIX_LABEL[gender][group.genderCounts[gender] === 1 ? 0 : 1]}`)
+  return [isGroupFull(group) ? 'Group full' : 'Group', `${group.memberCount} of ${group.maxMembers}`, ...(mix.length > 0 ? [mix.join(', ')] : [])].join(' · ')
+}
+
+/** The host plus up to 5 more; the server enforces it and sends it on cards and groups, but a trip only carries the count. */
+export const MAX_GROUP_MEMBERS = 6

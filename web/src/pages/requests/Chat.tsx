@@ -24,8 +24,8 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
   return [...byId.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
 }
 
-function SafetyTip({ requestId }: { requestId: string }) {
-  const key = `saathi.safetyTipSeen.${requestId}`
+export function SafetyTip({ id }: { id: string }) {
+  const key = `saathi.safetyTipSeen.${id}`
   const [visible, setVisible] = useState(() => localStorage.getItem(key) !== 'yes')
   if (!visible) return null
   return (
@@ -121,11 +121,14 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
   )
 }
 
-function Messages({ request }: { request: RequestDetail }) {
+/**
+ * The message list and the box under it, shared by a 1:1 chat (`kind` "request", `id` the request) and a group chat
+ * (`kind` "group", `id` the trip). A group names the sender above each other person's messages; `senderName` says who.
+ */
+export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; id: string; senderName: (senderId: string) => string }) {
   const { user } = useAuth()
-  const { id } = request
-  const otherName = otherUserName(request.otherUser)
-  const { reloadNotifications } = useRealtime()
+  const base = kind === 'group' ? `/groups/${id}` : `/requests/${id}`
+  const { reloadNotifications, reloadGroups } = useRealtime()
   const [messages, setMessages] = useState<ChatMessage[] | null>(null)
   const [loadError, setLoadError] = useState<string[]>([])
   const [attempt, setAttempt] = useState(0)
@@ -144,7 +147,7 @@ function Messages({ request }: { request: RequestDetail }) {
   const pending = useRef<ChatMessage[]>([]) // live messages that arrived before the first page
 
   const loadLatest = useCallback(async () => {
-    const page = await api<ChatMessage[]>(`/requests/${id}/messages?limit=${PAGE_SIZE}`)
+    const page = await api<ChatMessage[]>(`${base}/messages?limit=${PAGE_SIZE}`)
     const first = !loaded.current
     loaded.current = true
     const queued = pending.current // taken now: the updater below runs later, after this is emptied
@@ -152,8 +155,10 @@ function Messages({ request }: { request: RequestDetail }) {
     setMessages((list) => mergeMessages(list ?? [], [...page, ...queued]))
     if (first) setHasEarlier(page.length >= PAGE_SIZE) // a reload later must not bring "Load earlier" back
     setLoadError([])
-    reloadNotifications() // opening the chat reads its messages on the server, so the bell may drop
-  }, [id, reloadNotifications])
+    // Opening the chat reads its messages on the server, so the bell (or the Chats badge) may drop.
+    if (kind === 'group') reloadGroups()
+    else reloadNotifications()
+  }, [base, kind, reloadNotifications, reloadGroups])
 
   useEffect(() => {
     loadLatest().catch((error) => setLoadError(errorMessages(error)))
@@ -165,14 +170,24 @@ function Messages({ request }: { request: RequestDetail }) {
 
   // A message that arrives while this chat is open makes a new notification; reloading the latest page reads it on the server.
   useSocketEvent('notification', ({ requestId }) => {
-    if (requestId === id && loaded.current) loadLatest().catch(() => {})
+    if (kind === 'request' && requestId === id && loaded.current) loadLatest().catch(() => {})
   })
 
-  useSocketEvent('message', ({ requestId, message }) => {
-    if (requestId !== id) return
+  function addLive(message: ChatMessage) {
     if (loaded.current) setMessages((list) => mergeMessages(list!, [message]))
     else pending.current.push(message)
-    if (message.body !== null && message.senderId !== user!.id) setAnnouncement({ id: message.id, text: `New message from ${otherName}: ${message.body}` })
+    if (message.body !== null && message.senderId !== user!.id) setAnnouncement({ id: message.id, text: `New message from ${senderName(message.senderId)}: ${message.body}` })
+  }
+
+  useSocketEvent('message', ({ requestId, message }) => {
+    if (kind === 'request' && requestId === id) addLive(message)
+  })
+
+  // A group has no notification per message, so reading it on the server is up to this page: load the latest page again.
+  useSocketEvent('group-message', ({ tripId, message }) => {
+    if (kind !== 'group' || tripId !== id) return
+    addLive(message)
+    if (message.senderId !== user!.id && loaded.current) loadLatest().catch(() => {})
   })
 
   useLayoutEffect(() => {
@@ -196,7 +211,7 @@ function Messages({ request }: { request: RequestDetail }) {
     setLoadingEarlier(true)
     setLoadError([])
     try {
-      const page = await api<ChatMessage[]>(`/requests/${id}/messages?before=${messages![0].id}&limit=${PAGE_SIZE}`)
+      const page = await api<ChatMessage[]>(`${base}/messages?before=${messages![0].id}&limit=${PAGE_SIZE}`)
       heightBeforePrepend.current = scroller.current!.scrollHeight
       setMessages((list) => [...page, ...list!])
       setHasEarlier(page.length >= PAGE_SIZE)
@@ -213,7 +228,7 @@ function Messages({ request }: { request: RequestDetail }) {
     setSending(true)
     setSendErrors([])
     try {
-      const message = await api<ChatMessage>(`/requests/${id}/messages`, { method: 'POST', body: { body } })
+      const message = await api<ChatMessage>(`${base}/messages`, { method: 'POST', body: { body } })
       stickToBottom.current = true
       setMessages((list) => mergeMessages(list ?? [], [message]))
       setDraft('')
@@ -272,11 +287,13 @@ function Messages({ request }: { request: RequestDetail }) {
               const next = messages[i + 1]
               // The time shows under the last bubble of a run; the others keep it for screen readers.
               const lastOfRun = !next || next.senderId !== m.senderId || formatDay(next.createdAt) !== formatDay(m.createdAt)
+              const startOfRun = !previous || previous.senderId !== m.senderId || newDay
               return (
                 <li key={m.id} className={i === 0 ? '' : newDay || previous.senderId !== m.senderId ? 'mt-3' : 'mt-1'}>
                   {newDay && <p className="mx-auto mb-2 w-fit rounded-full bg-surface-muted px-3 py-0.5 text-xs font-semibold text-muted">{formatDay(m.createdAt)}</p>}
                   <div className={`w-fit max-w-[80%] rounded-[20px] px-4 py-2 ${mine ? 'ml-auto rounded-br-md' : 'rounded-bl-md'} ${bubble}`}>
-                    <span className="sr-only">{mine ? 'You' : otherName}: </span>
+                    {kind === 'group' && !mine && startOfRun && <p aria-hidden="true" className="text-xs font-bold text-muted">{senderName(m.senderId)}</p>}
+                    <span className="sr-only">{mine ? 'You' : senderName(m.senderId)}: </span>
                     {deleted ? <p className="italic">Message deleted</p> : <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                     <time dateTime={m.createdAt} className={`block text-right text-xs ${lastOfRun ? 'mt-1' : 'sr-only'} ${mine && !deleted ? 'text-on-primary' : 'text-muted'}`}>{formatTime(m.createdAt)}</time>
                   </div>
@@ -345,13 +362,13 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
-      <SafetyTip requestId={request.id} />
+      <SafetyTip id={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
           <ReviewBanner request={request} onChange={onChange} />
           <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
           <PhoneSharing request={request} onChange={onChange} />
-          <Messages request={request} />
+          <Messages kind="request" id={request.id} senderName={() => name} />
         </>
       ) : (
         <p className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This chat is closed.</p>

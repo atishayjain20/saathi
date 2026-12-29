@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { CurrentUserId } from '../auth/current-user.decorator';
-import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
+import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { TripsService } from './trips.service';
 
 @Controller('trips')
@@ -31,6 +31,18 @@ export class TripsController {
   @HttpCode(200)
   undo(@CurrentUserId() userId: string, @Param('id') id: string) {
     return this.trips.undoPass(userId, id);
+  }
+
+  @Post(':id/group')
+  @HttpCode(204)
+  makeGroup(@CurrentUserId() userId: string, @Param('id') id: string) {
+    return this.trips.makeGroup(userId, id);
+  }
+
+  // `id` is my own trip (the deck); the body names the group trip I ask to join.
+  @Post(':id/join-requests')
+  requestJoin(@CurrentUserId() userId: string, @Param('id') id: string, @Body() dto: JoinRequestDto) {
+    return this.trips.requestJoin(userId, id, dto);
   }
 
   @Post(':id/close')

@@ -45,3 +45,8 @@ export class SwipeDto {
   @IsEnum(SwipeAction)
   action: SwipeAction;
 }
+
+export class JoinRequestDto {
+  @IsUUID()
+  targetTripId: string;
+}
