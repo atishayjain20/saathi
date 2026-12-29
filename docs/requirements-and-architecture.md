@@ -31,6 +31,7 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 | BR-12 | Block a user: neither side sees the other's trips, requests or messages again. |
 | BR-13 | Report a user (reason plus text). Founders review reports within 24 hours and can ban users. A banned phone number cannot sign up again. |
 | BR-14 | Notifications inside the app for new matches and messages. |
+| BR-15a | ID verification also needs a live front-camera selfie doing a pose the server picks (no gallery). An admin compares ID, selfie and profile photo; no software matches faces. The selfie is kept while the account is active and deleted with the account. IDs pending before this rule, and users already approved, need no selfie. |
 | BR-15 | Admin panel: ID verification queue, reports queue, ban or unban, audit log. |
 | BR-16 | Legal: privacy policy, terms, 18+ confirmation, account deletion, grievance officer contact. |
 | BR-17 | Language: English. Market: India. Price: free. |
@@ -98,7 +99,7 @@ Phone browser (PWA)
 
 ### Main data model
 
-- `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, bannedAt, deletedAt
+- `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, selfieKey, selfieEtag, selfiePose, bannedAt, deletedAt
 - `City`: fixed list of Indian cities
 - `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, mode, lookingFor, note, status (OPEN, CLOSED)
 - `Swipe`: trip, target trip, action (LIKE, PASS)

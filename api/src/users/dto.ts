@@ -162,4 +162,10 @@ export class IdVerificationDto {
 
   @IsString()
   idImageKey: string;
+
+  // Optional on purpose: with forbidNonWhitelisted a required field would show an old app the raw validator text,
+  // not the "Update Saathi" message the service gives.
+  @IsOptional()
+  @IsString()
+  selfieKey?: string;
 }

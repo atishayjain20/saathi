@@ -10,7 +10,7 @@ const VIEW_URL_SECONDS = 10 * 60;
 const ADMIN_VIEW_URL_SECONDS = 60;
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
 
-export type UploadFolder = 'photos' | 'ids';
+export type UploadFolder = 'photos' | 'ids' | 'selfies';
 export type ImageContentType = keyof typeof EXTENSIONS;
 export const IMAGE_CONTENT_TYPES = Object.keys(EXTENSIONS) as ImageContentType[];
 
@@ -83,16 +83,16 @@ export class StorageService {
     );
   }
 
-  // Approving an ID is only valid if the stored file is still the one the user submitted.
-  async assertIdImageUnchanged(key: string, attachedEtag: string | null) {
+  // Approving an ID is only valid if the stored ID image and selfie are still the files the user submitted.
+  async assertImageUnchanged(key: string, attachedEtag: string | null) {
     await this.headUnchanged(key, attachedEtag);
   }
 
-  // Deletes every photo and ID image this user ever uploaded (keys live under photos/<id>/ and ids/<id>/), not only the attached ones.
+  // Deletes every photo, ID image and selfie this user ever uploaded (keys live under photos/<id>/, ids/<id>/ and selfies/<id>/), not only the attached ones.
   // Failures are logged, not thrown: the account is already deleted.
   // shortcut: one list call (up to 1000 files per folder) and no retry; a cleanup job should retry what failed.
   async deleteUserFiles(userId: string) {
-    for (const folder of ['photos', 'ids']) {
+    for (const folder of ['photos', 'ids', 'selfies']) {
       try {
         const listed = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: `${folder}/${userId}/` }));
         const objects = (listed.Contents ?? []).map((object) => ({ Key: object.Key }));
@@ -104,7 +104,7 @@ export class StorageService {
   }
 
   private async headUnchanged(key: string, attachedEtag: string | null) {
-    const changed = () => new ConflictException('ID image changed, ask user to re-upload');
+    const changed = () => new ConflictException('Image changed, ask user to re-upload');
     let head;
     try {
       head = await this.s3.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));

@@ -101,7 +101,7 @@ export const objectExists = (key: string) =>
 export async function uploadImage(
   ctx: TestContext,
   accessToken: string,
-  path: '/me/photo-upload-url' | '/me/id-verification/upload-url',
+  path: '/me/photo-upload-url' | '/me/id-verification/upload-url' | '/me/id-verification/selfie-upload-url',
   body = JPEG_BYTES,
 ) {
   const res = await ctx
@@ -158,14 +158,16 @@ export async function loginWithCompleteProfile(
   return { ...session, ...(await completeProfile(ctx, session, options)) };
 }
 
-// Uploads an ID image and submits it, leaving the user PENDING. Returns the image key.
+// Gets a selfie pose, uploads a selfie and an ID image, and submits them, leaving the user PENDING. Returns the ID image key.
 export async function submitIdForReview(ctx: TestContext, session: { accessToken: string }, idLast4 = '1234') {
+  await ctx.http().post('/me/id-verification/selfie-pose').set(bearer(session.accessToken)).expect(200);
+  const selfieKey = await uploadImage(ctx, session.accessToken, '/me/id-verification/selfie-upload-url');
   const idImageKey = await uploadImage(ctx, session.accessToken, '/me/id-verification/upload-url');
   await ctx
     .http()
     .post('/me/id-verification')
     .set(bearer(session.accessToken))
-    .send({ idType: 'AADHAAR_MASKED', idLast4, idImageKey })
+    .send({ idType: 'AADHAAR_MASKED', idLast4, idImageKey, selfieKey })
     .expect(200);
   return idImageKey;
 }

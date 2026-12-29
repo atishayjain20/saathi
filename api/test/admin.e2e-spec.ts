@@ -8,12 +8,15 @@ import {
   loginAsAdmin,
   loginWithCompleteProfile,
   newPhone,
+  objectExists,
   putObjectDirect,
   JPEG_BYTES,
   resetDb,
   submitIdForReview,
   TestContext,
 } from './helpers';
+
+import { SELFIE_POSES } from '../src/users/selfie-poses';
 
 const SUSPENDED = {
   statusCode: 403,
@@ -136,10 +139,11 @@ describe('admin (e2e)', () => {
         idNumberMasked: 'XXXX-XXXX-2222',
         submittedAt: expect.any(String),
         updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        selfie: { pose: expect.any(String), poseText: expect.any(String) },
         duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
       });
       expect(res.body[0].age).toBeGreaterThanOrEqual(30);
-      expect(JSON.stringify(res.body)).not.toMatch(/idImage|\+91/);
+      expect(JSON.stringify(res.body)).not.toMatch(/idImage|selfieKey|selfies\/|\+91/);
       expect(res.body.some((i: { userId: string }) => i.userId === notSubmitted.user.id)).toBe(false);
     });
 
@@ -179,7 +183,7 @@ describe('admin (e2e)', () => {
 
       const res = await viewId(admin, user.user.id).expect(409);
 
-      expect(res.body.message).toBe('ID image changed, ask user to re-upload');
+      expect(res.body.message).toBe('Image changed, ask user to re-upload');
       expect(await ctx.prisma.auditLog.count({ where: { action: 'ID_IMAGE_VIEWED', targetUserId: user.user.id } })).toBe(0);
     });
 
@@ -187,6 +191,92 @@ describe('admin (e2e)', () => {
       const user = await login(ctx);
       await viewId(admin, user.user.id).expect(404);
       await viewId(admin, 'does-not-exist').expect(404);
+    });
+  });
+
+  describe('selfie', () => {
+    it('shows the pose the user was asked for in the queue, with its text', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, user);
+      const row = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+
+      const entry = await queueEntry(admin, user.user.id);
+
+      expect(entry.selfie).toEqual({ pose: row.selfiePose, poseText: SELFIE_POSES[row.selfiePose as keyof typeof SELFIE_POSES] });
+    });
+
+    it('returns a 60-second no-store selfie link next to the ID link, and one audit entry with both keys', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      const idImageKey = await submitIdForReview(ctx, user);
+      const row = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+
+      const res = await viewId(admin, user.user.id).expect(200);
+
+      expect(res.body.url).toContain(idImageKey);
+      expect(res.body.selfieUrl).toContain(row.selfieKey);
+      expect(new URL(res.body.selfieUrl).searchParams.get('X-Amz-Expires')).toBe('60');
+      const download = await fetch(res.body.selfieUrl);
+      expect(download.status).toBe(200);
+      expect(download.headers.get('cache-control')).toBe('no-store');
+      const entries = await ctx.prisma.auditLog.findMany({ where: { action: 'ID_IMAGE_VIEWED', targetUserId: user.user.id } });
+      expect(entries).toHaveLength(1);
+      expect(entries[0].details).toEqual({ idImageKey, selfieKey: row.selfieKey });
+    });
+
+    it('answers 409 and logs nothing when only the selfie file was swapped after it was submitted', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, user);
+      const row = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+      await putObjectDirect(row.selfieKey!, Buffer.concat([JPEG_BYTES, Buffer.from('swapped')]), 'image/jpeg');
+
+      const res = await viewId(admin, user.user.id).expect(409);
+
+      expect(res.body.message).toBe('Image changed, ask user to re-upload');
+      expect(await ctx.prisma.auditLog.count({ where: { action: 'ID_IMAGE_VIEWED', targetUserId: user.user.id } })).toBe(0);
+    });
+
+    it('answers 409 on approve when the selfie was swapped after the admin viewed it', async () => {
+      const { user, seen } = await pendingAndViewed();
+      const row = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
+      await putObjectDirect(row.selfieKey!, Buffer.concat([JPEG_BYTES, Buffer.from('swapped')]), 'image/jpeg');
+
+      const res = await approve(admin, user.user.id, seen).expect(409);
+
+      expect(res.body.message).toBe('Image changed, ask user to re-upload');
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } })).verificationStatus).toBe('PENDING');
+    });
+
+    it('keeps the selfie file and its columns after approve and after reject (kept while the account is active)', async () => {
+      const approved = await pendingAndViewed();
+      const approvedRow = await ctx.prisma.user.findUniqueOrThrow({ where: { id: approved.user.user.id } });
+      await approve(admin, approved.user.user.id, approved.seen).expect(204);
+
+      const rejected = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, rejected);
+      const rejectedRow = await ctx.prisma.user.findUniqueOrThrow({ where: { id: rejected.user.id } });
+      await reject(admin, rejected.user.id, (await queueEntry(admin, rejected.user.id)).updatedAt).expect(204);
+
+      for (const before of [approvedRow, rejectedRow]) {
+        const after = await ctx.prisma.user.findUniqueOrThrow({ where: { id: before.id } });
+        expect(after).toMatchObject({ selfieKey: before.selfieKey, selfieEtag: before.selfieEtag, selfiePose: before.selfiePose });
+        expect(await objectExists(before.selfieKey!)).toBe(true);
+      }
+    });
+
+    it('still reviews an ID that was pending before selfies were required: no selfie entry, no selfie link, approve works', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      await submitIdForReview(ctx, user);
+      await ctx.prisma.user.update({ where: { id: user.user.id }, data: { selfieKey: null, selfieEtag: null, selfiePose: null } });
+
+      const entry = await queueEntry(admin, user.user.id);
+      expect(entry.selfie).toBeNull();
+      const view = await viewId(admin, user.user.id).expect(200);
+      expect(view.body).toEqual({ url: expect.any(String), selfieUrl: null });
+      await approve(admin, user.user.id, entry.updatedAt).expect(204);
+
+      expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } })).verificationStatus).toBe('APPROVED');
+      const logged = await ctx.prisma.auditLog.findFirstOrThrow({ where: { action: 'ID_IMAGE_VIEWED', targetUserId: user.user.id } });
+      expect(logged.details).toMatchObject({ selfieKey: null });
     });
   });
 
@@ -249,7 +339,7 @@ describe('admin (e2e)', () => {
 
       const res = await approve(admin, user.user.id, seen).expect(409);
 
-      expect(res.body.message).toBe('ID image changed, ask user to re-upload');
+      expect(res.body.message).toBe('Image changed, ask user to re-upload');
     });
 
     it('lets only one of two admins decide the same profile', async () => {

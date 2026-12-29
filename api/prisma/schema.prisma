@@ -161,6 +161,11 @@ model User {
   idNumberMasked       String?
   idImageKey           String?
   idImageEtag          String?
+  // Live selfie sent with the ID (selfies/<userId>/<uuid>.jpg) and its ETag when attached; a different ETag later means the file was swapped.
+  selfieKey            String?
+  selfieEtag           String?
+  // Pose the server asked for (a key of SELFIE_POSES in src/users/selfie-poses.ts), set when the camera step starts.
+  selfiePose           String?
   idSubmittedAt        DateTime?
   // Shown to the user when the founders reject their ID.
   rejectionReason      String?

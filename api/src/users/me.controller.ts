@@ -38,6 +38,18 @@ export class MeController {
     return this.users.createUploadUrl('ids', userId, dto);
   }
 
+  @Post('id-verification/selfie-upload-url')
+  @HttpCode(200)
+  selfieUploadUrl(@CurrentUserId() userId: string, @Body() dto: UploadUrlDto) {
+    return this.users.createUploadUrl('selfies', userId, dto);
+  }
+
+  @Post('id-verification/selfie-pose')
+  @HttpCode(200)
+  selfiePose(@CurrentUserId() userId: string) {
+    return this.users.issueSelfiePose(userId);
+  }
+
   @Post('id-verification')
   @HttpCode(200)
   submitId(@CurrentUserId() userId: string, @Body() dto: IdVerificationDto) {

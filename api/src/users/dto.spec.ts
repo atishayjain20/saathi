@@ -67,6 +67,12 @@ describe('IdVerificationDto', () => {
     expect(await errorsFor(IdVerificationDto, valid)).toEqual([]);
   });
 
+  it('passes a body without selfieKey (an old app) so the service can answer with the update message, and takes a string selfieKey', async () => {
+    expect(await errorsFor(IdVerificationDto, valid)).toEqual([]);
+    expect(await errorsFor(IdVerificationDto, { ...valid, selfieKey: 'selfies/u/x.jpg' })).toEqual([]);
+    expect(await errorsFor(IdVerificationDto, { ...valid, selfieKey: 42 })).toEqual(['selfieKey']);
+  });
+
   it('rejects a full ID number, a short value and symbols', async () => {
     expect(await errorsFor(IdVerificationDto, { ...valid, idLast4: '123456789012' })).toEqual(['idLast4']);
     expect(await errorsFor(IdVerificationDto, { ...valid, idLast4: '123' })).toEqual(['idLast4']);

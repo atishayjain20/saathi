@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomInt } from 'node:crypto';
 import { City, Prisma, Role, User, VerificationStatus } from '@prisma/client';
 import { AccountLimitException } from '../auth/account-limit.exception';
 import { AccountSuspendedException } from '../auth/account-suspended.exception';
@@ -12,8 +13,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService, UploadFolder } from '../storage/storage.service';
 import { IdVerificationDto, UpdateMeDto, UploadUrlDto } from './dto';
+import { SELFIE_POSES, SelfiePose, selfiePoseText } from './selfie-poses';
 import { isProfileComplete, maskIdLast4 } from './user-view';
 
+const CAN_SUBMIT_ID: VerificationStatus[] = [VerificationStatus.NONE, VerificationStatus.REJECTED];
+const ID_ALREADY_SUBMITTED = 'ID verification is already pending or approved';
 const MAX_ACCOUNTS_PER_NUMBER = 3;
 const ACCOUNT_LIMIT_WINDOW_DAYS = 90;
 
@@ -167,6 +171,10 @@ export class UsersService {
           photoEtag: null,
           idImageKey: null,
           idImageEtag: null,
+          // The selfie files go with the rest in deleteUserFiles below.
+          selfieKey: null,
+          selfieEtag: null,
+          selfiePose: null,
           idNumberMasked: null,
           idType: null,
           idSubmittedAt: null,
@@ -211,33 +219,55 @@ export class UsersService {
     this.realtime.disconnectUser(userId);
   }
 
+  // The pose is shown before the camera starts, so it has its own route: the upload URL needs the file size, known only after capture.
+  async issueSelfiePose(userId: string) {
+    const user = await this.findUser(userId);
+    this.assertCanSubmitId(user);
+    // A pose that was issued and not used yet stays: asking again (a retake, a second tab) must not re-roll it.
+    if (user.selfiePose && !user.selfieKey) return { pose: user.selfiePose, text: selfiePoseText(user.selfiePose) };
+    const poses = Object.keys(SELFIE_POSES) as SelfiePose[];
+    const pose = poses[randomInt(poses.length)];
+    // A new pose detaches the selfie of an earlier (rejected) submission: it was taken for the old pose.
+    // The status in the where makes this lose against a submit that landed after the check above.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: userId, verificationStatus: { in: CAN_SUBMIT_ID } },
+      data: { selfiePose: pose, selfieKey: null, selfieEtag: null },
+    });
+    if (count === 0) throw new ConflictException(ID_ALREADY_SUBMITTED);
+    return { pose, text: SELFIE_POSES[pose] };
+  }
+
   createUploadUrl(folder: UploadFolder, userId: string, dto: UploadUrlDto) {
     return this.storage.createUploadUrl(folder, userId, dto.contentType, dto.contentLength);
   }
 
   async submitIdVerification(userId: string, dto: IdVerificationDto) {
     const user = await this.findUser(userId);
-    if (!isProfileComplete(user)) throw new ConflictException('Complete your profile before verifying your ID');
-    const canSubmit: VerificationStatus[] = [VerificationStatus.NONE, VerificationStatus.REJECTED];
-    if (!canSubmit.includes(user.verificationStatus)) {
-      throw new ConflictException('ID verification is already pending or approved');
-    }
+    this.assertCanSubmitId(user);
+    // An app from before selfies. The DTO field is optional on purpose, so this message reaches the app.
+    if (!dto.selfieKey) throw new BadRequestException('Update Saathi to the latest version to verify your ID. We now also need a selfie.');
+    // A selfie still attached means its pose was used by an earlier submission: ask for a new pose.
+    if (!user.selfiePose || user.selfieKey) throw new ConflictException('Take your selfie again');
     const idImageEtag = await this.assertOwnUpload('ids', userId, dto.idImageKey);
+    const selfieEtag = await this.assertOwnUpload('selfies', userId, dto.selfieKey);
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
+    // The where makes this lose against a pose request that landed during the storage checks: PENDING must never have no selfie.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: userId, verificationStatus: { in: CAN_SUBMIT_ID }, selfiePose: user.selfiePose, selfieKey: null },
       data: {
         verificationStatus: VerificationStatus.PENDING,
         idType: dto.idType,
         idNumberMasked: maskIdLast4(dto.idLast4),
         idImageKey: dto.idImageKey,
         idImageEtag,
+        selfieKey: dto.selfieKey,
+        selfieEtag,
         idSubmittedAt: new Date(),
         rejectionReason: null,
       },
-      include: { homeCity: true },
     });
-    return this.toView(updated);
+    if (count === 0) throw new ConflictException('Take your selfie again');
+    return this.toView(await this.findUser(userId));
   }
 
   async toView(user: UserWithCity) {
@@ -265,6 +295,11 @@ export class UsersService {
       profileComplete: isProfileComplete(user),
       role: user.role,
     };
+  }
+
+  private assertCanSubmitId(user: UserWithCity) {
+    if (!isProfileComplete(user)) throw new ConflictException('Complete your profile before verifying your ID');
+    if (!CAN_SUBMIT_ID.includes(user.verificationStatus)) throw new ConflictException(ID_ALREADY_SUBMITTED);
   }
 
   private async findUser(userId: string) {

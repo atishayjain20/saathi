@@ -81,7 +81,7 @@ describe('StorageService.createAdminViewUrl', () => {
   it('answers 409 when the file changed or is gone', async () => {
     const { service, send } = setup();
     send.mockResolvedValue(head({ ETag: '"different"' }));
-    await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'ID image changed, ask user to re-upload' });
+    await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'Image changed, ask user to re-upload' });
 
     send.mockRejectedValue(notFound());
     await expect(service.createAdminViewUrl('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409 });
@@ -94,24 +94,47 @@ describe('StorageService.createAdminViewUrl', () => {
   });
 });
 
-describe('StorageService.assertIdImageUnchanged', () => {
+describe('StorageService.assertImageUnchanged', () => {
   it('passes when the stored file still has the attached ETag', async () => {
     const { service, send } = setup();
     send.mockResolvedValue(head());
-    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).resolves.toBeUndefined();
+    await expect(service.assertImageUnchanged('ids/u/x.jpg', '"abc"')).resolves.toBeUndefined();
   });
 
   it('answers 409 when the file changed, has no recorded ETag, or is gone; 503 when storage is down', async () => {
     const { service, send } = setup();
     send.mockResolvedValue(head({ ETag: '"different"' }));
-    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'ID image changed, ask user to re-upload' });
-    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', null)).rejects.toMatchObject({ status: 409 });
+    await expect(service.assertImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409, message: 'Image changed, ask user to re-upload' });
+    await expect(service.assertImageUnchanged('ids/u/x.jpg', null)).rejects.toMatchObject({ status: 409 });
 
     send.mockRejectedValue(notFound());
-    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409 });
+    await expect(service.assertImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toMatchObject({ status: 409 });
 
     send.mockRejectedValue(new Error('connect ECONNREFUSED'));
-    await expect(service.assertIdImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.assertImageUnchanged('ids/u/x.jpg', '"abc"')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('StorageService.deleteUserFiles', () => {
+  it('lists and deletes everything under photos/, ids/ and selfies/ of the user', async () => {
+    const { service, send } = setup();
+    send.mockImplementation((command: { constructor: { name: string }; input: { Prefix?: string } }) =>
+      Promise.resolve(command.constructor.name === 'ListObjectsV2Command' ? { Contents: [{ Key: `${command.input.Prefix}a.jpg` }] } : {}),
+    );
+
+    await service.deleteUserFiles('user-1');
+
+    const listed = send.mock.calls.filter(([c]) => c.constructor.name === 'ListObjectsV2Command').map(([c]) => c.input.Prefix);
+    const deleted = send.mock.calls.filter(([c]) => c.constructor.name === 'DeleteObjectsCommand').flatMap(([c]) => c.input.Delete.Objects.map((o: { Key: string }) => o.Key));
+    expect(listed).toEqual(['photos/user-1/', 'ids/user-1/', 'selfies/user-1/']);
+    expect(deleted).toEqual(['photos/user-1/a.jpg', 'ids/user-1/a.jpg', 'selfies/user-1/a.jpg']);
+  });
+
+  it('keeps going with the other folders when one fails, and never throws', async () => {
+    const { service, send } = setup();
+    send.mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ Contents: [] });
+    await expect(service.deleteUserFiles('user-1')).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 });
 

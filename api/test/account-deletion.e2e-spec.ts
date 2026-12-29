@@ -1,5 +1,5 @@
 import { addDays, todayIST } from '../src/trips/dates';
-import { bearer, createTestApp, login, loginAsAdmin, loginVerified, loginWithCompleteProfile, objectExists, resetDb, submitIdForReview, TestContext } from './helpers';
+import { bearer, createTestApp, login, loginAsAdmin, loginVerified, loginWithCompleteProfile, objectExists, resetDb, submitIdForReview, TestContext, uploadImage } from './helpers';
 
 type Session = Awaited<ReturnType<typeof loginVerified>>;
 
@@ -46,6 +46,12 @@ describe('account deletion (e2e)', () => {
     const before = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.user.id } });
     expect(await objectExists(before.photoKey!)).toBe(true);
     expect(await objectExists(idImageKey)).toBe(true);
+    expect(before.selfieKey).toEqual(expect.any(String));
+    expect(before.selfiePose).toEqual(expect.any(String));
+    expect(await objectExists(before.selfieKey!)).toBe(true);
+    // A selfie that was uploaded but never submitted is wiped too (the whole selfies/<id>/ folder goes).
+    const abandonedSelfie = await uploadImage(ctx, user.accessToken, '/me/id-verification/selfie-upload-url');
+    expect(await objectExists(abandonedSelfie)).toBe(true);
 
     await api(user).delete('/me').expect(204);
 
@@ -63,6 +69,9 @@ describe('account deletion (e2e)', () => {
       photoEtag: null,
       idImageKey: null,
       idImageEtag: null,
+      selfieKey: null,
+      selfieEtag: null,
+      selfiePose: null,
       idNumberMasked: null,
       idType: null,
       verificationStatus: 'NONE',
@@ -74,6 +83,8 @@ describe('account deletion (e2e)', () => {
     expect(await ctx.prisma.message.count({ where: { senderId: user.user.id } })).toBe(1); // messages stay
     expect(await objectExists(before.photoKey!)).toBe(false);
     expect(await objectExists(idImageKey)).toBe(false);
+    expect(await objectExists(before.selfieKey!)).toBe(false);
+    expect(await objectExists(abandonedSelfie)).toBe(false);
   });
 
   it('wipes the optional profile details: habits, interests, prompts and the Instagram handle, and the match no longer shows the handle', async () => {

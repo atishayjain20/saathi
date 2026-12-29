@@ -24,6 +24,9 @@ const userRow = (overrides = {}) => ({
   idNumberMasked: 'XXXX-XXXX-1234',
   idImageKey: 'ids/u/y.jpg',
   idImageEtag: '"i"',
+  selfieKey: null,
+  selfieEtag: null,
+  selfiePose: null,
   idSubmittedAt: new Date('2026-12-10T08:00:00Z'),
   updatedAt: new Date('2026-12-11T09:30:00.123Z'),
   phoneHash: 'hash-1',
@@ -71,8 +74,8 @@ function setup(user: object | null = userRow()) {
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = {
     createViewUrl: jest.fn().mockResolvedValue('https://photo'),
-    createAdminViewUrl: jest.fn().mockResolvedValue('https://id-image'),
-    assertIdImageUnchanged: jest.fn().mockResolvedValue(undefined),
+    createAdminViewUrl: jest.fn((key: string) => Promise.resolve(key.startsWith('selfies/') ? 'https://selfie' : 'https://id-image')),
+    assertImageUnchanged: jest.fn().mockResolvedValue(undefined),
   };
   const realtime = { disconnectUser: jest.fn(), emit: jest.fn() };
   const config = { getOrThrow: () => SECRET };
@@ -105,6 +108,7 @@ describe('AdminService.listVerifications', () => {
         idNumberMasked: 'XXXX-XXXX-1234',
         submittedAt: '2026-12-10T08:00:00.000Z',
         updatedAt: '2026-12-11T09:30:00.123Z',
+        selfie: null, // sent before selfies were required
         duplicates: { sameIdAccounts: [], earlierAccountsOnNumber: 0, earlierReports: 0, matchesBannedId: false },
       },
     ]);
@@ -188,19 +192,62 @@ describe('AdminService.listVerifications', () => {
   });
 });
 
+describe('AdminService.listVerifications selfie', () => {
+  it('shows the pose the user was asked for and its text when a selfie is attached', async () => {
+    const { service } = setup(userRow({ selfieKey: 'selfies/u/z.jpg', selfieEtag: '"s"', selfiePose: 'THUMBS_UP' }));
+    const [item] = await service.listVerifications(ADMIN_ID, 'PENDING');
+    expect(item.selfie).toEqual({ pose: 'THUMBS_UP', poseText: 'Give a thumbs up beside your face' });
+  });
+
+  it('shows a pose key that is no longer in the list as itself', async () => {
+    const { service } = setup(userRow({ selfieKey: 'selfies/u/z.jpg', selfieEtag: '"s"', selfiePose: 'OLD_POSE' }));
+    const [item] = await service.listVerifications(ADMIN_ID, 'PENDING');
+    expect(item.selfie).toEqual({ pose: 'OLD_POSE', poseText: 'OLD_POSE' });
+  });
+
+  it('has no selfie entry for a user without a selfie, even when a pose was issued', async () => {
+    const { service } = setup(userRow({ selfiePose: 'THUMBS_UP' }));
+    const [item] = await service.listVerifications(ADMIN_ID, 'PENDING');
+    expect(item.selfie).toBeNull();
+  });
+});
+
 describe('AdminService.idImageUrl', () => {
   it('returns a 60-second link and writes an audit entry', async () => {
     const { service, prisma, storage } = setup();
 
-    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).resolves.toEqual({ url: 'https://id-image' });
+    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).resolves.toEqual({ url: 'https://id-image', selfieUrl: null });
 
     expect(storage.createAdminViewUrl).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
-    expect(audit(prisma)).toEqual([expect.objectContaining({ adminId: ADMIN_ID, action: 'ID_IMAGE_VIEWED', targetUserId: USER_ID })]);
+    expect(audit(prisma)).toEqual([
+      expect.objectContaining({ adminId: ADMIN_ID, action: 'ID_IMAGE_VIEWED', targetUserId: USER_ID, details: { idImageKey: 'ids/u/y.jpg', selfieKey: null } }),
+    ]);
+  });
+
+  it('also returns a 60-second selfie link, and records the selfie key in the same audit entry', async () => {
+    const { service, prisma, storage } = setup(userRow({ selfieKey: 'selfies/u/z.jpg', selfieEtag: '"s"', selfiePose: 'THUMBS_UP' }));
+
+    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).resolves.toEqual({ url: 'https://id-image', selfieUrl: 'https://selfie' });
+
+    expect(storage.createAdminViewUrl).toHaveBeenCalledWith('selfies/u/z.jpg', '"s"');
+    expect(audit(prisma)).toEqual([
+      expect.objectContaining({ action: 'ID_IMAGE_VIEWED', details: { idImageKey: 'ids/u/y.jpg', selfieKey: 'selfies/u/z.jpg' } }),
+    ]);
+  });
+
+  it('answers 409 and audits nothing when only the selfie file was swapped', async () => {
+    const { service, prisma, storage } = setup(userRow({ selfieKey: 'selfies/u/z.jpg', selfieEtag: '"s"', selfiePose: 'THUMBS_UP' }));
+    storage.createAdminViewUrl.mockImplementation((key: string) =>
+      key.startsWith('selfies/') ? Promise.reject(new ConflictException('Image changed, ask user to re-upload')) : Promise.resolve('https://id-image'),
+    );
+
+    await expect(service.idImageUrl(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
   it('writes no audit entry and passes the 409 through when the image changed', async () => {
     const { service, prisma, storage } = setup();
-    storage.createAdminViewUrl.mockRejectedValue(new ConflictException('ID image changed, ask user to re-upload'));
+    storage.createAdminViewUrl.mockRejectedValue(new ConflictException('Image changed, ask user to re-upload'));
 
     await expect(service.idImageUrl(ADMIN_ID, USER_ID)).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
@@ -220,7 +267,8 @@ describe('AdminService.approve and reject', () => {
 
     await service.approve(ADMIN_ID, USER_ID, seen);
 
-    expect(storage.assertIdImageUnchanged).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
+    expect(storage.assertImageUnchanged).toHaveBeenCalledTimes(1); // an ID sent before selfies has no selfie to check
+    expect(storage.assertImageUnchanged).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
     expect(prisma.user.updateMany.mock.calls[0][0]).toEqual({
       where: { id: USER_ID, verificationStatus: 'PENDING', updatedAt: new Date(seen) },
       data: { verificationStatus: 'APPROVED', rejectionReason: null },
@@ -290,10 +338,43 @@ describe('AdminService.approve and reject', () => {
 
   it('answers 409 and writes nothing when the stored ID image changed since the admin looked', async () => {
     const { service, prisma, storage } = setup();
-    storage.assertIdImageUnchanged.mockRejectedValue(new ConflictException('ID image changed, ask user to re-upload'));
+    storage.assertImageUnchanged.mockRejectedValue(new ConflictException('Image changed, ask user to re-upload'));
 
     await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  describe('with a selfie', () => {
+    const withSelfie = () => userRow({ selfieKey: 'selfies/u/z.jpg', selfieEtag: '"s"', selfiePose: 'THUMBS_UP' });
+
+    it('checks the selfie file against its stored ETag as well as the ID image', async () => {
+      const { service, storage } = setup(withSelfie());
+      await service.approve(ADMIN_ID, USER_ID, seen);
+      expect(storage.assertImageUnchanged).toHaveBeenCalledWith('ids/u/y.jpg', '"i"');
+      expect(storage.assertImageUnchanged).toHaveBeenCalledWith('selfies/u/z.jpg', '"s"');
+    });
+
+    it('answers 409 and writes nothing when the selfie was swapped after submit', async () => {
+      const { service, prisma, storage, push } = setup(withSelfie());
+      storage.assertImageUnchanged.mockImplementation((key: string) =>
+        key.startsWith('selfies/') ? Promise.reject(new ConflictException('Image changed, ask user to re-upload')) : Promise.resolve(undefined),
+      );
+
+      await expect(service.approve(ADMIN_ID, USER_ID, seen)).rejects.toMatchObject({ status: 409 });
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+      expect(push.notify).not.toHaveBeenCalled();
+    });
+
+    it('keeps the selfie and the pose when approving or rejecting: it stays while the account is active', async () => {
+      const approved = setup(withSelfie());
+      await approved.service.approve(ADMIN_ID, USER_ID, seen);
+      expect(approved.prisma.user.updateMany.mock.calls[0][0].data).toEqual({ verificationStatus: 'APPROVED', rejectionReason: null });
+
+      const rejected = setup(withSelfie());
+      await rejected.service.reject(ADMIN_ID, USER_ID, 'blurry', seen);
+      expect(rejected.prisma.user.updateMany.mock.calls[0][0].data).toEqual({ verificationStatus: 'REJECTED', rejectionReason: 'blurry' });
+    });
   });
 
   it('answers 409 "Profile changed" and audits nothing when the user changed after the admin loaded the queue', async () => {

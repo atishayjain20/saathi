@@ -1,5 +1,7 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { UpdateMeDto } from './dto';
+import { SELFIE_POSES } from './selfie-poses';
 import { UsersService } from './users.service';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -27,6 +29,9 @@ function setup(userOverrides = {}) {
     idNumberMasked: null,
     idImageKey: null,
     idImageEtag: null,
+    selfieKey: null,
+    selfieEtag: null,
+    selfiePose: null,
     rejectionReason: null,
     bannedAt: null,
     ...userOverrides,
@@ -35,6 +40,7 @@ function setup(userOverrides = {}) {
     user: {
       findUnique: jest.fn().mockResolvedValue(user),
       update: jest.fn().mockResolvedValue(user),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       create: jest.fn().mockResolvedValue(user),
       count: jest.fn().mockResolvedValue(0),
     },
@@ -46,6 +52,7 @@ function setup(userOverrides = {}) {
     assertImageUploaded: jest.fn().mockResolvedValue('"new-etag"'),
     createViewUrl: jest.fn().mockResolvedValue(null),
     deleteUserFiles: jest.fn().mockResolvedValue(undefined),
+    createUploadUrl: jest.fn().mockResolvedValue({ uploadUrl: 'https://upload', key: 'k' }),
   };
   const config = {
     get: (name: string) => (name === 'ADMIN_PHONES' ? '+919999999999, +919888888888' : undefined),
@@ -54,7 +61,9 @@ function setup(userOverrides = {}) {
   const realtime = { disconnectUser: jest.fn(), emitCancelled: jest.fn(), emit: jest.fn() };
   const service = new UsersService(prisma as never, storage as never, config as never, realtime as never);
   const sentData = () => prisma.user.update.mock.calls[0][0].data;
-  return { service, prisma, storage, realtime, sentData };
+  // The selfie routes write with updateMany: the where is the race guard, so tests read the whole call.
+  const sentWrite = () => prisma.user.updateMany.mock.calls[0][0];
+  return { service, prisma, storage, realtime, sentData, sentWrite };
 }
 
 describe('UsersService.updateMe re-check rule', () => {
@@ -224,16 +233,161 @@ describe('UsersService.loadActiveUser (runs on every authenticated request)', ()
 
 describe('UsersService ID verification and rejection reason', () => {
   const idImageKey = `ids/${USER_ID}/44444444-4444-4444-8444-444444444444.jpg`;
+  const selfieKey = `selfies/${USER_ID}/55555555-5555-4555-8555-555555555555.jpg`;
 
   it('stamps idSubmittedAt and clears an earlier rejection reason on a new submission', async () => {
-    const { service, sentData } = setup({ verificationStatus: 'REJECTED', rejectionReason: 'blurry' });
-    await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey });
-    expect(sentData()).toMatchObject({ idSubmittedAt: expect.any(Date), rejectionReason: null });
+    const { service, sentWrite } = setup({ verificationStatus: 'REJECTED', rejectionReason: 'blurry', selfiePose: 'THUMBS_UP' });
+    await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey, selfieKey });
+    expect(sentWrite().data).toMatchObject({ idSubmittedAt: expect.any(Date), rejectionReason: null });
   });
 
   it('shows rejectionReason in the user view', async () => {
     const { service } = setup({ verificationStatus: 'REJECTED', rejectionReason: 'ID photo is blurry' });
     await expect(service.getMe(USER_ID)).resolves.toMatchObject({ verificationStatus: 'REJECTED', rejectionReason: 'ID photo is blurry' });
+  });
+});
+
+describe('UsersService selfie pose and selfie on submit', () => {
+  const idImageKey = `ids/${USER_ID}/44444444-4444-4444-8444-444444444444.jpg`;
+  const selfieKey = `selfies/${USER_ID}/55555555-5555-4555-8555-555555555555.jpg`;
+  const OLD_CLIENT_MESSAGE = 'Update Saathi to the latest version to verify your ID. We now also need a selfie.';
+  const dto = { idType: 'PASSPORT' as const, idLast4: '1234', idImageKey, selfieKey };
+
+  describe('issueSelfiePose', () => {
+    it.each(['NONE', 'REJECTED'])('picks a pose from the list, stores it and returns its text for a %s user with no pose yet', async (status) => {
+      const { service, sentWrite } = setup({ verificationStatus: status });
+      const result = await service.issueSelfiePose(USER_ID);
+      expect(Object.keys(SELFIE_POSES)).toContain(result.pose);
+      expect(result.text).toBe(SELFIE_POSES[result.pose as keyof typeof SELFIE_POSES]);
+      expect(sentWrite().data.selfiePose).toBe(result.pose);
+    });
+
+    it('writes only while the user is still NONE or REJECTED (a submit that landed in between makes the write match nothing)', async () => {
+      const { service, sentWrite } = setup({ verificationStatus: 'NONE' });
+      await service.issueSelfiePose(USER_ID);
+      expect(sentWrite().where).toEqual({ id: USER_ID, verificationStatus: { in: ['NONE', 'REJECTED'] } });
+    });
+
+    it('answers 409 and returns no pose when a submit landed between the check and the write (count 0)', async () => {
+      const { service, prisma } = setup({ verificationStatus: 'NONE' });
+      prisma.user.updateMany.mockResolvedValue({ count: 0 });
+      const error = await service.issueSelfiePose(USER_ID).catch((e) => e);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error.message).toBe('ID verification is already pending or approved');
+    });
+
+    it('returns the pose it already issued, without a write, while no selfie is attached (no re-roll, no two-tab overwrite)', async () => {
+      const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+      await expect(service.issueSelfiePose(USER_ID)).resolves.toEqual({ pose: 'THUMBS_UP', text: SELFIE_POSES.THUMBS_UP });
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('draws a new pose and detaches the selfie of an earlier submission (a used pose cannot be reused)', async () => {
+      const { service, sentWrite } = setup({ verificationStatus: 'REJECTED', selfiePose: 'THUMBS_UP', selfieKey, selfieEtag: '"s"' });
+      await service.issueSelfiePose(USER_ID);
+      expect(sentWrite().data).toMatchObject({ selfieKey: null, selfieEtag: null });
+    });
+
+    it.each(['PENDING', 'APPROVED'])('answers 409 and keeps the pose for a %s user (a pose cannot be swapped under a submitted selfie)', async (status) => {
+      const { service, prisma } = setup({ verificationStatus: status, selfiePose: 'THUMBS_UP', selfieKey });
+      await expect(service.issueSelfiePose(USER_ID)).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when the profile is not complete', async () => {
+      const { service, prisma } = setup({ verificationStatus: 'NONE', photoKey: null });
+      await expect(service.issueSelfiePose(USER_ID)).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('submitIdVerification write', () => {
+    it('writes only while the user is NONE or REJECTED, with the pose that was read and no selfie attached', async () => {
+      const { service, sentWrite } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+      await service.submitIdVerification(USER_ID, dto);
+      expect(sentWrite().where).toEqual({ id: USER_ID, verificationStatus: { in: ['NONE', 'REJECTED'] }, selfiePose: 'THUMBS_UP', selfieKey: null });
+    });
+
+    it('answers 409 "Take your selfie again" when a pose request changed the user during the storage checks (count 0)', async () => {
+      const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+      prisma.user.updateMany.mockResolvedValue({ count: 0 });
+      const error = await service.submitIdVerification(USER_ID, dto).catch((e) => e);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error.message).toBe('Take your selfie again');
+    });
+
+    it('re-reads the user after the write and returns its view', async () => {
+      const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+      const result = await service.submitIdVerification(USER_ID, dto);
+      expect(result).toMatchObject({ id: USER_ID });
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('asks an old client (no selfieKey) to update, with the founder wording, and writes nothing', async () => {
+    const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+    const error = await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey }).catch((e) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error.message).toBe(OLD_CLIENT_MESSAGE);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409, not the update message, to a user who is already APPROVED or PENDING, and writes nothing', async () => {
+    for (const status of ['APPROVED', 'PENDING']) {
+      const { service, prisma } = setup({ verificationStatus: status });
+      await expect(service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey })).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.submitIdVerification(USER_ID, dto)).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('answers 409 "Take your selfie again" when no pose was issued', async () => {
+    const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: null });
+    await expect(service.submitIdVerification(USER_ID, dto)).rejects.toThrow('Take your selfie again');
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the pose was already used by an earlier submission (selfie still attached)', async () => {
+    const { service, prisma } = setup({ verificationStatus: 'REJECTED', selfiePose: 'THUMBS_UP', selfieKey: `selfies/${USER_ID}/66666666-6666-4666-8666-666666666666.jpg`, selfieEtag: '"old"' });
+    await expect(service.submitIdVerification(USER_ID, dto)).rejects.toThrow('Take your selfie again');
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another user', 'selfies/22222222-2222-4222-8222-222222222222/55555555-5555-4555-8555-555555555555.jpg'],
+    ['the ids folder', `ids/${USER_ID}/55555555-5555-4555-8555-555555555555.jpg`],
+    ['the photos folder', `photos/${USER_ID}/55555555-5555-4555-8555-555555555555.jpg`],
+    ['a made-up name', `selfies/${USER_ID}/x.jpg`],
+  ])('refuses a selfie key from %s with 400', async (_name, key) => {
+    const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+    await expect(service.submitIdVerification(USER_ID, { ...dto, selfieKey: key })).rejects.toThrow('Unknown upload key');
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses an ID image key that points into the selfies folder', async () => {
+    const { service, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+    await expect(service.submitIdVerification(USER_ID, { ...dto, idImageKey: selfieKey })).rejects.toThrow('Unknown upload key');
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('passes on the storage error when the selfie was never uploaded', async () => {
+    const { service, storage, prisma } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+    storage.assertImageUploaded.mockResolvedValueOnce('"id"').mockRejectedValueOnce(new BadRequestException('Upload the image first'));
+    await expect(service.submitIdVerification(USER_ID, dto)).rejects.toThrow('Upload the image first');
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps the issued pose with the submission', async () => {
+    const { service, sentWrite } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
+    await service.submitIdVerification(USER_ID, dto);
+    expect(sentWrite().data).not.toHaveProperty('selfiePose');
+  });
+
+  it('signs selfie uploads into the selfies folder, like the ID image', async () => {
+    const { service, storage } = setup();
+    await service.createUploadUrl('selfies', USER_ID, { contentType: 'image/jpeg', contentLength: 1000 });
+    expect(storage.createUploadUrl).toHaveBeenCalledWith('selfies', USER_ID, 'image/jpeg', 1000);
   });
 });
 
@@ -245,11 +399,13 @@ describe('UsersService file ETags', () => {
     expect(sentData()).toMatchObject({ photoKey: PHOTO, photoEtag: '"new-etag"' });
   });
 
-  it('stores the ETag of the ID image on submit', async () => {
-    const { service, sentData } = setup({ verificationStatus: 'NONE' });
+  it('stores the ETags of the ID image and the selfie on submit', async () => {
+    const { service, storage, sentWrite } = setup({ verificationStatus: 'NONE', selfiePose: 'THUMBS_UP' });
     const idImageKey = `ids/${USER_ID}/44444444-4444-4444-8444-444444444444.jpg`;
-    await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey });
-    expect(sentData()).toMatchObject({ idImageKey, idImageEtag: '"new-etag"', verificationStatus: 'PENDING' });
+    const selfieKey = `selfies/${USER_ID}/55555555-5555-4555-8555-555555555555.jpg`;
+    storage.assertImageUploaded.mockResolvedValueOnce('"id-etag"').mockResolvedValueOnce('"selfie-etag"');
+    await service.submitIdVerification(USER_ID, { idType: 'PASSPORT', idLast4: '1234', idImageKey, selfieKey });
+    expect(sentWrite().data).toMatchObject({ idImageKey, idImageEtag: '"id-etag"', selfieKey, selfieEtag: '"selfie-etag"', verificationStatus: 'PENDING' });
   });
 
   it('passes the stored ETag when building the photo view link', async () => {
@@ -414,6 +570,9 @@ describe('UsersService.deleteAccount', () => {
         photoEtag: null,
         idImageKey: null,
         idImageEtag: null,
+        selfieKey: null,
+        selfieEtag: null,
+        selfiePose: null,
         idNumberMasked: null,
         idType: null,
         idSubmittedAt: null,

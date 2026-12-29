@@ -9,6 +9,7 @@ import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
 import { ageOn } from '../users/age';
+import { selfiePoseText } from '../users/selfie-poses';
 import { ResolveReportDto, ResolveReviewDto } from './dto';
 
 const LIST_LIMIT = 50;
@@ -60,6 +61,8 @@ export class AdminService {
         submittedAt: user.idSubmittedAt?.toISOString() ?? null,
         // Sent back with the decision, so it only applies to what the admin actually saw.
         updatedAt: user.updatedAt.toISOString(),
+        // Null for an ID sent before selfies were required.
+        selfie: user.selfieKey && user.selfiePose ? { pose: user.selfiePose, poseText: selfiePoseText(user.selfiePose) } : null,
         duplicates: duplicates.get(user.id)!,
       })),
     );
@@ -69,18 +72,22 @@ export class AdminService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.idImageKey) throw new NotFoundException('No ID image for this user');
 
-    // Throws 409 if the file is no longer the one the user submitted; then nothing is logged or returned.
+    // Throws 409 if a file is no longer the one the user submitted; then nothing is logged or returned.
     const url = await this.storage.createAdminViewUrl(user.idImageKey, user.idImageEtag);
+    const selfieUrl = user.selfieKey ? await this.storage.createAdminViewUrl(user.selfieKey, user.selfieEtag) : null;
+    // One entry covers both images: the selfie is part of the same view.
     await this.prisma.auditLog.create({
-      data: { adminId, action: 'ID_IMAGE_VIEWED', targetUserId: userId, details: { idImageKey: user.idImageKey } },
+      data: { adminId, action: 'ID_IMAGE_VIEWED', targetUserId: userId, details: { idImageKey: user.idImageKey, selfieKey: user.selfieKey } },
     });
-    return { url };
+    return { url, selfieUrl };
   }
 
   async approve(adminId: string, userId: string, seenUpdatedAt: string) {
     const user = await this.requirePendingForReview(adminId, userId);
     if (!user.idImageKey) throw new ConflictException('No ID image to check');
-    await this.storage.assertIdImageUnchanged(user.idImageKey, user.idImageEtag);
+    await this.storage.assertImageUnchanged(user.idImageKey, user.idImageEtag);
+    // IDs sent before selfies were required have none.
+    if (user.selfieKey) await this.storage.assertImageUnchanged(user.selfieKey, user.selfieEtag);
 
     // The admin must have opened the ID (as it is now) before approving it.
     const viewed = await this.prisma.auditLog.findFirst({
