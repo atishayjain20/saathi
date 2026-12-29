@@ -26,7 +26,7 @@ const started = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 
-function serveShares({ enabled = true, mine = [] as unknown[], create = started() as unknown } = {}) {
+function serveShares({ enabled = true, mine = [] as unknown[], create = started() as object } = {}) {
   const calls = { create: [] as unknown[], stop: [] as string[], points: [] as { key: string | null; body: unknown }[], end: [] as string[] }
   server.use(
     http.get(`${API}/blocks`, () => HttpResponse.json([])), // Settings lists them

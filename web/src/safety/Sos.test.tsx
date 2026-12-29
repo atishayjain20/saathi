@@ -66,7 +66,7 @@ describe('SOS sheet', () => {
       const geo = stubGeolocation({ permission: 'granted', fix: position(12.9716, 77.5946, 20, NOW - 30_000) })
       openSheet()
       await settle()
-      expect(geo.geolocation.getCurrentPosition.mock.calls[0][2]).toEqual({ enableHighAccuracy: true, timeout: 8000, maximumAge: 300000 })
+      expect((geo.geolocation.getCurrentPosition.mock.calls[0] as unknown[])[2]).toEqual({ enableHighAccuracy: true, timeout: 8000, maximumAge: 300000 })
       await wait(2500)
       expect(opened).not.toHaveBeenCalled()
       await wait(600)
