@@ -98,6 +98,7 @@ describe('Post a trip', () => {
   })
 
   it('leaves the note out when it is empty', async () => {
+    signedInAs({ ...completeUser, gender: 'MALE' }) // a woman's form starts on Women only
     let body: Record<string, unknown> = {}
     server.use(
       http.post(`${API}/trips`, async ({ request }) => {

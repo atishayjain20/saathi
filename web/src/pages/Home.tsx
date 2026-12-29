@@ -6,7 +6,7 @@ import { Verified } from '../components'
 import { DestinationPhoto, PopularPlaces } from '../destinations'
 import { formatDateRangeShort, isOpenTrip } from '../dates'
 import { useGuestTrips, useReloadWhenGuestTripsMove } from '../guestTrips'
-import { MODE_LABEL } from '../labels'
+import { MODE_LABEL, WOMEN_ONLY_TRIP_PATH } from '../labels'
 import { useApiData } from '../useApiData'
 
 const bannerText = {
@@ -102,6 +102,13 @@ function MemberHome() {
             <p className="grow">{bannerText[status]}</p>
             {(status === 'NONE' || status === 'REJECTED') && <Link to="/verify" className="btn-secondary btn-sm">Verify my ID</Link>}
           </div>
+        )}
+        {user!.gender === 'FEMALE' && (
+          <section aria-labelledby="women-only" className="rounded-3xl bg-primary-soft p-4">
+            <h2 id="women-only" className="font-bold">Women-only trips</h2>
+            <p className="mt-1">Only women see a women-only trip, and you see only women for it.</p>
+            <Link to={WOMEN_ONLY_TRIP_PATH} className="btn-secondary btn-sm mt-3">Post a women-only trip</Link>
+          </section>
         )}
         <div className="grid grid-cols-2 gap-3">
           {next ? <Tile to="/trips/new" icon="post">Post a trip</Tile> : <Tile to="/search" icon="find">Find travellers</Tile>}

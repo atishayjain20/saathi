@@ -25,6 +25,8 @@ export const LOOKING_FOR: { value: LookingFor; label: string }[] = [
   { value: 'WOMEN', label: 'Women only' },
   { value: 'MEN', label: 'Men only' },
 ]
+/** The trip form with Women only preselected; NewTrip reads `for`. */
+export const WOMEN_ONLY_TRIP_PATH = '/trips/new?for=women'
 export const LOOKING_FOR_LABEL = Object.fromEntries(LOOKING_FOR.map((l) => [l.value, l.label])) as Record<LookingFor, string>
 
 export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { ACCEPTED: 'Matched', CANCELLED: 'Cancelled' }

@@ -7,14 +7,17 @@ import { addDays, formatDateRangeShort, isOpenTrip, todayIST } from '../../dates
 import { addGuestTrip, LIMIT_MESSAGE, loadGuestTrips, MAX_OPEN_TRIPS, tripBody } from '../../guestTrips'
 import { LOOKING_FOR, TRIP_MODES } from '../../labels'
 import { validateTrip } from '../../validation'
-import { emptyRoute, focusFirstInvalid, RouteFields } from './RouteFields'
+import { emptyRoute, focusFirstInvalid, RouteFields, type Route } from './RouteFields'
 
 const NOTE_MAX = 500
 
 export default function NewTrip() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [route, setRoute] = useState(emptyRoute)
+  const params = useSearchParams()[0]
+  // Women only is the starting choice for a woman, or for a guest who followed a ?for=women link; she can change it. Never preselected for a signed-in man.
+  const womenFirst = user ? user.gender === 'FEMALE' : params.get('for') === 'women'
+  const [route, setRoute] = useState<Route>(() => ({ ...emptyRoute, lookingFor: womenFirst ? 'WOMEN' : 'ANY' }))
   const [mode, setMode] = useState<TripMode>('BUS')
   const [note, setNote] = useState('')
   const [submitted, setSubmitted] = useState(false)
@@ -24,7 +27,7 @@ export default function NewTrip() {
   const [prefilled, setPrefilled] = useState(0)
 
   // A destination picked on the landing page or Home arrives as ?to=Name.
-  const wanted = useSearchParams()[0].get('to')
+  const wanted = params.get('to')
   useEffect(() => {
     if (!wanted) return
     let stale = false

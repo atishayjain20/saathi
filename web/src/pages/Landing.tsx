@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { DestinationPhoto, PopularPlaces } from '../destinations'
+import { WOMEN_ONLY_TRIP_PATH } from '../labels'
 
 const ICON = { 'aria-hidden': true, viewBox: '0 0 24 24', className: 'size-6', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 const steps = [
@@ -25,6 +26,14 @@ export default function Landing() {
           <Link to="/login" className="inline-flex min-h-13 items-center justify-center rounded-full px-6 font-bold text-white underline underline-offset-4 hover:bg-white/10">Log in</Link>
         </div>
       </DestinationPhoto>
+      <section aria-labelledby="women" className="space-y-3 rounded-3xl bg-primary-soft p-6">
+        <h2 id="women" className="text-xl font-bold">Travel with women only</h2>
+        <p>
+          Women can post a trip marked Women only. Only women see it and can like it, and the travellers shown for
+          that trip are women too. Every member who can like has a hand-checked ID.
+        </p>
+        <Link to={WOMEN_ONLY_TRIP_PATH} className="btn w-full md:w-fit">Post a women-only trip</Link>
+      </section>
       <section aria-labelledby="how">
         <h2 id="how" className="text-xl font-bold">How it works</h2>
         <ul className="mt-4 space-y-5 md:grid md:grid-cols-3 md:gap-6 md:space-y-0">
