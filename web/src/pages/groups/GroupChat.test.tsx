@@ -58,7 +58,7 @@ describe('Group page', () => {
       expect(mine).not.toHaveTextContent('Asha Rao')
       expect(third).toHaveTextContent('Kabir Shah')
       expect(asked.messageUrls[0].searchParams.get('limit')).toBe('50')
-      expect(screen.queryByRole('region', { name: 'Phone numbers' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Contact details' })).not.toBeInTheDocument()
       expect(screen.queryByText(/share my phone number/i)).not.toBeInTheDocument()
     })
 
@@ -262,6 +262,18 @@ describe('Group page', () => {
       serveHost([])
       await open()
       expect(screen.queryByRole('button', { name: /join request/i })).not.toBeInTheDocument()
+    })
+
+    it('shows the requester\'s habits, interests, prompts and "Instagram linked" so the host can decide', async () => {
+      serveHost([groupRequester('p1', 'Rohan Mehta', { travelStyle: 'BUDGET', smoking: 'NO', interests: ['TREKKING'], prompts: [{ promptId: 'ASK_ME', answer: 'Monsoon treks' }], instagramLinked: true })])
+      const user = userEvent.setup()
+      await open()
+      const rohan = within(await openRequests(user)).getByRole('listitem', { name: 'Rohan Mehta' })
+      expect(rohan).toHaveTextContent("Budget · Doesn't smoke")
+      expect(rohan).toHaveTextContent('Trekking')
+      expect(rohan).toHaveTextContent('Ask me about…')
+      expect(rohan).toHaveTextContent('Monsoon treks')
+      expect(rohan).toHaveTextContent('Instagram linked')
     })
 
     it('says "1 join request" for one', async () => {

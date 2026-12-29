@@ -40,7 +40,7 @@ Account: personal developer account. New personal accounts must run a **closed t
 
 **Ads:** No ads.
 
-**Content rating questionnaire:** category "Social / communication". Users can talk to each other (yes), users can share their location (yes: live location with a match, a group or a family link, only when they start it), users can share personal info with each other (yes: phone number, by choice). No violence, sex, gambling, drugs.
+**Content rating questionnaire:** category "Social / communication". Users can talk to each other (yes), users can share their location (yes: live location with a match, a group or a family link, only when they start it), users can share personal info with each other (yes: phone number, by choice, and an Instagram username, shown only to matches). No violence, sex, gambling, drugs.
 
 **Target audience:** 18 and older only.
 
@@ -55,14 +55,18 @@ Account: personal developer account. New personal accounts must run a **closed t
 | Date of birth (Personal info → Other) | Yes | No | Account management (18+ check) | Required |
 | Gender (Personal info → Other) | Yes | No | App functionality (matching) | Required |
 | Photos | Yes | No | App functionality | Optional |
+| Personal info → User IDs: Instagram username | Yes | No | App functionality (shown only to matches) | Optional |
+| Personal info → Other info: travel style, interests, sleep, smoking and drinking habits | Yes | No | App functionality (shown on the profile, orders the deck) | Optional |
 | Other info: ID type, masked ID number, ID image | Yes | No | Fraud prevention, security | Required to like others |
 | Messages (in-app messages) | Yes | No* | App functionality | Optional |
-| Other user-generated content (trips, group trip membership, bio, reports, trip ratings and rating comments) | Yes | No | App functionality, safety | Optional |
+| Other user-generated content (trips, group trip membership, bio, profile prompt answers, reports, trip ratings and rating comments) | Yes | No | App functionality, safety | Optional |
 | App interactions (likes, skips) | Yes | No | App functionality | Optional |
 | Location: precise and approximate (live location sharing) | Yes | No (the user starts sharing and picks who sees it) | App functionality | Optional |
 | Device or other IDs (push token or browser push address) | Yes | No (Firebase Cloud Messaging is a service provider) | App functionality (notifications) | Optional (only after the user turns on notifications) |
 
 Group chat messages are collected and not shared (they never go to Gemini).
+
+The Data safety form must be updated with the first AAB that contains the profile details and Instagram username (the two Personal info rows above, the profile prompt answers, and the content rating line).
 
 \* Messages sent to demo profiles go to Google Gemini to write the reply. Google's free tier may use them to improve its products, which counts as **sharing** under Play's rules. Mark "Messages → Shared" (purpose: app functionality) to be safe.
 

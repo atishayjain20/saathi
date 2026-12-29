@@ -18,6 +18,13 @@ export const newUser: User = {
   homeCity: null,
   languages: [],
   bio: null,
+  travelStyle: null,
+  sleepHabit: null,
+  smoking: null,
+  drinking: null,
+  interests: [],
+  instagram: null,
+  prompts: [],
   photoUrl: null,
   verificationStatus: 'NONE',
   idType: null,
@@ -162,6 +169,7 @@ export const deckItem = (id: string, over: Record<string, unknown> = {}, owner: 
   mode: 'BUS',
   lookingFor: 'ANY',
   note: null,
+  inCommon: 0,
   owner: {
     id: `owner-${id}`,
     name: 'Meera Nair',
@@ -172,6 +180,13 @@ export const deckItem = (id: string, over: Record<string, unknown> = {}, owner: 
     bio: 'Love hill stations and chai.',
     photoUrl: `${API}/photos/${id}.jpg`,
     verified: true,
+    travelStyle: null,
+    sleepHabit: null,
+    smoking: null,
+    drinking: null,
+    interests: [],
+    prompts: [],
+    instagramLinked: false,
     ...owner,
   },
   ...over,
@@ -216,7 +231,7 @@ export const groupMember = (id: string, name: string, over: Record<string, unkno
 
 /** A requester as GroupDetail.pending lists them. */
 export const groupRequester = (id: string, name: string, over: Record<string, unknown> = {}) => ({
-  user: { id, name, age: 31, gender: 'MALE', homeCity: { id: 3, name: 'Pune', state: 'Maharashtra' }, languages: ['English', 'Marathi'], bio: 'Trekker.', photoUrl: null, verified: true, rating: null, ...over },
+  user: { id, name, age: 31, gender: 'MALE', homeCity: { id: 3, name: 'Pune', state: 'Maharashtra' }, languages: ['English', 'Marathi'], bio: 'Trekker.', photoUrl: null, verified: true, rating: null, travelStyle: null, sleepHabit: null, smoking: null, drinking: null, interests: [], prompts: [], instagramLinked: false, ...over },
   requestedAt: '2027-01-05T10:00:00.000Z',
 })
 

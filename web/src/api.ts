@@ -6,6 +6,15 @@ export type VerificationStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED'
 export type IdType = 'AADHAAR_MASKED' | 'DRIVING_LICENCE' | 'PASSPORT' | 'VOTER_ID'
 export type TripMode = 'BUS' | 'TRAIN' | 'CAR' | 'BIKE' | 'FLIGHT' | 'OTHER'
 export type LookingFor = 'ANY' | 'WOMEN' | 'MEN'
+export type TravelStyle = 'BUDGET' | 'MID_RANGE' | 'LUXURY'
+export type SleepHabit = 'EARLY_RISER' | 'NIGHT_OWL'
+/** Smoking and drinking. */
+export type HabitFrequency = 'NO' | 'SOMETIMES' | 'YES'
+/** One answer to a prompt from the fixed list. `promptId` is a key the web may not know (a newer server). */
+export interface ProfilePrompt {
+  promptId: string
+  answer: string
+}
 export interface City {
   id: number
   name: string
@@ -20,6 +29,15 @@ export interface User {
   homeCity: City | null
   languages: string[]
   bio: string | null
+  travelStyle: TravelStyle | null
+  sleepHabit: SleepHabit | null
+  smoking: HabitFrequency | null
+  drinking: HabitFrequency | null
+  /** Keys from INTERESTS in labels.ts. */
+  interests: string[]
+  /** Own handle without "@". Others never get it from a card, only `instagramLinked`. */
+  instagram: string | null
+  prompts: ProfilePrompt[]
   photoUrl: string | null
   verificationStatus: VerificationStatus
   idType: IdType | null
@@ -65,7 +83,27 @@ export interface DeckItem {
   mode: TripMode
   lookingFor: LookingFor
   note: string | null
-  owner: { id: string; name: string | null; age: number; gender: Gender; homeCity: City | null; languages: string[]; bio: string | null; photoUrl: string | null; verified: boolean; rating: Rating }
+  /** How many interests and habits the viewer shares with the owner; 0 shows nothing. */
+  inCommon: number
+  owner: {
+    id: string
+    name: string | null
+    age: number
+    gender: Gender
+    homeCity: City | null
+    languages: string[]
+    bio: string | null
+    photoUrl: string | null
+    verified: boolean
+    rating: Rating
+    travelStyle: TravelStyle | null
+    sleepHabit: SleepHabit | null
+    smoking: HabitFrequency | null
+    drinking: HabitFrequency | null
+    interests: string[]
+    prompts: ProfilePrompt[]
+    instagramLinked: boolean
+  }
   /** Set when this card is a group trip: people ask to join it instead of liking it. Counts only, never names. */
   group: { memberCount: number; maxMembers: number; genderCounts: Record<Gender, number> } | null
 }
@@ -91,6 +129,8 @@ export interface RequestDetail extends Omit<RequestItem, 'lastMessage'> {
   phoneSharedByMe: boolean
   phoneSharedByOther: boolean
   otherPhone: string | null
+  /** The other person's handle without "@", only in an ACCEPTED match. */
+  otherInstagram: string | null
 }
 export interface ChatMessage {
   id: string
@@ -239,7 +279,9 @@ async function toApiError(response: Response) {
   const data = await response.json().catch(() => null)
   const message = data?.message
   const messages = Array.isArray(message) ? message : message ? [String(message)] : []
-  return new ApiError(response.status, messages, data?.code)
+  // The server prefixes nested validation errors with their path ("prompts.0."); show it as "Prompt 1: ".
+  const readable = messages.map((m) => String(m).replace(/^prompts\.(\d+)\./, (_, i: string) => `Prompt ${Number(i) + 1}: `))
+  return new ApiError(response.status, readable, data?.code)
 }
 
 /**

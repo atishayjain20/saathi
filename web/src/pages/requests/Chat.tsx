@@ -104,7 +104,7 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
   }
 
   return (
-    <section aria-label="Phone numbers" className="-mx-5 shrink-0 border-b border-line bg-primary-soft px-5 text-sm">
+    <section aria-label="Contact details" className="-mx-5 shrink-0 border-b border-line bg-primary-soft px-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <label className="flex min-h-11 items-center gap-2 font-medium">
           <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={request.phoneSharedByMe} disabled={busy} onChange={(e) => setShared(e.target.checked)} aria-describedby="share-hint" />
@@ -121,6 +121,11 @@ function PhoneSharing({ request, onChange }: { request: RequestDetail; onChange:
         )}
       </div>
       {copyNote && <p role="status" className="pb-1 text-muted">{copyNote}</p>}
+      {request.otherInstagram && (
+        <p className="pb-1">
+          {name}'s Instagram: <a className="inline-flex min-h-11 items-center font-medium text-link underline" href={`https://www.instagram.com/${request.otherInstagram}/`} target="_blank" rel="noopener noreferrer">@{request.otherInstagram}</a>
+        </p>
+      )}
       <ErrorList messages={errors} />
     </section>
   )

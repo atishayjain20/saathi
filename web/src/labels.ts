@@ -1,4 +1,4 @@
-import type { DeckItem, Gender, IdType, LookingFor, RequestStatus, TripMode } from './api'
+import type { DeckItem, Gender, HabitFrequency, IdType, LookingFor, RequestStatus, SleepHabit, TravelStyle, TripMode } from './api'
 
 export const GENDER_LABEL: Record<Gender, string> = { MALE: 'Male', FEMALE: 'Female', OTHER: 'Other / prefer not to say' }
 
@@ -51,3 +51,64 @@ export function groupLine(group: NonNullable<DeckItem['group']>) {
 
 /** The host plus up to 5 more; the server enforces it and sends it on cards and groups, but a trip only carries the count. */
 export const MAX_GROUP_MEMBERS = 6
+
+// Keys and limits must match api/src/users/profile-options.ts and the API's enums. The server rejects more than the maximums.
+export const MAX_INTERESTS = 5
+export const MAX_PROMPTS = 3
+export const PROMPT_ANSWER_MAX = 150
+
+export const TRAVEL_STYLES: { value: TravelStyle; label: string }[] = [
+  { value: 'BUDGET', label: 'Budget' },
+  { value: 'MID_RANGE', label: 'Mid-range' },
+  { value: 'LUXURY', label: 'Luxury' },
+]
+export const SLEEP_HABITS: { value: SleepHabit; label: string }[] = [
+  { value: 'EARLY_RISER', label: 'Early riser' },
+  { value: 'NIGHT_OWL', label: 'Night owl' },
+]
+export const SMOKING: { value: HabitFrequency; label: string }[] = [
+  { value: 'NO', label: "Doesn't smoke" },
+  { value: 'SOMETIMES', label: 'Smokes sometimes' },
+  { value: 'YES', label: 'Smokes' },
+]
+export const DRINKING: { value: HabitFrequency; label: string }[] = [
+  { value: 'NO', label: "Doesn't drink" },
+  { value: 'SOMETIMES', label: 'Drinks sometimes' },
+  { value: 'YES', label: 'Drinks' },
+]
+const labelsOf = (list: { value: string; label: string }[]) => Object.fromEntries(list.map((item) => [item.value, item.label])) as Record<string, string>
+export const TRAVEL_STYLE_LABEL = labelsOf(TRAVEL_STYLES)
+export const SLEEP_HABIT_LABEL = labelsOf(SLEEP_HABITS)
+export const SMOKING_LABEL = labelsOf(SMOKING)
+export const DRINKING_LABEL = labelsOf(DRINKING)
+
+export const INTERESTS = [
+  { value: 'TREKKING', label: 'Trekking' },
+  { value: 'FOOD', label: 'Food' },
+  { value: 'PHOTOGRAPHY', label: 'Photography' },
+  { value: 'CULTURE_HISTORY', label: 'Culture & history' },
+  { value: 'BEACHES', label: 'Beaches' },
+  { value: 'NIGHTLIFE', label: 'Nightlife' },
+  { value: 'SPIRITUAL', label: 'Spiritual' },
+  { value: 'ROAD_TRIPS', label: 'Road trips' },
+  { value: 'WILDLIFE', label: 'Wildlife' },
+  { value: 'ADVENTURE_SPORTS', label: 'Adventure sports' },
+  { value: 'FESTIVALS', label: 'Festivals' },
+  { value: 'CAMPING', label: 'Camping' },
+]
+/** A key this build does not know (a newer server) shows as the raw key, so an old app never crashes. */
+export const INTEREST_LABEL = labelsOf(INTERESTS)
+
+export const PROMPTS = [
+  { value: 'DREAM_TRIP', label: 'My dream trip is…' },
+  { value: 'EVERY_TRIP', label: 'On every trip I always…' },
+  { value: 'NEVER_WITHOUT', label: 'I never travel without…' },
+  { value: 'BEST_TRIP', label: 'The best trip I have taken…' },
+  { value: 'TRAVEL_BUDDY', label: 'The perfect travel buddy…' },
+  { value: 'HIDDEN_GEM', label: 'A hidden gem I would recommend…' },
+  { value: 'DISH_WORTH_IT', label: 'A dish worth travelling for…' },
+  { value: 'PET_PEEVE', label: 'My travel pet peeve…' },
+  { value: 'ASK_ME', label: 'Ask me about…' },
+]
+/** An unknown prompt key has no label: the prompt is left out. */
+export const PROMPT_LABEL = labelsOf(PROMPTS)

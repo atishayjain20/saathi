@@ -22,7 +22,7 @@ describe('Legal pages', () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')
     for (const text of [
-      'removes your profile, photo, ID image and ID details, phone number and notifications',
+      'removes your profile (including your interests, habits, prompt answers and Instagram username), photo, ID image and ID details, phone number and notifications',
       'likes and skips are removed',
       'chat messages and trip notes are blanked, and your open chats are closed for the other person',
       'trips are closed and your matches end',
@@ -82,9 +82,21 @@ describe('Legal pages', () => {
       'If you turn on notifications, we store a push address for that browser or device',
       'Google Firebase Cloud Messaging',
       "your browser's push service",
-      "the other person's first name, or the group's destination and the sender's first name, but never message text or phone numbers",
+      "the other person's first name, or the group's destination and the sender's first name, but never message text, phone numbers or Instagram usernames",
       'You can turn them off in Settings',
       'deleted when you turn them off, log out on that device, or delete your account',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
+  it('privacy policy covers the profile details and the Instagram username: collected, shown only to matches, removable, not in groups', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'a short bio, and if you add them, your travel style, interests, sleep habit, whether you smoke or drink, your answers to profile prompts and your Instagram username.',
+      'languages, bio, travel style, interests, habits, prompt answers, whether you have linked Instagram, and trips',
+      'Your Instagram username is shown only to people you have matched with, in that chat, while the match is active. Your card shows only that you linked Instagram. You can remove the username from your profile at any time; people who already saw it may have noted it. It is not shown in group chats.',
     ]) {
       expect(main).toHaveTextContent(text)
     }
@@ -109,7 +121,7 @@ describe('Privacy policy: group trips', () => {
       "Members of a group see each other's profile and all of the group's messages, including those sent before they joined, while they are in the group.",
       'People who leave or are removed lose access to the group chat.',
       'Phone sharing is not available in group chats.',
-      "the other person's first name, or the group's destination and the sender's first name, but never message text or phone numbers",
+      "the other person's first name, or the group's destination and the sender's first name, but never message text, phone numbers or Instagram usernames",
       'You leave every group. Groups you host end. Your group chat messages are blanked.',
     ]) {
       expect(main).toHaveTextContent(text)

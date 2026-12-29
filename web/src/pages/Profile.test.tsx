@@ -162,6 +162,9 @@ describe('Profile setup', () => {
       homeCityId: 1,
       languages: ['English', 'Hindi'],
       bio: '',
+      interests: [],
+      prompts: [],
+      instagram: '',
     })
     expect(Object.values(body as object)).not.toContain(null)
   })
@@ -188,6 +191,153 @@ describe('Profile setup', () => {
     expect(body.photoKey).toBe('photo-key')
     expect(sent.urlRequestContentType).toBe(sent.putContentType)
     await vi.waitFor(() => expect(previews.revoke).toHaveBeenCalledTimes(2)) // and the last one when leaving the page (cleanup runs just after the new page shows)
+  })
+
+  describe('travel style, habits, interests, prompts and Instagram', () => {
+    function serveSave(saved = completeUser) {
+      const sent: { body: Record<string, unknown> } = { body: {} }
+      server.use(
+        http.patch(`${API}/me`, async ({ request }) => {
+          sent.body = (await request.json()) as Record<string, unknown>
+          return HttpResponse.json(saved)
+        }),
+      )
+      return sent
+    }
+    const chipNamed = (name: string) => screen.getByRole('button', { name })
+
+    it('shows travel style and habits as chips that clear on a second tap', async () => {
+      signedInAs(completeUser)
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      for (const legend of ['Travel style', 'Sleep', 'Smoking', 'Drinking']) expect(screen.getByRole('group', { name: legend })).toBeInTheDocument()
+      const budget = chipNamed('Budget')
+      expect(budget).toHaveAttribute('aria-pressed', 'false')
+      await user.click(budget)
+      expect(budget).toHaveAttribute('aria-pressed', 'true')
+      await user.click(chipNamed('Luxury'))
+      expect(budget).toHaveAttribute('aria-pressed', 'false') // one choice per group
+      expect(chipNamed('Luxury')).toHaveAttribute('aria-pressed', 'true')
+      await user.click(chipNamed('Luxury'))
+      expect(chipNamed('Luxury')).toHaveAttribute('aria-pressed', 'false')
+    })
+
+    it('sends a chosen single choice, and null only when a saved one was cleared', async () => {
+      signedInAs({ ...completeUser, smoking: 'NO' })
+      const sent = serveSave()
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      await user.click(chipNamed('Night owl'))
+      await user.click(chipNamed("Doesn't smoke")) // clears the saved value
+      await user.click(save())
+      await screen.findByText(/hi, asha/i)
+      expect(sent.body).toMatchObject({ sleepHabit: 'NIGHT_OWL', smoking: null })
+      expect(sent.body).not.toHaveProperty('travelStyle')
+      expect(sent.body).not.toHaveProperty('drinking')
+    })
+
+    it('lets a person pick up to 5 interests and disables the rest', async () => {
+      signedInAs(completeUser)
+      const sent = serveSave()
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      expect(screen.getByText('Pick up to 5 (0 picked).')).toBeInTheDocument()
+      for (const label of ['Trekking', 'Food', 'Photography', 'Culture & history', 'Beaches']) await user.click(chipNamed(label))
+      expect(screen.getByText('Pick up to 5 (5 picked).')).toBeInTheDocument()
+      expect(chipNamed('Nightlife')).toBeDisabled()
+      expect(chipNamed('Trekking')).toBeEnabled() // a picked one can still be removed
+      await user.click(chipNamed('Beaches'))
+      expect(chipNamed('Nightlife')).toBeEnabled()
+      await user.click(save())
+      await screen.findByText(/hi, asha/i)
+      expect(sent.body.interests).toEqual(['TREKKING', 'FOOD', 'PHOTOGRAPHY', 'CULTURE_HISTORY'])
+    })
+
+    it('adds up to 3 prompts, each with a 150-character counter, and removes one', async () => {
+      signedInAs(completeUser)
+      const sent = serveSave()
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      const add = screen.getByRole('button', { name: 'Add a prompt' })
+      await user.click(add)
+      await user.selectOptions(screen.getByLabelText('Prompt 1'), 'ASK_ME')
+      await user.type(screen.getByLabelText('Answer 1'), 'Spiti in winter')
+      expect(screen.getByText('15 / 150')).toBeInTheDocument()
+      expect(screen.getByLabelText('Answer 1')).toHaveAttribute('maxlength', '150')
+      await user.click(add)
+      await user.click(add)
+      expect(add).toBeDisabled()
+      // A prompt already used by another row is not offered again.
+      expect(within(screen.getByLabelText('Prompt 2')).queryByRole('option', { name: 'Ask me about…' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Remove prompt 3' }))
+      await user.click(screen.getByRole('button', { name: 'Remove prompt 2' }))
+      expect(add).toBeEnabled()
+      await user.click(save())
+      await screen.findByText(/hi, asha/i)
+      expect(sent.body.prompts).toEqual([{ promptId: 'ASK_ME', answer: 'Spiti in winter' }])
+    })
+
+    it('refuses to save a prompt with no answer and says so', async () => {
+      signedInAs(completeUser)
+      const sent = serveSave()
+      const patch = vi.fn()
+      server.use(http.patch(`${API}/me`, () => (patch(), HttpResponse.json(completeUser))))
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      await user.click(screen.getByRole('button', { name: 'Add a prompt' }))
+      await user.click(save())
+      expect(await screen.findByText('Write an answer or remove this prompt.')).toBeInTheDocument()
+      expect(screen.getByLabelText('Answer 1')).toHaveFocus()
+      expect(patch).not.toHaveBeenCalled()
+      expect(sent.body).toEqual({})
+    })
+
+    it('shows an Instagram field with an @ prefix and sends the trimmed username, or an empty string to clear it', async () => {
+      signedInAs({ ...completeUser, instagram: 'asha.r' })
+      const sent = serveSave()
+      const user = userEvent.setup()
+      renderApp('/profile')
+      const field = await screen.findByLabelText(/instagram/i)
+      expect(field).toHaveValue('asha.r')
+      expect(field).toHaveAttribute('autocapitalize', 'none')
+      expect(screen.getByText('@')).toBeInTheDocument()
+      expect(field).toHaveAccessibleDescription(/only people you match with see your username/i)
+      await user.clear(field)
+      await user.type(field, '  saathi.travels ')
+      await user.click(save())
+      await screen.findByText(/hi, asha/i)
+      expect(sent.body.instagram).toBe('saathi.travels')
+    })
+
+    it('shows the server message when it refuses the bio or a prompt, and stays on the page', async () => {
+      signedInAs(completeUser)
+      server.use(http.patch(`${API}/me`, () => HttpResponse.json({ statusCode: 400, message: ['Your bio cannot include phone numbers, links or social media handles'] }, { status: 400 })))
+      const user = userEvent.setup()
+      renderApp('/profile')
+      await user.type(await screen.findByLabelText(/bio/i), 'insta asha.r')
+      await user.click(save())
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your bio cannot include phone numbers, links or social media handles')
+      expect(screen.getByRole('heading', { name: 'Edit your profile' })).toBeInTheDocument()
+    })
+
+    it('starts from the saved profile', async () => {
+      signedInAs({
+        ...completeUser,
+        travelStyle: 'MID_RANGE',
+        interests: ['FOOD'],
+        prompts: [{ promptId: 'DREAM_TRIP', answer: 'Ladakh' }],
+      })
+      renderApp('/profile')
+      await screen.findByRole('region', { name: 'Profile preview' })
+      expect(chipNamed('Mid-range')).toHaveAttribute('aria-pressed', 'true')
+      expect(chipNamed('Food')).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByLabelText('Answer 1')).toHaveValue('Ladakh')
+    })
   })
 
   describe('re-check warning while an ID is pending or approved', () => {

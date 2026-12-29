@@ -11,6 +11,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
   phoneSharedByMe: false,
   phoneSharedByOther: false,
   otherPhone: null,
+  otherInstagram: null,
   ...over,
 })
 
@@ -561,6 +562,24 @@ describe('Chat', () => {
       await user.click(screen.getByRole('button', { name: 'Copy number' }))
       expect(await navigator.clipboard.readText()).toBe('+919812345678')
       expect(await screen.findByText('Copied')).toBeInTheDocument()
+    })
+
+    it("links to the other person's Instagram profile, in a new tab, when their handle is sent", async () => {
+      serveChat(detail({ otherInstagram: 'meera.travels' }))
+      await openChat()
+      const link = await screen.findByRole('link', { name: '@meera.travels' })
+      expect(link).toHaveAttribute('href', 'https://www.instagram.com/meera.travels/')
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(screen.getByText(/meera nair's instagram/i)).toBeInTheDocument()
+      expect(screen.getByRole('region', { name: 'Contact details' })).toContainElement(link)
+    })
+
+    it('shows no Instagram line when there is no handle', async () => {
+      serveChat()
+      await openChat()
+      await screen.findByText('Meera Nair has not shared their number.')
+      expect(screen.queryByText(/instagram/i)).not.toBeInTheDocument()
     })
 
     it('says the other person has not shared their number when otherPhone is empty', async () => {

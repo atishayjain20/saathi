@@ -10,6 +10,7 @@ import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
 import { Messages, SafetyTip } from '../requests/Chat'
+import { TravellerDetails } from '../trips/SwipeCard'
 import LiveLocationCard from '../../safety/LiveLocationCard'
 import LiveShareSheet from '../../safety/LiveShareSheet'
 import { shareFor, useLiveShares } from '../../safety/LiveSharesProvider'
@@ -68,6 +69,7 @@ function RequestsDialog({ group, reload, onClose }: { group: GroupDetail; reload
                     <h3 className="text-[1.0625rem] leading-snug font-bold">{name}{user.verified && <Verified />}<Rating rating={user.rating} className="ml-2 align-middle text-sm" /></h3>
                     <p className="text-sm text-muted">{user.age}, {GENDER_LABEL[user.gender]}{user.homeCity && <>, {user.homeCity.name}, {user.homeCity.state}</>}</p>
                     {user.languages.length > 0 && <p className="text-sm text-muted">Speaks {user.languages.join(', ')}</p>}
+                    <div className="text-sm"><TravellerDetails owner={user} /></div>
                     {user.bio && <p className="break-words text-sm">{user.bio}</p>}
                   </div>
                 </div>

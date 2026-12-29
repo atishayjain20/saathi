@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, errorMessages, type City, type Gender, type User } from '../api'
+import { api, errorMessages, type City, type Gender, type HabitFrequency, type ProfilePrompt, type SleepHabit, type TravelStyle, type User } from '../api'
 import { useAuth } from '../auth'
 import CityPicker from '../CityPicker'
 import { AlertIcon, Verified } from '../components'
 import { useGuestTrips } from '../guestTrips'
 import { ageFrom } from '../dates'
 import { uploadImage, validateImageFile } from '../image'
+import { DRINKING, INTERESTS, MAX_INTERESTS, MAX_PROMPTS, PROMPT_ANSWER_MAX, PROMPTS, SLEEP_HABITS, SMOKING, TRAVEL_STYLES } from '../labels'
 import { isAdult, latestAdultDob } from '../validation'
 
 const GENDERS: { value: Gender; label: string }[] = [
@@ -20,7 +21,7 @@ const LANGUAGES_MAX = 10 // the server rejects more
 const NAME_MIN = 2
 const NAME_MAX = 60
 
-type Field = 'name' | 'dob' | 'gender' | 'city' | 'languages' | 'photo'
+type Field = 'name' | 'dob' | 'gender' | 'city' | 'languages' | 'photo' | 'prompts'
 type Errors = Partial<Record<Field, string>>
 // On-screen order (the photo card is first), and the element to focus when that field is the first one with a problem.
 const FIELDS: [Field, string][] = [
@@ -30,7 +31,37 @@ const FIELDS: [Field, string][] = [
   ['gender', 'gender-MALE'],
   ['city', 'city'],
   ['languages', `language-${LANGUAGES[0]}`],
+  ['prompts', 'prompts'], // the focus target is the first empty answer, see save()
 ]
+
+const chip = (on: boolean) =>
+  `inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-base disabled:border-line disabled:bg-surface-muted disabled:text-muted ${on ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
+
+function ChipButton({ on, id, disabled, onClick, children }: { on: boolean; id?: string; disabled?: boolean; onClick: () => void; children: string }) {
+  return (
+    <button id={id} type="button" aria-pressed={on} disabled={disabled} className={chip(on)} onClick={onClick}>
+      {on && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
+      {children}
+    </button>
+  )
+}
+
+/** One optional choice as chips. A radio cannot be unset, so tapping the chosen chip clears it. */
+function ChoiceChips<T extends string>({ legend, options, value, onChange }: { legend: string; options: { value: T; label: string }[]; value: T | null; onChange: (value: T | null) => void }) {
+  return (
+    <fieldset>
+      <legend className="label">{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map((option) => (
+          <ChipButton key={option.value} on={value === option.value} onClick={() => onChange(value === option.value ? null : option.value)}>{option.label}</ChipButton>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+/** The value to send for one optional choice: the choice, null when a saved one was cleared, nothing when it never had one. */
+const choice = <T,>(value: T | null, saved: T | null) => value ?? (saved === null ? undefined : null)
 
 export default function Profile() {
   const { user, setUser } = useAuth()
@@ -41,6 +72,14 @@ export default function Profile() {
   const [gender, setGender] = useState<Gender | null>(user!.gender)
   const [city, setCity] = useState<City | null>(user!.homeCity)
   const [languages, setLanguages] = useState(user!.languages)
+  const [travelStyle, setTravelStyle] = useState<TravelStyle | null>(user!.travelStyle)
+  const [sleepHabit, setSleepHabit] = useState<SleepHabit | null>(user!.sleepHabit)
+  const [smoking, setSmoking] = useState<HabitFrequency | null>(user!.smoking)
+  const [drinking, setDrinking] = useState<HabitFrequency | null>(user!.drinking)
+  const [interests, setInterests] = useState(user!.interests)
+  // A prompt key this build does not know (a newer server) is not editable here.
+  const [prompts, setPrompts] = useState<ProfilePrompt[]>(user!.prompts.filter((p) => PROMPTS.some((known) => known.value === p.promptId)))
+  const [instagram, setInstagram] = useState(user!.instagram ?? '')
   const [bio, setBio] = useState(user!.bio ?? '')
   const [photo, setPhoto] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState<string | null>(null)
@@ -61,6 +100,8 @@ export default function Profile() {
   if (!gender) problems.gender = 'Choose an option.'
   if (!city) problems.city = 'Start typing and pick your city from the list.'
   if (languages.length === 0) problems.languages = 'Pick at least one language.'
+  const firstEmptyPrompt = prompts.findIndex((p) => !p.answer.trim())
+  if (firstEmptyPrompt >= 0) problems.prompts = 'Write an answer or remove this prompt.'
   if (photoProblem) problems.photo = photoProblem
   else if (!photo && !user!.photoUrl) problems.photo = 'Add a photo so other travellers know who they are meeting.'
   // Show problems only after the first submit (the photo type error shows at once), then keep them current.
@@ -86,7 +127,7 @@ export default function Profile() {
     setFormErrors([])
     const firstInvalid = FIELDS.find(([field]) => problems[field])
     if (firstInvalid) {
-      document.getElementById(firstInvalid[1])?.focus()
+      document.getElementById(firstInvalid[0] === 'prompts' ? `prompt-answer-${firstEmptyPrompt}` : firstInvalid[1])?.focus()
       return
     }
     setBusy(true)
@@ -94,7 +135,17 @@ export default function Profile() {
       const photoKey = photo ? await uploadImage(photo, '/me/photo-upload-url') : undefined
       const updated = await api<User>('/me', {
         method: 'PATCH',
-        body: { name: trimmedName, dob, gender, homeCityId: city!.id, languages, bio: bio.trim(), photoKey },
+        body: {
+          name: trimmedName, dob, gender, homeCityId: city!.id, languages, bio: bio.trim(), photoKey,
+          // A choice is sent when set, and as null only when a saved one was cleared; the server keeps what is not sent.
+          travelStyle: choice(travelStyle, user!.travelStyle),
+          sleepHabit: choice(sleepHabit, user!.sleepHabit),
+          smoking: choice(smoking, user!.smoking),
+          drinking: choice(drinking, user!.drinking),
+          interests,
+          prompts: prompts.map(({ promptId, answer }) => ({ promptId, answer: answer.trim() })),
+          instagram: instagram.trim(),
+        },
       })
       setUser(updated)
       navigate('/home')
@@ -108,13 +159,13 @@ export default function Profile() {
   /** Space-separated ids of the hint and the error, so a screen reader reads both. */
   const describedBy = (field: Field, hintId?: string) =>
     [hintId, errors[field] && `${field}-error`].filter(Boolean).join(' ') || undefined
-  const chip = (on: boolean) =>
-    `inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-base disabled:border-line disabled:bg-surface-muted disabled:text-muted ${on ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`
+  const setPrompt = (index: number, change: Partial<ProfilePrompt>) => setPrompts(prompts.map((p, i) => (i === index ? { ...p, ...change } : p)))
+  const unusedPrompts = (index: number) => PROMPTS.filter((p) => p.value === prompts[index].promptId || !prompts.some((used) => used.promptId === p.value))
 
   return (
     <div>
       <h1 className="h1">{user!.profileComplete ? 'Edit your profile' : 'Set up your profile'}</h1>
-      <p className="mt-1 text-muted">Other travellers see this once you connect. All fields except bio are required.</p>
+      <p className="mt-1 text-muted">Other travellers see this once you connect. Everything after languages is optional.</p>
       {!user!.profileComplete && savedTrips > 0 && (
         <p className="mt-3 rounded-2xl bg-primary-soft p-3 text-sm font-medium">
           You have {savedTrips} {savedTrips === 1 ? 'trip' : 'trips'} saved on this phone. {savedTrips === 1 ? 'It' : 'They'} will be added to your account when you finish your profile.
@@ -183,23 +234,83 @@ export default function Profile() {
               {LANGUAGES.map((language) => {
                 const on = languages.includes(language)
                 return (
-                  <button
+                  <ChipButton
                     key={language}
                     id={`language-${language}`}
-                    type="button"
-                    aria-pressed={on}
+                    on={on}
                     disabled={!on && languages.length >= LANGUAGES_MAX}
-                    className={chip(on)}
                     onClick={() => setLanguages(on ? languages.filter((l) => l !== language) : [...languages, language])}
                   >
-                    {on && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
                     {language}
-                  </button>
+                  </ChipButton>
                 )
               })}
             </div>
             {fieldError('languages')}
           </fieldset>
+        </section>
+
+        <section aria-labelledby="style-heading" className="space-y-5 border-t border-line pt-6">
+          <div>
+            <h2 id="style-heading" className="text-xl font-bold">Travel style and habits</h2>
+            <p className="hint">Optional. Tap again to clear.</p>
+          </div>
+          <ChoiceChips legend="Travel style" options={TRAVEL_STYLES} value={travelStyle} onChange={setTravelStyle} />
+          <ChoiceChips legend="Sleep" options={SLEEP_HABITS} value={sleepHabit} onChange={setSleepHabit} />
+          <ChoiceChips legend="Smoking" options={SMOKING} value={smoking} onChange={setSmoking} />
+          <ChoiceChips legend="Drinking" options={DRINKING} value={drinking} onChange={setDrinking} />
+        </section>
+
+        <section className="border-t border-line pt-6">
+          <fieldset>
+            <legend className="label">Interests</legend>
+            <p className="hint mb-2">Pick up to {MAX_INTERESTS} ({interests.length} picked).</p>
+            <div className="flex flex-wrap gap-2">
+              {INTERESTS.map(({ value, label }) => {
+                const on = interests.includes(value)
+                return (
+                  <ChipButton key={value} on={on} disabled={!on && interests.length >= MAX_INTERESTS} onClick={() => setInterests(on ? interests.filter((i) => i !== value) : [...interests, value])}>
+                    {label}
+                  </ChipButton>
+                )
+              })}
+            </div>
+          </fieldset>
+        </section>
+
+        <section aria-labelledby="prompts-heading" className="space-y-4 border-t border-line pt-6">
+          <div>
+            <h2 id="prompts-heading" className="text-xl font-bold">Prompts</h2>
+            <p id="prompts-hint" className="hint">Up to {MAX_PROMPTS}. No phone numbers, links or social handles.</p>
+          </div>
+          {prompts.map((prompt, index) => {
+            const empty = errors.prompts && !prompt.answer.trim()
+            return (
+              <div key={index} className="space-y-2 rounded-2xl border border-line p-3">
+                <label htmlFor={`prompt-select-${index}`} className="sr-only">Prompt {index + 1}</label>
+                <select id={`prompt-select-${index}`} className="field" value={prompt.promptId} onChange={(e) => setPrompt(index, { promptId: e.target.value })}>
+                  {unusedPrompts(index).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <label htmlFor={`prompt-answer-${index}`} className="sr-only">Answer {index + 1}</label>
+                <textarea id={`prompt-answer-${index}`} className="field" rows={3} maxLength={PROMPT_ANSWER_MAX} value={prompt.answer} onChange={(e) => setPrompt(index, { answer: e.target.value })} aria-describedby={`prompt-count-${index}${empty ? ` prompt-error-${index}` : ''}`} aria-invalid={empty || undefined} />
+                {empty && <p id={`prompt-error-${index}`} className="error flex items-start gap-2"><AlertIcon className="mt-0.5 size-5" />{errors.prompts}</p>}
+                <div className="flex items-center justify-between">
+                  <button type="button" className="btn-secondary btn-sm" aria-label={`Remove prompt ${index + 1}`} onClick={() => setPrompts(prompts.filter((_, i) => i !== index))}>Remove</button>
+                  <p id={`prompt-count-${index}`} className="hint">{`${prompt.answer.length} / ${PROMPT_ANSWER_MAX}`}</p>
+                </div>
+              </div>
+            )
+          })}
+          <button type="button" className="btn-secondary btn-sm" disabled={prompts.length >= MAX_PROMPTS} onClick={() => setPrompts([...prompts, { promptId: PROMPTS.find((p) => !prompts.some((used) => used.promptId === p.value))!.value, answer: '' }])}>Add a prompt</button>
+        </section>
+
+        <section className="border-t border-line pt-6">
+          <label htmlFor="instagram" className="label">Instagram (optional)</label>
+          <div className="relative">
+            <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted">@</span>
+            <input id="instagram" className="field pl-9" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={31} value={instagram} onChange={(e) => setInstagram(e.target.value)} aria-describedby="instagram-hint" />
+          </div>
+          <p id="instagram-hint" className="hint">Only people you match with see your username. Others see only "Instagram linked".</p>
         </section>
 
         <section className="border-t border-line pt-6">

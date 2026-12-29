@@ -90,6 +90,12 @@ describe('api fetch wrapper', () => {
     expect(error.messages).toEqual(['name too short', 'bio too long'])
   })
 
+  it('turns a nested validation path such as "prompts.0." into a readable "Prompt 1: "', async () => {
+    server.use(http.patch(`${API}/me`, () => HttpResponse.json({ statusCode: 400, message: ['prompts.1.Answers cannot include links'] }, { status: 400 })))
+    const error = await api('/me', { method: 'PATCH', body: {} }).catch((e) => e)
+    expect(error.messages).toEqual(['Prompt 2: Answers cannot include links'])
+  })
+
   it('does not try to refresh when the OTP verify call itself returns 401', async () => {
     saveTokens({ accessToken: 'a', refreshToken: 'r' })
     let refreshCalls = 0

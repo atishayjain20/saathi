@@ -1,9 +1,10 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { DeckItem } from '../../api'
+import { useAuth } from '../../auth'
 import { Avatar, Dialog, Menu, nameOrFallback, Rating, Verified } from '../../components'
 import { DestinationPhoto } from '../../destinations'
 import { formatDateRange } from '../../dates'
-import { GENDER_LABEL, groupLine, isGroupFull, MODE_LABEL } from '../../labels'
+import { DRINKING_LABEL, GENDER_LABEL, groupLine, INTEREST_LABEL, isGroupFull, MODE_LABEL, PROMPT_LABEL, SLEEP_HABIT_LABEL, SMOKING_LABEL, TRAVEL_STYLE_LABEL } from '../../labels'
 
 export type Action = 'LIKE' | 'PASS'
 export interface DeckHandlers {
@@ -69,6 +70,46 @@ export function Photo({ item }: { item: DeckItem }) {
 
 const chip = 'rounded-full bg-white/20 px-3 py-1 text-sm font-semibold'
 
+/**
+ * What a traveller chose to share beyond the card: habits, interests (the ones I share first, marked with a check),
+ * prompt answers and whether Instagram is linked. Used in the profile sheet, the list row and a host's join request.
+ * Shows nothing for what is not set. Never shows the handle: only a match gets it, in the chat.
+ */
+export function TravellerDetails({ owner }: { owner: DeckItem['owner'] }) {
+  const mine = useAuth().user?.interests ?? []
+  const habits = [TRAVEL_STYLE_LABEL[owner.travelStyle ?? ''], SLEEP_HABIT_LABEL[owner.sleepHabit ?? ''], SMOKING_LABEL[owner.smoking ?? ''], DRINKING_LABEL[owner.drinking ?? '']].filter(Boolean)
+  const shared = (interest: string) => mine.includes(interest)
+  const interests = [...owner.interests].sort((a, b) => Number(shared(b)) - Number(shared(a)))
+  const prompts = owner.prompts.filter((p) => PROMPT_LABEL[p.promptId])
+  if (habits.length === 0 && interests.length === 0 && prompts.length === 0 && !owner.instagramLinked) return null
+  return (
+    <div className="space-y-2 py-1">
+      {habits.length > 0 && <p>{habits.join(' · ')}</p>}
+      {interests.length > 0 && (
+        <ul aria-label="Interests" className="flex flex-wrap gap-2">
+          {interests.map((interest) => {
+            const label = INTEREST_LABEL[interest] ?? interest
+            return (
+              <li key={interest} className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-sm ${shared(interest) ? 'border-primary bg-primary-soft font-semibold' : 'border-line-strong'}`}>
+                {shared(interest) && <svg aria-hidden="true" viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7" /></svg>}
+                {label}
+                {shared(interest) && <span className="sr-only">, in common</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {prompts.map((p) => (
+        <div key={p.promptId}>
+          <p className="text-sm font-bold">{PROMPT_LABEL[p.promptId]}</p>
+          <p className="break-words">{p.answer}</p>
+        </div>
+      ))}
+      {owner.instagramLinked && <p className="text-sm font-semibold">Instagram linked</p>}
+    </div>
+  )
+}
+
 /** Everything about the person that does not fit on the card. */
 function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: DeckItem; onClose: () => void }) {
   const { owner } = item
@@ -87,6 +128,7 @@ function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: Dec
         {item.group && <p className="font-semibold">{groupLine(item.group)}</p>}
         {item.note && <p>{item.note}</p>}
         {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
+        <TravellerDetails owner={owner} />
         {owner.bio && <p className="break-words text-muted">{owner.bio}</p>}
       </div>
       <div className="mt-4">
@@ -164,6 +206,7 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
             {item.group && <span className={chip}>{groupLine(item.group)}</span>}
             <span className={chip}>{formatDateRange(item.dateFrom, item.dateTo)}</span>
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
+            {item.inCommon > 0 && <span className={chip}>{item.inCommon} in common</span>}
           </div>
         </div>
         <p aria-hidden="true" className={`${stamp} left-6 -rotate-12 bg-primary text-on-primary`} style={{ opacity: stampOpacity(1) }}>
@@ -196,6 +239,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
         <div className="min-w-0 grow">
           <h2 className="text-[1.0625rem] leading-snug font-bold">{name}{owner.verified && <Verified />}<Rating rating={owner.rating} className="ml-2 align-middle text-sm" /></h2>
           <p className="text-sm text-muted">{owner.age}, {GENDER_LABEL[owner.gender]}</p>
+          {item.inCommon > 0 && <p className="text-sm font-semibold">{item.inCommon} in common</p>}
         </div>
         <Menu items={menuItems(handlers)} />
       </div>
@@ -203,6 +247,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
       <p className="text-sm text-muted">{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
       {item.group && <p className="text-sm font-semibold">{groupLine(item.group)}</p>}
       {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}
+      <div className="text-sm"><TravellerDetails owner={owner} /></div>
       {owner.bio && <p className="break-words text-sm text-muted">{owner.bio}</p>}
       <div className="mt-3 flex items-center gap-3">
         <SwipeButtons name={name} group={item.group} disabled={disabled} onSwipe={handlers.onSwipe} />

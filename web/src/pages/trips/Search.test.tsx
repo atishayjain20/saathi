@@ -147,6 +147,80 @@ describe('Find travellers (deck)', () => {
       expect(within(card).getByRole('button', { name: 'About Meera Nair' })).toHaveFocus()
     })
 
+    describe('profile details', () => {
+      const details = {
+        travelStyle: 'MID_RANGE',
+        sleepHabit: 'EARLY_RISER',
+        smoking: 'NO',
+        drinking: 'SOMETIMES',
+        interests: ['TREKKING', 'FOOD', 'CAMPING'],
+        prompts: [{ promptId: 'DREAM_TRIP', answer: 'Spiti in winter' }, { promptId: 'FUTURE_KEY', answer: 'Hidden' }],
+        instagramLinked: true,
+      }
+
+      it('shows "N in common" on the card and in the list row, and nothing at 0', async () => {
+        serveDeck([deckItem('d1', { inCommon: 2 }), deckItem('d2', { inCommon: 0 }, { name: 'Kabir Shah' })])
+        const user = userEvent.setup()
+        renderApp('/search')
+        const card = await topCard()
+        expect(within(card).getByText('2 in common')).toBeInTheDocument()
+        await user.click(screen.getByRole('button', { name: 'List' }))
+        const rows = within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')
+        expect(within(rows[0]).getByText('2 in common')).toBeInTheDocument()
+        expect(rows[1]).not.toHaveTextContent('in common')
+      })
+
+      it('keeps habits, prompts and Instagram off the photo front', async () => {
+        serveDeck([deckItem('d1', { inCommon: 1 }, details)])
+        renderApp('/search')
+        const card = await topCard()
+        for (const text of ['Doesn\'t smoke', 'Spiti in winter', 'Instagram linked']) expect(card).not.toHaveTextContent(text)
+      })
+
+      it('shows habits, interests with the shared ones marked, prompts and "Instagram linked" in the profile sheet', async () => {
+        signedInAs({ ...completeUser, interests: ['FOOD', 'TREKKING'] })
+        serveDeck([deckItem('d1', { inCommon: 2 }, details)])
+        const user = userEvent.setup()
+        renderApp('/search')
+        await user.click(within(await topCard()).getByRole('button', { name: 'About Meera Nair' }))
+        const sheet = await screen.findByRole('dialog', { name: 'Meera Nair' })
+        expect(sheet).toHaveTextContent("Mid-range · Early riser · Doesn't smoke · Drinks sometimes")
+        const interests = within(within(sheet).getByRole('list', { name: 'Interests' })).getAllByRole('listitem')
+        expect(interests.map((i) => i.textContent)).toEqual(['Trekking, in common', 'Food, in common', 'Camping']) // shared ones first, then the rest, each in the owner's order
+        expect(within(sheet).queryByLabelText('Camping, in common')).not.toBeInTheDocument()
+        expect(sheet).toHaveTextContent('My dream trip is…')
+        expect(sheet).toHaveTextContent('Spiti in winter')
+        expect(sheet).not.toHaveTextContent('Hidden') // a prompt this build does not know
+        expect(sheet).toHaveTextContent('Instagram linked')
+        expect(sheet).not.toHaveTextContent('@')
+      })
+
+      it('shows an interest key this build does not know as the raw key, and leaves out empty details', async () => {
+        serveDeck([deckItem('d1', {}, { interests: ['SKYDIVING'] })])
+        const user = userEvent.setup()
+        renderApp('/search')
+        await user.click(within(await topCard()).getByRole('button', { name: 'About Meera Nair' }))
+        const sheet = await screen.findByRole('dialog', { name: 'Meera Nair' })
+        expect(within(sheet).getByRole('listitem')).toHaveTextContent('SKYDIVING')
+        expect(sheet).not.toHaveTextContent('Instagram linked')
+        expect(sheet).not.toHaveTextContent('·')
+      })
+
+      it('shows the same details in the list row', async () => {
+        signedInAs({ ...completeUser, interests: ['FOOD'] })
+        serveDeck([deckItem('d1', {}, details)])
+        const user = userEvent.setup()
+        renderApp('/search')
+        await topCard()
+        await user.click(screen.getByRole('button', { name: 'List' }))
+        const row = screen.getByRole('list', { name: 'Travellers' }).querySelector('[data-deck-item]') as HTMLElement
+        expect(row).toHaveTextContent("Mid-range · Early riser · Doesn't smoke · Drinks sometimes")
+        expect(row).toHaveTextContent('Food, in common')
+        expect(row).toHaveTextContent('Spiti in winter')
+        expect(row).toHaveTextContent('Instagram linked')
+      })
+    })
+
     it('leaves out Verified, bio and languages when missing, and shows "Unnamed user" for no name', async () => {
       serveDeck([deckItem('d1', {}, { name: null, verified: false, bio: null, languages: [], homeCity: null })])
       renderApp('/search')
