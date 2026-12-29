@@ -274,7 +274,7 @@ describe('Find travellers (deck)', () => {
       expect(confetti).toHaveAttribute('aria-hidden', 'true')
       expect(confetti.children.length).toBeGreaterThan(0)
       expect(within(dialog).getAllByRole('button')).toHaveLength(1)
-      expect(within(dialog).getByRole('link', { name: 'Start chatting' })).toHaveFocus()
+      await vi.waitFor(() => expect(within(dialog).getByRole('link', { name: 'Start chatting' })).toHaveFocus()) // the dialog moves focus after it renders
     })
   })
 
