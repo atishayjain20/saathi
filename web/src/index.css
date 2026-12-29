@@ -161,3 +161,11 @@
     @apply text-[1.75rem] leading-8 font-extrabold tracking-tight;
   }
 }
+
+/* Leaflet's zoom buttons are 30px; keep the 44px touch target used everywhere else. */
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+}

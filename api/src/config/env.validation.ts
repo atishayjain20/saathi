@@ -86,6 +86,11 @@ class EnvVars {
   // Optional Android push: the Google service account key file as one line (jq -c). Checked in validateEnv, which never prints it.
   FCM_SERVICE_ACCOUNT_JSON?: string;
 
+  // Optional, default off. While it is not "true", every live location route except the config check answers 404.
+  @ValidateIf((env) => env.LIVE_LOCATION_ENABLED)
+  @IsIn(['true', 'false'])
+  LIVE_LOCATION_ENABLED?: string;
+
   @IsUrl({ require_tld: false })
   S3_ENDPOINT: string;
 

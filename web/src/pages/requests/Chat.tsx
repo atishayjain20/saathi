@@ -10,6 +10,11 @@ import ReportDialog from '../../ReportDialog'
 import ReviewDialog from './ReviewDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import LiveLocationCard from '../../safety/LiveLocationCard'
+import LiveShareSheet from '../../safety/LiveShareSheet'
+import { shareFor, useLiveShares } from '../../safety/LiveSharesProvider'
+import ShareBanner from '../../safety/ShareBanner'
+import SosButton from '../../safety/SosButton'
 
 const PAGE_SIZE = 50
 const MESSAGE_MAX = 2000
@@ -335,11 +340,14 @@ export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; 
 
 function ChatView({ request, onChange }: { request: RequestDetail; onChange: (request: RequestDetail) => void }) {
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<'cancel' | 'block' | 'report' | null>(null)
+  const [dialog, setDialog] = useState<'cancel' | 'block' | 'report' | 'share' | null>(null)
   const { otherUser, trip } = request
   const name = otherUserName(otherUser)
   const { disconnected } = useRealtime()
+  const live = useLiveShares()
+  const target = { audience: 'MATCH', requestId: request.id, label: name } as const
   const items = [
+    ...(request.status === 'ACCEPTED' && live.enabled && !shareFor(live.shares, target) ? [{ label: 'Share live location', onSelect: () => setDialog('share') }] : []),
     ...(request.status === 'ACCEPTED' ? [{ label: 'Cancel trip plan', onSelect: () => setDialog('cancel') }] : []),
     { label: 'Block', onSelect: () => setDialog('block') },
     { label: 'Report', onSelect: () => setDialog('report') },
@@ -357,6 +365,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
             <h1 className="text-[1.0625rem] leading-tight font-bold">{name}{otherUser.verified && <Verified />}</h1>
             <Rating rating={otherUser.rating} className="text-sm text-muted" />
           </div>
+          <SosButton className="md:hidden" />
           <Menu items={items} />
         </div>
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
@@ -365,6 +374,8 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       <SafetyTip id={request.id} />
       {request.status === 'ACCEPTED' ? (
         <>
+          <ShareBanner className="-mx-5" match={(share) => share.requestId === request.id} />
+          <LiveLocationCard scope={{ requestId: request.id }} nameOf={() => name} />
           <ReviewBanner request={request} onChange={onChange} />
           <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
           <PhoneSharing request={request} onChange={onChange} />
@@ -402,6 +413,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
         </ConfirmDialog>
       )}
       {dialog === 'report' && <ReportDialog userId={otherUser.id} name={name} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && <LiveShareSheet target={target} onClose={() => setDialog(null)} />}
     </div>
   )
 }

@@ -45,6 +45,7 @@ function setup(user = completeUser() as object | null) {
       findMany: jest.fn().mockResolvedValue([]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -183,11 +184,21 @@ describe('TripsService.close', () => {
     expect(realtime.emit).toHaveBeenCalledWith(expect.arrayContaining([USER_ID, 'member-1', 'asker']), 'group-updated', { tripId: 'trip-9' });
   });
 
-  it('closing a solo trip touches no group and sends no group event', async () => {
-    const { service, tripMember, realtime } = closeSetup([{ isGroup: false }]);
+  it('closing a group trip also ends the live location shared in the group, in the same transaction', async () => {
+    const { service, prisma } = closeSetup([{ isGroup: true }]);
 
     await service.close(USER_ID, 'trip-9');
 
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({ audience: 'GROUP', tripId: 'trip-9' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('closing a solo trip touches no group and sends no group event', async () => {
+    const { service, prisma, tripMember, realtime } = closeSetup([{ isGroup: false }]);
+
+    await service.close(USER_ID, 'trip-9');
+
+    expect(prisma.locationShare.findMany).not.toHaveBeenCalled();
     expect(tripMember.updateManyAndReturn).not.toHaveBeenCalled();
     expect(realtime.emit).not.toHaveBeenCalled();
   });

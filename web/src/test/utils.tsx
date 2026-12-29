@@ -51,6 +51,7 @@ export function signedInAs(user: User) {
     http.get(`${API}/notifications`, () => HttpResponse.json({ items: [], unreadCount: 0 })), // every page's header asks for it
     http.get(`${API}/trips/mine`, () => HttpResponse.json([])), // Home asks for the next trip
     http.get(`${API}/groups`, () => HttpResponse.json([])), // the Chats badge counts group unread and requests
+    http.get(`${API}/location-shares/config`, () => HttpResponse.json({ enabled: false })), // live location is off unless a test turns it on
   )
 }
 

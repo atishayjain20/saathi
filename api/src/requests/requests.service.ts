@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma } from '@prisma/client';
 import { isBlockedBetween, notBlockedWith } from '../blocks/block-filter';
 import { isDemoPhone } from '../common/demo';
+import { announceEnded, endShares } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -177,8 +178,13 @@ export class RequestsService {
 
   // The write only happens if the match is still ACCEPTED, so two parallel cancels cannot both win.
   private async move(request: RequestRow) {
-    const moved = await this.prisma.request.updateMany({ where: { id: request.id, status: 'ACCEPTED' }, data: { status: 'CANCELLED' } });
-    if (moved.count === 0) throw new ConflictException('This match has already been cancelled');
+    // The live location shared in this match ends in the same transaction as the match.
+    const ended = await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.request.updateMany({ where: { id: request.id, status: 'ACCEPTED' }, data: { status: 'CANCELLED' } });
+      if (moved.count === 0) throw new ConflictException('This match has already been cancelled');
+      return endShares(tx, { audience: 'MATCH', requestId: request.id });
+    });
+    await announceEnded(this.prisma, this.chat, ended);
     this.chat.emit([request.fromUserId, request.toUserId], 'request-updated', { requestId: request.id, status: 'CANCELLED' });
   }
 

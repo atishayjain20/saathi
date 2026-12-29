@@ -192,4 +192,13 @@ describe('validateEnv', () => {
   it('refuses to boot in production with the console SMS sender', () => {
     expect(() => validateEnv({ ...valid, NODE_ENV: 'production' })).toThrow(/SMS_PROVIDER.*console.*production/);
   });
+
+  it('LIVE_LOCATION_ENABLED is optional (off by default) and must be true or false', () => {
+    expect(() => validateEnv(valid)).not.toThrow();
+    expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: '' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: 'true' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: 'false' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: 'yes' })).toThrow(/LIVE_LOCATION_ENABLED/);
+    expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: '1' })).toThrow(/LIVE_LOCATION_ENABLED/);
+  });
 });

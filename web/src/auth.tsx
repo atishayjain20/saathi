@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { clearGuestTrips } from './guestTrips'
 import { forgetPushLocally, savedPushEndpoint } from './push'
+import { clearContacts, clearContactsNotOwnedBy } from './safety/contacts'
+import { endSharesOnDevice } from './safety/liveShares'
 import { api, ApiError, clearTokens, getRefreshToken, saveTokens, setOnSessionExpired, type Tokens, type User } from './api'
 
 interface Auth {
@@ -63,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadSession])
 
   const signIn = useCallback((tokens: Tokens, signedInUser: User) => {
+    clearContactsNotOwnedBy(signedInUser.id) // the previous person's session may only have expired
     saveTokens(tokens)
     setNotice(null)
     setSessionEnded(false)
@@ -71,9 +74,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Trips still on the device did not reach this person's account; they must not show up for the next person on a shared phone.
+  // Emergency contacts and live shares belong to this person on this phone: a deliberate log out and an account deletion remove
+  // them; a session that only expired (setOnSessionExpired) keeps them, because SOS must still work then.
   const endSession = useCallback(() => {
     clearTokens()
     clearGuestTrips()
+    endSharesOnDevice()
+    clearContacts()
     setUser(null)
   }, [])
 

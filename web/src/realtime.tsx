@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { io } from 'socket.io-client'
-import { api, BASE_URL, errorMessages, getAccessToken, getRefreshToken, refreshAccessToken, type ChatMessage, type GroupItem, type RequestStatus } from './api'
+import { api, BASE_URL, errorMessages, getAccessToken, getRefreshToken, refreshAccessToken, type ChatMessage, type GroupItem, type RequestStatus, type ViewerShare } from './api'
 import { useAuth } from './auth'
 
 export interface NotificationItem {
@@ -26,6 +26,9 @@ interface ServerEvents {
   'group-message': { tripId: string; message: ChatMessage }
   /** A member joined, left or was removed, or the group ended. Carries no profile data: reload the group. */
   'group-updated': { tripId: string }
+  /** Someone in this chat or group started sharing live location, or sent a new point. */
+  'location-updated': { share: ViewerShare; requestId: string | null; tripId: string | null }
+  'location-ended': { shareId: string; requestId: string | null; tripId: string | null }
 }
 type Listener = (payload: never) => void
 
@@ -100,7 +103,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let failedRefreshes = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated'] as const) {
+    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated', 'location-updated', 'location-ended'] as const) {
       socket.on(event, (payload: unknown) => {
         if (event === 'notification') reloadNotifications()
         if (event === 'group-updated') reloadGroups()

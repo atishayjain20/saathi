@@ -65,6 +65,7 @@ function setup(user: object | null = userRow()) {
     },
     trip: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]), findMany: jest.fn().mockResolvedValue([]) },
+    locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -458,6 +459,19 @@ describe('AdminService.ban and unban', () => {
     expect(audit(prisma).map((a: { targetUserId: string }) => a.targetUserId)).toEqual([USER_ID, 'sibling-1', 'sibling-2']);
     expect(audit(prisma)[1]).toMatchObject({ action: 'USER_BANNED', details: { reason: 'Harassment', sameNumberAs: USER_ID } });
     expect(realtime.disconnectUser.mock.calls.map((c) => c[0])).toEqual([USER_ID, 'sibling-1', 'sibling-2']);
+  });
+
+  it('ends live location in the ban transaction for every account banned with it: their shares, shares on their matches, and shares in the groups they host', async () => {
+    const { service, prisma } = setup();
+    prisma.user.findMany.mockResolvedValue([{ id: 'sibling-1' }]);
+
+    await service.ban(ADMIN_ID, USER_ID, 'Harassment');
+
+    const ids = { in: [USER_ID, 'sibling-1'] };
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{ ownerId: ids }, { audience: 'MATCH', request: { OR: [{ fromUserId: ids }, { toUserId: ids }] } }, { audience: 'GROUP', trip: { ownerId: ids } }],
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('looks for no other accounts when the user has no phone hash yet', async () => {

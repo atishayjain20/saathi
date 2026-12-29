@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IdType, Prisma, ReportStatus, VerificationStatus } from '@prisma/client';
 import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { announceGroupChanges, GroupChange, leaveGroups } from '../groups/group-lifecycle';
+import { announceEnded, EndedShare, endSharesOfUsers } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -18,8 +19,8 @@ const LOW_STARS = 2;
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 // Who a ban reached: every user id banned, and the group memberships that changed with it.
-type Banned = { ids: string[]; groups: GroupChange[] };
-const nobody: Banned = { ids: [], groups: [] };
+type Banned = { ids: string[]; groups: GroupChange[]; ended: EndedShare[] };
+const nobody: Banned = { ids: [], groups: [], ended: [] };
 
 const bannedPhoneKeys = (user: { phone: string | null; phoneHash: string | null }) => [
   ...(user.phone ? [{ phone: user.phone }] : []),
@@ -372,8 +373,9 @@ export class AdminService {
   }
 
   // After the commit: end the sockets of everyone banned, and tell the groups they left. The ban is not named to the members.
-  private async afterBan({ ids, groups }: Banned) {
+  private async afterBan({ ids, groups, ended }: Banned) {
     ids.forEach((id) => this.realtime.disconnectUser(id));
+    await announceEnded(this.prisma, this.realtime, ended);
     await announceGroupChanges(this.prisma, this.realtime, groups);
   }
 
@@ -431,6 +433,8 @@ export class AdminService {
     }
     // They leave every group; the open group trips they host close, which ends those groups.
     const ids = [userId, ...otherIds];
-    return { ids, groups: await leaveGroups(tx, ids, 'REMOVED') };
+    const groups = await leaveGroups(tx, ids, 'REMOVED');
+    // Their live location ends, and so do shares on their matches and in the groups they host.
+    return { ids, groups, ended: await endSharesOfUsers(tx, ids) };
   }
 }

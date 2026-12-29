@@ -305,6 +305,7 @@ describe('UsersService.deleteAccount', () => {
       swipe: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
       review: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       otpCode: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
     prisma.$transaction.mockImplementation((work: (t: typeof tx) => unknown) => work(tx));
     return { service, prisma, storage, realtime, tx, cancelled };
@@ -405,12 +406,23 @@ describe('UsersService.deleteAccount', () => {
     expect(tx.swipe.deleteMany.mock.calls[0][0]).toEqual({ where: { OR: [{ trip: { ownerId: USER_ID } }, { targetTrip: { ownerId: USER_ID } }] } });
   });
 
+  it('ends live location in the deletion transaction: their own shares, shares on their matches, and shares in the groups they host', async () => {
+    const { service, tx } = setupDeletion();
+
+    await service.deleteAccount(USER_ID);
+
+    const ids = { in: [USER_ID] };
+    expect(tx.locationShare.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{ ownerId: ids }, { audience: 'MATCH', request: { OR: [{ fromUserId: ids }, { toUserId: ids }] } }, { audience: 'GROUP', trip: { ownerId: ids } }],
+    });
+  });
+
   it('after the commit: deletes the stored files, tells the other sides, and disconnects the sockets', async () => {
     const { service, storage, prisma, realtime, cancelled } = setupDeletion();
     const order: string[] = [];
     prisma.$transaction.mockImplementation(async () => {
       order.push('commit');
-      return { cancelled, groups: [] };
+      return { cancelled, groups: [], ended: [] };
     });
     storage.deleteUserFiles.mockImplementation(async () => void order.push('files'));
     realtime.emitCancelled.mockImplementation(() => void order.push('emit'));

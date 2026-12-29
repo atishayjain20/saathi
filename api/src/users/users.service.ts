@@ -7,6 +7,7 @@ import { TermsRequiredException } from '../auth/terms-required.exception';
 import { idFingerprint, KEEP_DELETED_ID_FINGERPRINT_DAYS } from '../common/id-fingerprint';
 import { hashPhone } from '../common/phone-hash';
 import { announceGroupChanges, leaveGroups } from '../groups/group-lifecycle';
+import { announceEnded, endSharesOfUsers } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService, UploadFolder } from '../storage/storage.service';
@@ -131,7 +132,7 @@ export class UsersService {
     // The hash outlives the phone: a ban placed after the deletion still reaches the number.
     const phoneHash = user.phoneHash ?? (user.phone ? hashPhone(this.phoneHashSecret, user.phone) : null);
 
-    const { cancelled, groups } = await this.prisma.$transaction(async (tx) => {
+    const { cancelled, groups, ended } = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -183,10 +184,13 @@ export class UsersService {
         data: { status: 'CANCELLED' },
         select: { id: true, fromUserId: true, toUserId: true },
       });
-      return { cancelled, groups };
+      // Their live location goes with them, and so does what others share in the matches and groups that just ended.
+      const ended = await endSharesOfUsers(tx, [userId]);
+      return { cancelled, groups, ended };
     });
     // After the commit: a storage failure must not undo the deletion of the account.
     await this.storage.deleteUserFiles(userId);
+    await announceEnded(this.prisma, this.realtime, ended);
     this.realtime.emitCancelled(cancelled);
     await announceGroupChanges(this.prisma, this.realtime, groups);
     this.realtime.disconnectUser(userId);

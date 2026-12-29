@@ -29,6 +29,12 @@
 
         </activity>
 
+        <!-- Live location sharing (LiveLocationPlugin): a foreground service of type location, started only while the app is visible. Not exported; START_NOT_STICKY. there is deliberately no background-location permission. -->
+        <service
+            android:name=".LiveLocationService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -45,4 +51,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A runtime permission from Android 13; the push plugin asks for it but does not declare it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Location for SOS and live sharing. Foreground use only; no background-location permission; grep the merged manifest for it before each release. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 </manifest>

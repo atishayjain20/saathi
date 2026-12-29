@@ -13,6 +13,7 @@ function setup(target: object | null = { id: OTHER, deletedAt: null }) {
     },
     request: { updateManyAndReturn: jest.fn().mockResolvedValue([{ id: 'r1', fromUserId: 'user-me', toUserId: 'user-other' }]) },
     tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]), findMany: jest.fn().mockResolvedValue([]) },
+    locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -46,6 +47,20 @@ describe('BlocksService.block', () => {
       },
       data: { status: 'CANCELLED' },
       select: { id: true, fromUserId: true, toUserId: true },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BlocksService.block: live location', () => {
+  it('ends, in the block transaction, the location shared in the cancelled matches and by whoever was taken out of a group', async () => {
+    const { service, prisma } = setup();
+    prisma.tripMember.updateManyAndReturn.mockResolvedValueOnce([{ tripId: 't1', userId: OTHER }]).mockResolvedValue([]);
+
+    await service.block(ME, OTHER);
+
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({
+      OR: [{ audience: 'MATCH', requestId: { in: ['r1'] } }, { audience: 'GROUP', tripId: 't1', ownerId: OTHER }],
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });

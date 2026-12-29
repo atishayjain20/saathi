@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { API, newUser, renderApp } from '../test/utils'
 import { server } from '../test/setup'
+import { loadContacts, saveContacts } from '../safety/contacts'
 
 async function enterPhone(user: ReturnType<typeof userEvent.setup>, digits: string) {
   await user.type(screen.getByLabelText(/mobile number/i), digits)
@@ -121,6 +122,30 @@ describe('Login', () => {
     await user.click(screen.getByRole('button', { name: /verify/i }))
     expect(await screen.findByRole('heading', { name: /set up your profile/i })).toBeInTheDocument()
     expect(localStorage.getItem('saathi.refreshToken')).toBe('r')
+  })
+
+  describe('emergency contacts on a shared phone', () => {
+    const asha = { userId: 'u1', senderName: 'Asha', contacts: [{ name: 'Ravi', phone: '+919812345678' }] }
+    const signInAs = async (account: typeof newUser) => {
+      server.use(http.post(`${API}/auth/otp/verify`, () => HttpResponse.json({ accessToken: 'a', refreshToken: 'r', user: account, isNewUser: false })))
+      const user = userEvent.setup()
+      await reachCodeStep(user)
+      await user.type(screen.getByLabelText(/6-digit code/i), '123456')
+      await user.click(screen.getByRole('button', { name: /verify/i }))
+      await vi.waitFor(() => expect(localStorage.getItem('saathi.refreshToken')).toBe('r'))
+    }
+
+    it("are removed when a different person signs in (the first person's session only expired)", async () => {
+      saveContacts(asha)
+      await signInAs({ ...newUser, id: 'u2' })
+      expect(localStorage.getItem('saathi.emergencyContacts')).toBeNull()
+    })
+
+    it('stay when the same person signs in again', async () => {
+      saveContacts(asha)
+      await signInAs({ ...newUser, id: 'u1' })
+      expect(loadContacts().contacts).toHaveLength(1)
+    })
   })
 
   const termsRequired = () => HttpResponse.json({ statusCode: 400, message: 'Accept the terms to continue', code: 'TERMS_REQUIRED' }, { status: 400 })

@@ -121,6 +121,32 @@ export interface GroupDetail extends Omit<GroupItem, 'lastMessage'> {
   /** Host only (else empty): the full card profile of each requester, so the host can decide. */
   pending: { user: DeckItem['owner']; requestedAt: string }[]
 }
+/** Live location (docs: safety design section 7). A share has one latest point and no history. */
+export type LocationAudience = 'MATCH' | 'GROUP' | 'LINK'
+export interface ShareView {
+  id: string
+  audience: LocationAudience
+  requestId: string | null
+  tripId: string | null
+  expiresAt: string
+  pointAt: string | null
+}
+/** Someone else's active share in a chat or group, as the people in it see it. */
+export interface ViewerShare {
+  id: string
+  ownerId: string
+  lat: number | null
+  lng: number | null
+  accuracyM: number | null
+  pointAt: string | null
+  expiresAt: string
+}
+/** The secrets come back once, at creation. */
+export interface StartedShare {
+  share: ShareView
+  deviceKey: string
+  linkToken?: string
+}
 export interface Tokens {
   accessToken: string
   refreshToken: string
@@ -159,10 +185,11 @@ export const setOnSessionExpired = (callback: (message?: string) => void) => {
 
 const UNREACHABLE = 'Could not reach Saathi. Check your connection and try again.'
 
-async function send(path: string, method: string, body?: unknown) {
+async function send(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   try {
     return await fetch(BASE_URL + path, {
       method,
+      signal,
       headers: {
         ...(body !== undefined && { 'Content-Type': 'application/json' }),
         ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
@@ -230,16 +257,16 @@ export async function refreshAccessToken() {
 
 export async function api<T = void>(
   path: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET'
-  let response = await send(path, method, options.body)
+  let response = await send(path, method, options.body, options.signal)
 
   // Auth endpoints return 401 for "wrong code" etc.; that is not an expired session.
   if (response.status === 401 && !path.startsWith('/auth/')) {
     const refreshed = await refreshTokens()
     if (refreshed === 'refreshed') {
-      response = await send(path, method, options.body)
+      response = await send(path, method, options.body, options.signal)
     } else if (refreshed === 'unavailable') {
       throw new ApiError(0, [UNREACHABLE])
     } else if (refreshed === 'suspended') {

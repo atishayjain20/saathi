@@ -4,6 +4,10 @@ import { api, errorMessages } from '../api'
 import { useAuth } from '../auth'
 import { Avatar, ConfirmDialog, ErrorList, LoadFailed, Loading, nameOrFallback } from '../components'
 import { usePush } from '../push'
+import EmergencyContactsSection from '../safety/EmergencyContactsSection'
+import LiveShareSheet from '../safety/LiveShareSheet'
+import { LINK_LABEL, useLiveShares } from '../safety/LiveSharesProvider'
+import ShareBanner from '../safety/ShareBanner'
 import { readThemeChoice, saveThemeChoice, type ThemeChoice } from '../theme'
 import { useApiData } from '../useApiData'
 
@@ -153,12 +157,30 @@ function Notifications() {
   )
 }
 
+/** Share where I am with family through a link anyone can open. Hidden while the server has live location off. */
+function LiveLocation() {
+  const { enabled } = useLiveShares()
+  const [open, setOpen] = useState(false)
+  if (!enabled) return null
+  return (
+    <section aria-labelledby="live-heading" className="rounded-3xl bg-surface p-5">
+      <h2 id="live-heading" className="text-xl font-bold">Live location</h2>
+      <p className="hint">Let family follow where you are on a map, for 1, 4 or 8 hours, with a link. You can also share from a chat or a group.</p>
+      <ShareBanner className="mt-3 rounded-2xl border" />
+      <button type="button" className="btn-secondary mt-3 w-full" onClick={() => setOpen(true)}>Share with family</button>
+      {open && <LiveShareSheet target={{ audience: 'LINK', label: LINK_LABEL }} onClose={() => setOpen(false)} />}
+    </section>
+  )
+}
+
 export default function Settings() {
   return (
     <div className="space-y-4">
       <h1 className="h1 mb-2">Settings</h1>
       <Appearance />
       <Notifications />
+      <EmergencyContactsSection />
+      <LiveLocation />
       <BlockedUsers />
       <section aria-labelledby="legal-heading" className="rounded-3xl bg-surface p-5">
         <h2 id="legal-heading" className="text-xl font-bold">Legal</h2>

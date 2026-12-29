@@ -9,6 +9,7 @@ import { CitiesController } from './cities/cities.controller';
 import { validateEnv } from './config/env.validation';
 import { GroupsModule } from './groups/groups.module';
 import { HealthController } from './health/health.controller';
+import { LocationModule } from './location/location.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { PushModule } from './push/push.module';
 import { RealtimeModule } from './realtime/realtime.module';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     RequestsModule,
     ReviewsModule,
     BlocksModule,
+    LocationModule,
   ],
   controllers: [HealthController, CitiesController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

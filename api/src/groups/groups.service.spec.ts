@@ -48,6 +48,7 @@ function setup() {
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn().mockResolvedValue([]),
+    locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -229,6 +230,15 @@ describe('GroupsService.leave', () => {
     expect(push.notify).not.toHaveBeenCalled();
   });
 
+  it('ends the live location the person shared in this group, in the same transaction', async () => {
+    const { service, prisma } = setup();
+
+    await service.leave(ME, TRIP);
+
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({ audience: 'GROUP', tripId: TRIP, ownerId: ME });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('answers 404 to anyone with no MEMBER or PENDING row: strangers, and people who already left, were declined or were removed', async () => {
     const { service, prisma } = setup();
     prisma.tripMember.findFirst.mockResolvedValue(null);
@@ -254,6 +264,14 @@ describe('GroupsService.remove', () => {
     expect(lockedKeys(prisma)).toEqual([`group:${TRIP}`]);
     expect(realtime.emit).toHaveBeenCalledWith(expect.arrayContaining([HOST, 'm2']), 'group-updated', { tripId: TRIP });
     expect(push.notify).not.toHaveBeenCalled();
+  });
+
+  it('ends the live location the removed person shared in this group, in the same transaction', async () => {
+    const { service, prisma } = setup();
+
+    await service.remove(HOST, TRIP, 'm2');
+
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({ audience: 'GROUP', tripId: TRIP, ownerId: 'm2' });
   });
 
   it('answers 404 unless the caller is the host, 400 when the host removes themselves, 409 when the person is not a member', async () => {

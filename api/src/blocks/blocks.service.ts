@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { announceGroupChanges, endBlockedMemberships } from '../groups/group-lifecycle';
+import { announceEnded, endShares } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { StorageService } from '../storage/storage.service';
@@ -19,7 +20,7 @@ export class BlocksService {
     const target = await this.prisma.user.findUnique({ where: { id: blockedId }, select: { id: true, deletedAt: true } });
     if (!target || target.deletedAt) throw new NotFoundException('User not found');
 
-    const { cancelled, groups } = await this.prisma.$transaction(async (tx) => {
+    const { cancelled, groups, ended } = await this.prisma.$transaction(async (tx) => {
       await tx.block.createMany({ data: [{ blockerId, blockedId }], skipDuplicates: true });
       const groups = await endBlockedMemberships(tx, blockerId, blockedId);
       const cancelled = await tx.request.updateManyAndReturn({
@@ -33,8 +34,16 @@ export class BlocksService {
         data: { status: 'CANCELLED' },
         select: { id: true, fromUserId: true, toUserId: true },
       });
-      return { cancelled, groups };
+      // Live location shared in the cancelled matches, and by anyone who was just taken out of a group, ends with the block.
+      const ended = await endShares(tx, {
+        OR: [
+          { audience: 'MATCH', requestId: { in: cancelled.map((request) => request.id) } },
+          ...groups.map((change) => ({ audience: 'GROUP' as const, tripId: change.tripId, ownerId: change.userId })),
+        ],
+      });
+      return { cancelled, groups, ended };
     });
+    await announceEnded(this.prisma, this.realtime, ended);
     this.realtime.emitCancelled(cancelled);
     await announceGroupChanges(this.prisma, this.realtime, groups);
   }

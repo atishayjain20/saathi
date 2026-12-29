@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { Prisma, TripStatus } from '@prisma/client';
 import { notBlockedWith } from '../blocks/block-filter';
 import { isDemoPhone } from '../common/demo';
+import { announceEnded, endShares } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -188,24 +189,28 @@ export class GroupsService {
   // A member leaves, or a requester withdraws. Final for this group.
   async leave(userId: string, tripId: string) {
     const statuses = { in: ['MEMBER', 'PENDING'] as ('MEMBER' | 'PENDING')[] };
-    await this.prisma.$transaction(async (tx) => {
+    const ended = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`group:${tripId}`}))`;
       const row = await tx.tripMember.findFirst({ where: { tripId, userId, status: statuses }, include: { trip: { select: { ownerId: true } } } });
       if (!row) throw new NotFoundException('Group not found');
       if (row.trip.ownerId === userId) throw new BadRequestException('As the host, close the trip to end the group');
       await tx.tripMember.updateMany({ where: { tripId, userId, status: statuses }, data: { status: 'LEFT' } });
+      return endShares(tx, { audience: 'GROUP', tripId, ownerId: userId });
     });
+    await announceEnded(this.prisma, this.realtime, ended);
     await announceGroupChanges(this.prisma, this.realtime, [{ tripId, userId }]);
   }
 
   async remove(hostId: string, tripId: string, userId: string) {
-    await this.prisma.$transaction(async (tx) => {
+    const ended = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`group:${tripId}`}))`;
       await this.requireHostedTrip(tx, hostId, tripId);
       if (userId === hostId) throw new BadRequestException('You cannot remove yourself');
       const removed = await tx.tripMember.updateMany({ where: { tripId, userId, status: 'MEMBER' }, data: { status: 'REMOVED' } });
       if (removed.count === 0) throw new ConflictException('This person is not in the group');
+      return endShares(tx, { audience: 'GROUP', tripId, ownerId: userId });
     });
+    await announceEnded(this.prisma, this.realtime, ended);
     await announceGroupChanges(this.prisma, this.realtime, [{ tripId, userId }]);
   }
 

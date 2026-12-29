@@ -144,6 +144,14 @@ describe('api fetch wrapper', () => {
     await expect(api('/me')).rejects.toMatchObject({ status: 0 })
   })
 
+  it('gives up with the same retryable error when the caller aborts', async () => {
+    server.use(http.get(`${API}/slow`, async () => (await new Promise(() => {}), HttpResponse.json({}))))
+    const controller = new AbortController()
+    const result = api('/slow', { signal: controller.signal })
+    controller.abort()
+    await expect(result).rejects.toMatchObject({ status: 0 })
+  })
+
   describe('with several tabs open', () => {
     function fakeLocks() {
       const request = vi.fn(async (_name: string, callback: () => Promise<unknown>) => {

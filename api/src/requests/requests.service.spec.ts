@@ -75,6 +75,7 @@ function setup() {
     block: { count: jest.fn().mockResolvedValue(0) },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $queryRaw: jest.fn().mockResolvedValue([]),
+    locationShare: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     $transaction: jest.fn(),
   };
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
@@ -106,6 +107,20 @@ describe('RequestsService.cancel', () => {
       expect(prisma.request.updateMany.mock.calls[0][0]).toEqual({ where: { id: REQ, status: 'ACCEPTED' }, data: { status: 'CANCELLED' } });
       expect(chat.emit).toHaveBeenCalledWith([ME, OTHER], 'request-updated', { requestId: REQ, status: 'CANCELLED' });
     }
+  });
+
+  it('ends the live location shared in the match, in the same transaction as the cancel, and not when the cancel loses a race', async () => {
+    const { service, prisma } = setup();
+
+    await service.cancel(ME, REQ);
+
+    expect(prisma.locationShare.findMany.mock.calls[0][0].where).toEqual({ audience: 'MATCH', requestId: REQ });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+
+    const lost = setup();
+    lost.prisma.request.updateMany.mockResolvedValue({ count: 0 });
+    await expect(lost.service.cancel(ME, REQ)).rejects.toMatchObject({ status: 409 });
+    expect(lost.prisma.locationShare.findMany).not.toHaveBeenCalled();
   });
 
   it('answers 404 for a stranger, and 409 without telling anyone when the match was already cancelled (0 rows updated)', async () => {

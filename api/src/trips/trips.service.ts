@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { City, Gender, Prisma, Trip } from '@prisma/client';
 import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
 import { announceGroupChanges, declinePending } from '../groups/group-lifecycle';
+import { announceEnded, endShares } from '../location/location-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -139,12 +140,15 @@ export class TripsService {
 
   // Closing a group trip ends the group: pending requests are declined and the members are told. The lock keeps an approval from landing in between.
   async close(userId: string, tripId: string) {
-    const changes = await this.prisma.$transaction(async (tx) => {
+    const { changes, ended } = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`group:${tripId}`}))`;
       const closed = await tx.trip.updateManyAndReturn({ where: { id: tripId, ownerId: userId }, data: { status: 'CLOSED' }, select: { isGroup: true } });
       if (closed.length === 0) throw new NotFoundException('Trip not found');
-      return closed[0].isGroup ? [{ tripId, userId }, ...(await declinePending(tx, tripId))] : [];
+      if (!closed[0].isGroup) return { changes: [], ended: [] };
+      // The group has ended, so nobody shares live location in it any more.
+      return { changes: [{ tripId, userId }, ...(await declinePending(tx, tripId))], ended: await endShares(tx, { audience: 'GROUP', tripId }) };
     });
+    await announceEnded(this.prisma, this.realtime, ended);
     await announceGroupChanges(this.prisma, this.realtime, changes);
   }
 

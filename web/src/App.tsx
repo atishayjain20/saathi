@@ -4,6 +4,9 @@ import { useAuth } from './auth'
 import { loadGuestTrips, syncGuestTrips, type SyncResult } from './guestTrips'
 import { onPushTap, syncPush } from './push'
 import { RealtimeProvider, useRealtime } from './realtime'
+import LivePage from './safety/LivePage'
+import { LiveSharesProvider } from './safety/LiveSharesProvider'
+import SosButton from './safety/SosButton'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Profile from './pages/Profile'
@@ -173,6 +176,7 @@ function Layout() {
                 </ul>
               </nav>
             )}
+            <SosButton />
             {user?.profileComplete && <NotificationsBell />}
           </div>
         </div>
@@ -240,43 +244,47 @@ function RequireCompleteProfile() {
 export function AppRoutes() {
   return (
     <RealtimeProvider>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/privacy" element={<Privacy />} />
-          <Route path="/terms" element={<Terms />} />
-          <Route element={<AllowGuest />}>
-            <Route path="/home" element={<Home />} />
-            <Route path="/trips" element={<MyTrips />} />
-            <Route path="/trips/new" element={<NewTrip />} />
-          </Route>
-          <Route element={<RequireLogin />}>
-            <Route path="/me" element={<Me />} />
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route element={<RequireCompleteProfile />}>
-              <Route path="/verify" element={<Verify />} />
-              <Route path="/search" element={<Search />} />
-              <Route path="/requests" element={<Requests />} />
-              <Route path="/chat/:requestId" element={<Chat />} />
-              <Route path="/groups/:tripId" element={<GroupChat />} />
-              <Route path="/notifications" element={<Notifications />} />
+      <LiveSharesProvider>
+        <Routes>
+          {/* A family member opens this from a link: no login, no app header. */}
+          <Route path="/live" element={<LivePage />} />
+          <Route element={<Layout />}>
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route element={<AllowGuest />}>
+              <Route path="/home" element={<Home />} />
+              <Route path="/trips" element={<MyTrips />} />
+              <Route path="/trips/new" element={<NewTrip />} />
             </Route>
-            <Route element={<RequireAdmin />}>
-              <Route path="/admin" element={<AdminLayout />}>
-                <Route index element={<Navigate to="verifications" replace />} />
-                <Route path="verifications" element={<Verifications />} />
-                <Route path="reports" element={<Reports />} />
-                <Route path="reviews" element={<Reviews />} />
-                <Route path="banned" element={<Banned />} />
-                <Route path="audit-log" element={<AuditLog />} />
+            <Route element={<RequireLogin />}>
+              <Route path="/me" element={<Me />} />
+              <Route path="/profile" element={<Profile />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route element={<RequireCompleteProfile />}>
+                <Route path="/verify" element={<Verify />} />
+                <Route path="/search" element={<Search />} />
+                <Route path="/requests" element={<Requests />} />
+                <Route path="/chat/:requestId" element={<Chat />} />
+                <Route path="/groups/:tripId" element={<GroupChat />} />
+                <Route path="/notifications" element={<Notifications />} />
+              </Route>
+              <Route element={<RequireAdmin />}>
+                <Route path="/admin" element={<AdminLayout />}>
+                  <Route index element={<Navigate to="verifications" replace />} />
+                  <Route path="verifications" element={<Verifications />} />
+                  <Route path="reports" element={<Reports />} />
+                  <Route path="reviews" element={<Reviews />} />
+                  <Route path="banned" element={<Banned />} />
+                  <Route path="audit-log" element={<AuditLog />} />
+                </Route>
               </Route>
             </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+        </Routes>
+      </LiveSharesProvider>
     </RealtimeProvider>
   )
 }

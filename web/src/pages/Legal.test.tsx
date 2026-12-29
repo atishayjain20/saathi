@@ -51,6 +51,30 @@ describe('Legal pages', () => {
     }
   })
 
+  it('privacy policy covers live location and SOS: what is collected, who sees it, how long it is kept', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'Your live location (latitude, longitude, accuracy and time), only while you choose to share it. We keep only the latest point, not a history.',
+      'only the people you chose see it: the other person in that chat, the current members of that group (except people you have blocked or who have blocked you), or anyone who has your family link',
+      'The family link page shows your first name and location only.',
+      'Sharing ends at the time you chose, when you tap Stop, when the match ends, when you leave or are removed from the group, when the group ends, or when your account is banned or deleted. If you block your match, sharing with them ends. If you block (or are blocked by) someone in a group, your share continues for the rest of the group, but that person stops seeing it.',
+      'Your emergency contacts are saved only on your phone.',
+      'your phone puts your location into a message in your SMS or WhatsApp app, and you choose whether to send it. We do not receive your contacts or your SOS message.',
+      'tiles from the OpenStreetMap Foundation, which receives the viewer\'s IP address and the map area shown',
+      "'Open in Google Maps' opens Google Maps.",
+      'Your live location is hidden from others at once when sharing ends, and deleted shortly after. Backups are kept for up to 7 days.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
+  it('terms say SOS and live location do not replace the emergency services', async () => {
+    renderApp('/terms')
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent('SOS and live location help you contact people you trust. Saathi does not watch them, does not contact the police or emergency services for you, and cannot promise that a message or location arrives. In an emergency, call 112.')
+  })
+
   it('privacy policy covers push notifications: what is stored, who delivers them, what they show, how to stop', async () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')

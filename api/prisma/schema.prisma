@@ -163,6 +163,7 @@ model User {
   pushSubscriptions    PushSubscription[]
   tripMemberships      TripMember[]
   groupMessages        GroupMessage[]
+  locationShares       LocationShare[]
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -203,27 +204,28 @@ model BannedPhone {
 }
 
 model Trip {
-  id             String         @id @default(uuid())
+  id             String          @id @default(uuid())
   ownerId        String
-  owner          User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   sourceCityId   Int
-  sourceCity     City           @relation("TripSource", fields: [sourceCityId], references: [id])
+  sourceCity     City            @relation("TripSource", fields: [sourceCityId], references: [id])
   destCityId     Int
-  destCity       City           @relation("TripDest", fields: [destCityId], references: [id])
-  dateFrom       DateTime       @db.Date
-  dateTo         DateTime       @db.Date
+  destCity       City            @relation("TripDest", fields: [destCityId], references: [id])
+  dateFrom       DateTime        @db.Date
+  dateTo         DateTime        @db.Date
   mode           TripMode
   lookingFor     LookingFor
   note           String?
-  status         TripStatus     @default(OPEN)
-  createdAt      DateTime       @default(now())
+  status         TripStatus      @default(OPEN)
+  createdAt      DateTime        @default(now())
   requests       Request[]
-  swipesMade     Swipe[]        @relation("SwipesMade")
-  swipesReceived Swipe[]        @relation("SwipesReceived")
+  swipesMade     Swipe[]         @relation("SwipesMade")
+  swipesReceived Swipe[]         @relation("SwipesReceived")
   // Set once by the host, with no way back. A closed group trip means the group has ended.
-  isGroup        Boolean        @default(false)
+  isGroup        Boolean         @default(false)
   members        TripMember[]
   groupMessages  GroupMessage[]
+  locationShares LocationShare[]
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -247,24 +249,25 @@ model Report {
 }
 
 model Request {
-  id                String         @id @default(uuid())
+  id                String          @id @default(uuid())
   tripId            String
-  trip              Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  trip              Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
   fromUserId        String
-  fromUser          User           @relation("RequestFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
+  fromUser          User            @relation("RequestFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
   // The trip owner.
   toUserId          String
-  toUser            User           @relation("RequestTo", fields: [toUserId], references: [id], onDelete: Cascade)
-  status            RequestStatus  @default(ACCEPTED)
-  phoneSharedByFrom Boolean        @default(false)
-  phoneSharedByTo   Boolean        @default(false)
+  toUser            User            @relation("RequestTo", fields: [toUserId], references: [id], onDelete: Cascade)
+  status            RequestStatus   @default(ACCEPTED)
+  phoneSharedByFrom Boolean         @default(false)
+  phoneSharedByTo   Boolean         @default(false)
   // Set when the one "How was your trip?" push was claimed (sent or skipped), so it is sent at most once.
   reviewPromptedAt  DateTime?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
   messages          Message[]
   notifications     Notification[]
   reviews           Review[]
+  locationShares    LocationShare[]
 
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
@@ -416,4 +419,40 @@ model Review {
 
   @@unique([requestId, reviewerId])
   @@index([revieweeId])
+}
+
+enum LocationAudience {
+  MATCH // the other person in one 1:1 chat (Request)
+  GROUP // the current members of one group trip
+  LINK // anyone holding the family link
+}
+
+// One row per active share. The row exists only while the share is active: stopping deletes it, and expiry makes it
+// invisible at once and deleted by the next sweep. Only the latest point is kept; there is no history.
+model LocationShare {
+  id            String           @id @default(uuid())
+  ownerId       String
+  owner         User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  audience      LocationAudience
+  // MATCH only.
+  requestId     String?
+  request       Request?         @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  // GROUP only.
+  tripId        String?
+  trip          Trip?            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  // sha256 of the family link token (LINK only). The raw token is returned once, at creation.
+  linkTokenHash String?          @unique
+  // sha256 of the device key. The device posts points with it, so a 15-minute access token never has to be refreshed in the background.
+  deviceKeyHash String           @unique
+  expiresAt     DateTime
+  lat           Float?
+  lng           Float?
+  accuracyM     Float?
+  pointAt       DateTime?
+  createdAt     DateTime         @default(now())
+
+  @@index([ownerId])
+  @@index([requestId])
+  @@index([tripId])
+  @@index([expiresAt])
 }

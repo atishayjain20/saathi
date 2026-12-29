@@ -44,6 +44,7 @@ export function Privacy() {
           'Your blocks, your reports about others, and reports about you.',
           'Ratings you give after a trip (1 to 5 stars and an optional comment), and ratings others give you.',
           'Notifications we show you in the app.',
+          'Your live location (latitude, longitude, accuracy and time), only while you choose to share it. We keep only the latest point, not a history.',
         ])}
       </Section>
       <Section title="Why we collect it">
@@ -63,12 +64,16 @@ export function Privacy() {
           'Only our admins can see your ID image and ID number. They see the image through a link that stops working after 60 seconds, and every view is written to a log.',
           'After a trip ends, you can rate the people you chatted with on it. Other travellers see only your average rating and how many ratings you have, and only once you have 3 or more. Nobody can see who rated you or what they gave. A rating counts only after both people have rated each other, or 14 days after the trip ends. Comments are read only by our team, and our team checks low ratings and can hide ratings that break our Terms.',
           'Our founders read reports. They can see the reported person\'s profile and the details you write in the report.',
+          'When you share live location, only the people you chose see it: the other person in that chat, the current members of that group (except people you have blocked or who have blocked you), or anyone who has your family link. The family link page shows your first name and location only. Sharing ends at the time you chose, when you tap Stop, when the match ends, when you leave or are removed from the group, when the group ends, or when your account is banned or deleted. If you block your match, sharing with them ends. If you block (or are blocked by) someone in a group, your share continues for the rest of the group, but that person stops seeing it.',
+          'Your emergency contacts are saved only on your phone. When you tap SOS, your phone puts your location into a message in your SMS or WhatsApp app, and you choose whether to send it. We do not receive your contacts or your SOS message.',
+          "Maps are shown with tiles from the OpenStreetMap Foundation, which receives the viewer's IP address and the map area shown. 'Open in Google Maps' opens Google Maps.",
         ])}
         <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats and Google Firebase Cloud Messaging for notifications), and when the law requires it.</p>
         <p>If you turn on notifications, we store a push address for that browser or device (a browser push URL with its keys, or a Google Firebase Cloud Messaging token in the Android app). Notifications are delivered by Google Firebase Cloud Messaging (Android app) or your browser's push service (Google, Mozilla, Apple or Microsoft). They show the other person's first name, or the group's destination and the sender's first name, but never message text or phone numbers. You can turn them off in Settings. The push address is deleted when you turn them off, log out on that device, or delete your account.</p>
         <p>Saathi also has a few clearly labelled demo profiles. If you message one, your messages and that profile's details are sent to Google's Gemini service to write the reply. Google's free tier may use this content to improve its products. Do not share personal details in demo chats.</p>
       </Section>
       <Section title="How long we keep it">
+        <p>Your live location is hidden from others at once when sharing ends, and deleted shortly after. Backups are kept for up to 7 days.</p>
         <p>We keep your data while your account is active. Your ID image is kept while your account is active and is deleted when you delete your account.</p>
         <p>Deleting your account (Settings, then Delete account) removes your profile, photo, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. You leave every group. Groups you host end. Your group chat messages are blanked. Your trips are closed and your matches end. Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person's average, without your name.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>
@@ -125,6 +130,9 @@ export function Terms() {
       </Section>
       <Section title="What we can do">
         <p>We can remove content, suspend or ban accounts that break these Terms or put others at risk. A banned phone number cannot sign up again. You can delete your account at any time in Settings.</p>
+      </Section>
+      <Section title="SOS and live location">
+        <p>SOS and live location help you contact people you trust. Saathi does not watch them, does not contact the police or emergency services for you, and cannot promise that a message or location arrives. In an emergency, call 112.</p>
       </Section>
       <Section title="What we do not promise">
         <p>Saathi is provided as it is. We do not arrange travel, and we are not a party to any plan you make with another traveller. [Limitation of liability wording, to be written by counsel]</p>

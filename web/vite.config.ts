@@ -6,7 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // GitHub Pages cannot send response headers, so the policy ships as a meta tag in the built pages only
 // (the dev server needs inline scripts for hot reload). It allows the API (REST and websocket) and photo storage links:
-// Cloudflare R2 (Oracle plan) and Backblaze B2 (Render trial).
+// Cloudflare R2 (Oracle plan) and Backblaze B2 (Render trial). Map tiles for live location come from OpenStreetMap.
 function contentSecurityPolicy(apiUrl: string): Plugin {
   const api = new URL(apiUrl).origin
   const storage = 'https://*.r2.cloudflarestorage.com https://*.backblazeb2.com'
@@ -14,7 +14,7 @@ function contentSecurityPolicy(apiUrl: string): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'", // React style attributes (swipe cards) need inline styles
-    `img-src 'self' blob: ${storage}`,
+    `img-src 'self' blob: ${storage} https://tile.openstreetmap.org`,
     `connect-src 'self' ${api} ${api.replace(/^http/, 'ws')} ${storage}`,
     "object-src 'none'",
     "base-uri 'self'",

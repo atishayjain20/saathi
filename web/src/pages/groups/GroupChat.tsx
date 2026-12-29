@@ -10,6 +10,11 @@ import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
 import { Messages, SafetyTip } from '../requests/Chat'
+import LiveLocationCard from '../../safety/LiveLocationCard'
+import LiveShareSheet from '../../safety/LiveShareSheet'
+import { shareFor, useLiveShares } from '../../safety/LiveSharesProvider'
+import ShareBanner from '../../safety/ShareBanner'
+import SosButton from '../../safety/SosButton'
 
 type Member = GroupDetail['members'][number]
 type Reload = () => Promise<void>
@@ -120,13 +125,20 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { disconnected, reloadGroups } = useRealtime()
-  const [dialog, setDialog] = useState<'members' | 'requests' | 'leave' | 'close' | { kind: MemberAction; member: Member } | null>(null)
+  const [dialog, setDialog] = useState<'members' | 'requests' | 'leave' | 'close' | 'share' | { kind: MemberAction; member: Member } | null>(null)
+  const live = useLiveShares()
   const membersButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const { trip } = group
   const names = new Map(group.members.map((member) => [member.id, otherUserName(member)]))
   const senderName = (senderId: string) => names.get(senderId) ?? 'Former member'
-  const menu = group.ended ? [] : group.isHost ? [{ label: 'Close trip and end group', onSelect: () => setDialog('close') }] : [{ label: 'Leave group', onSelect: () => setDialog('leave') }]
+  const target = { audience: 'GROUP', tripId: group.tripId, label: `the ${trip.destCity.name} group` } as const
+  const menu = group.ended
+    ? []
+    : [
+        ...(live.enabled && !shareFor(live.shares, target) ? [{ label: 'Share live location', onSelect: () => setDialog('share') }] : []),
+        group.isHost ? { label: 'Close trip and end group', onSelect: () => setDialog('close') } : { label: 'Leave group', onSelect: () => setDialog('leave') },
+      ]
   const done = () => (setDialog(null), reloadGroups())
 
   return (
@@ -140,6 +152,7 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
             <h1 ref={heading} tabIndex={-1} className="text-[1.0625rem] leading-tight font-bold">{trip.destCity.name} group</h1>
             <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
           </div>
+          <SosButton className="md:hidden" />
           {menu.length > 0 && <Menu items={menu} />}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 pl-1">
@@ -159,12 +172,15 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
         <p role="status" className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This group has ended.</p>
       ) : (
         <>
+          <ShareBanner className="-mx-5" match={(share) => share.tripId === group.tripId} />
+          <LiveLocationCard scope={{ tripId: group.tripId }} nameOf={(ownerId) => names.get(ownerId) ?? 'A member'} />
           <SafetyTip id={group.tripId} />
           <PushPrompt question="Get notified about new group messages?" className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
           <Messages kind="group" id={group.tripId} senderName={senderName} />
         </>
       )}
 
+      {dialog === 'share' && <LiveShareSheet target={target} onClose={() => setDialog(null)} />}
       {dialog === 'members' && (
         <MembersDialog
           group={group}
