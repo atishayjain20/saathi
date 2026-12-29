@@ -37,10 +37,12 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 | BR-18 | Push notifications (web and Android app) for new matches, chat messages, ID results, rate-your-trip reminders, group join requests and decisions, and group messages; first name or group destination only, never message text or phone numbers. |
 | BR-19 | Post-trip ratings: 1-5 stars and an optional comment read only by the Saathi team; average shown from 3 ratings; ratings of 1 or 2 stars go to an admin. |
 | BR-20 | Group trips: a verified host turns a trip into a group (max 6); verified travellers ask to join; the host approves or declines (final); one group chat; no phone sharing in groups. |
+| BR-21 | SOS: 1-3 emergency contacts stored only on the phone; one tap opens a 3-second cancel window, then the phone's SMS app with a message that includes the location when one is available (the user presses Send there); also WhatsApp (one number prefilled; with several contacts WhatsApp asks which chat) and Call 112. |
+| BR-22 | Live location sharing with a match, a group or a family link for 1, 4 or 8 hours; latest point only; ends on stop, expiry, unmatch, a block with the match partner, leaving or removal from a group, a group ending, ban or deletion (a block inside a group only stops the blocked person seeing the share); Android keeps sharing with the app closed through a foreground service. Off by default (LIVE_LOCATION_ENABLED). |
 
 ### Out of scope (later phases)
 
-Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, SOS and live location, native iOS app, Hindi.
+Ride or cost sharing (excluded on purpose because of Motor Vehicles Act risk), payments, location history, server-sent SOS SMS, native iOS app, Hindi.
 
 ## 3. ID data rules
 

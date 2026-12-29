@@ -40,7 +40,7 @@ Account: personal developer account. New personal accounts must run a **closed t
 
 **Ads:** No ads.
 
-**Content rating questionnaire:** category "Social / communication". Users can talk to each other (yes), users can share their location (no, only city names), users can share personal info with each other (yes: phone number, by choice). No violence, sex, gambling, drugs.
+**Content rating questionnaire:** category "Social / communication". Users can talk to each other (yes), users can share their location (yes: live location with a match, a group or a family link, only when they start it), users can share personal info with each other (yes: phone number, by choice). No violence, sex, gambling, drugs.
 
 **Target audience:** 18 and older only.
 
@@ -59,13 +59,16 @@ Account: personal developer account. New personal accounts must run a **closed t
 | Messages (in-app messages) | Yes | No* | App functionality | Optional |
 | Other user-generated content (trips, group trip membership, bio, reports, trip ratings and rating comments) | Yes | No | App functionality, safety | Optional |
 | App interactions (likes, skips) | Yes | No | App functionality | Optional |
+| Location: precise and approximate (live location sharing) | Yes | No (the user starts sharing and picks who sees it) | App functionality | Optional |
 | Device or other IDs (push token or browser push address) | Yes | No (Firebase Cloud Messaging is a service provider) | App functionality (notifications) | Optional (only after the user turns on notifications) |
 
 Group chat messages are collected and not shared (they never go to Gemini).
 
 \* Messages sent to demo profiles go to Google Gemini to write the reply. Google's free tier may use them to improve its products, which counts as **sharing** under Play's rules. Mark "Messages → Shared" (purpose: app functionality) to be safe.
 
-No location, contacts, financial info, health, web history or advertising IDs are collected.
+Emergency contacts and the SOS location stay on the phone and never reach Saathi, so "Contacts" stays unticked.
+
+No contacts, financial info, health, web history or advertising IDs are collected.
 
 **Account deletion URL:** Play asks for a web page where people can ask for deletion. Use https://atishayjain20.github.io/saathi/privacy (section "How long we keep it" explains Settings → Delete account) once the grievance email is filled in, so people without the app can write to it.
 
@@ -80,6 +83,9 @@ No location, contacts, financial info, health, web history or advertising IDs ar
 
 - **Demo profiles chat through AI without saying so up front.** They are labelled "(Demo)" and admit they are a demo profile when asked again, and the Privacy Policy explains the AI. Play's AI-generated content policy also expects a way to report offensive AI replies: the chat's existing Report button covers it.
 - **ID upload (Aadhaar).** Make sure the Data safety form lists it, and the policy says only masked Aadhaar should be uploaded.
+- **Foreground service declaration** (App content, needed for targetSdk 34+): type `location`, use case "User-initiated location sharing". Description: "The user taps Share live location in a chat, group or Settings, chooses 1, 4 or 8 hours, and Saathi sends their location to the people they chose until the time ends or they tap Stop in the app or notification." Impact if interrupted: "The chosen people stop receiving updates and see the time of the last update; the user can start again." Video: tap Share, choose a duration, disclosure, permission prompt, notification, Stop. Submit it, the Data safety change and the content rating change with the first AAB that contains live location, on any track.
+- **No background location declaration** is needed: the app never asks for `ACCESS_BACKGROUND_LOCATION`. If a reviewer calls 8 hours "equivalent to background", drop the choices to 1 and 4 hours.
+- **Live location is off by default** (`LIVE_LOCATION_ENABLED=false` in Render). Turn it on for the closed test after the forms are submitted.
 - **Notification permission** is asked only after the user taps "Turn on", never at app start. No Play permission form is needed for it.
 - **Release build needs `google-services.json`** (see `deploy/README.md`, Push notifications).
 - **Every web change needs a new AAB** with a higher `versionCode`: the app does not update itself.
