@@ -129,7 +129,23 @@ function Appearance() {
 
 function Notifications() {
   const push = usePush()
+  const [testing, setTesting] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [testErrors, setTestErrors] = useState<string[]>([])
   if (!push.available) return null
+
+  async function sendTest() {
+    setTesting(true)
+    setSent(false)
+    setTestErrors([])
+    try {
+      await api('/push/test', { method: 'POST' })
+      setSent(true)
+    } catch (e) {
+      setTestErrors(errorMessages(e))
+    }
+    setTesting(false)
+  }
   const hint =
     push.support === 'ios-home-screen'
       ? 'On iPhone, first add Saathi to your Home Screen (Share, then Add to Home Screen), then turn this on here.'
@@ -153,6 +169,13 @@ function Notifications() {
       </label>
       <p id="notifications-hint" className="hint">{hint}</p>
       <ErrorList messages={push.errors} />
+      {push.enabled && (
+        <>
+          <button type="button" className="btn-secondary mt-3 w-full" disabled={testing} onClick={sendTest}>Send a test notification</button>
+          {sent && <p role="status" className="hint">Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings.</p>}
+          <ErrorList messages={testErrors} />
+        </>
+      )}
     </section>
   )
 }

@@ -117,6 +117,76 @@ describe('Settings', () => {
       expect(await screen.findByRole('switch', { name: 'Push notifications on this device' })).toBeChecked()
     })
 
+    describe('test notification', () => {
+      const BUTTON = 'Send a test notification'
+      const pushOn = () => {
+        stubPushBrowser({ permission: 'granted', existing: true })
+        servePush()
+        localStorage.setItem('saathi.pushEndpoint', ENDPOINT)
+      }
+
+      it('is hidden while push is off on this device', async () => {
+        stubPushBrowser()
+        servePush()
+        await settingsWith()
+        await screen.findByRole('switch', { name: 'Push notifications on this device' })
+        expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument()
+      })
+
+      it('is shown while push is on', async () => {
+        pushOn()
+        await settingsWith()
+        expect(await screen.findByRole('button', { name: BUTTON })).toBeEnabled()
+      })
+
+      it('posts to /push/test with no body and says it was sent', async () => {
+        pushOn()
+        const sent = vi.fn()
+        server.use(http.post(`${API}/push/test`, async ({ request }) => (sent(await request.text()), HttpResponse.json({ devices: 1 }))))
+        const user = userEvent.setup()
+        await settingsWith()
+        await user.click(await screen.findByRole('button', { name: BUTTON }))
+        expect(await screen.findByRole('status')).toHaveTextContent(
+          "Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings.",
+        )
+        expect(sent).toHaveBeenCalledWith('')
+      })
+
+      it('shows the server message on a 409, then clears it on the next click', async () => {
+        pushOn()
+        let attempt = 0
+        server.use(
+          http.post(`${API}/push/test`, () =>
+            ++attempt === 1 ? HttpResponse.json({ statusCode: 409, message: 'Turn on notifications on this device first' }, { status: 409 }) : HttpResponse.json({ devices: 1 }),
+          ),
+        )
+        const user = userEvent.setup()
+        await settingsWith()
+        const button = await screen.findByRole('button', { name: BUTTON })
+        await user.click(button)
+        expect(await screen.findByRole('alert')).toHaveTextContent('Turn on notifications on this device first')
+        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        await user.click(button)
+        expect(await screen.findByRole('status')).toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      })
+
+      it('is disabled while the request is running', async () => {
+        pushOn()
+        let finish!: () => void
+        const gate = new Promise<void>((resolve) => (finish = resolve))
+        server.use(http.post(`${API}/push/test`, async () => (await gate, HttpResponse.json({ devices: 1 }))))
+        const user = userEvent.setup()
+        await settingsWith()
+        const button = await screen.findByRole('button', { name: BUTTON })
+        await user.click(button)
+        expect(button).toBeDisabled()
+        finish()
+        await vi.waitFor(() => expect(button).toBeEnabled())
+        expect(screen.getByRole('status')).toBeInTheDocument()
+      })
+    })
+
     it('is disabled with an explanation when notifications are blocked', async () => {
       stubPushBrowser({ permission: 'denied' })
       servePush()
