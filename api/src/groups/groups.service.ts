@@ -279,7 +279,7 @@ export class GroupsService {
   }
 
   // Someone with no MEMBER row (a stranger, or a person who left, was declined or removed) gets the same 404 as for an unknown group.
-  private async requireMember(db: Db, userId: string, tripId: string) {
+  async requireMember(db: Db, userId: string, tripId: string) {
     const row = await db.tripMember.findFirst({ where: { tripId, userId, status: 'MEMBER' }, include: withTrip });
     if (!row) throw new NotFoundException('Group not found');
     return row;

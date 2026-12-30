@@ -14,5 +14,6 @@ import { RequestsService } from './requests.service';
   imports: [AuthModule, UsersModule, StorageModule, ReviewsModule],
   controllers: [RequestsController],
   providers: [RequestsService, DemoReplyService, NotificationsService, ChatGateway],
+  exports: [RequestsService],
 })
 export class RequestsModule {}

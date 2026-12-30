@@ -193,6 +193,8 @@ export class UsersService {
       await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
       await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       await tx.groupMessage.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
+      // A blank plan row is useless, so the rows whose words this person last wrote go. Their ticks on other rows stay.
+      await tx.planItem.deleteMany({ where: { authorId: userId } });
       // The person leaves every group; the groups they host end (their open trips are closed above).
       const groups = await leaveGroups(tx, [userId], 'LEFT');
       await tx.notification.deleteMany({ where: { userId } });

@@ -168,9 +168,9 @@ export class RequestsService {
     this.chat.emit([request.fromUserId, request.toUserId], 'request-updated', { requestId, status: 'ACCEPTED' });
   }
 
-  // Participants only; anyone else gets the same 404 as for an unknown id.
-  private async load(userId: string, requestId: string) {
-    const request = await this.prisma.request.findFirst({
+  // Participants only; anyone else gets the same 404 as for an unknown id. A caller inside a transaction passes its client, so the read needs no second connection.
+  async load(userId: string, requestId: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    const request = await db.request.findFirst({
       where: { id: requestId, OR: [{ fromUserId: userId }, { toUserId: userId }] },
       include: withDetails,
     });

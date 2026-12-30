@@ -200,6 +200,7 @@ model User {
   tripMemberships      TripMember[]
   groupMessages        GroupMessage[]
   locationShares       LocationShare[]
+  planItems            PlanItem[]
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -272,6 +273,7 @@ model Trip {
   members        TripMember[]
   groupMessages  GroupMessage[]
   locationShares LocationShare[]
+  planItems      PlanItem[]
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -314,6 +316,7 @@ model Request {
   notifications     Notification[]
   reviews           Review[]
   locationShares    LocationShare[]
+  planItems         PlanItem[]
 
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
@@ -501,4 +504,40 @@ model LocationShare {
   @@index([requestId])
   @@index([tripId])
   @@index([expiresAt])
+}
+
+enum PlanItemKind {
+  CHECKLIST
+  ITINERARY
+}
+
+// One checklist item or itinerary entry in the shared plan of one match (requestId) or one group trip (tripId).
+// Exactly one of the two is set (CHECK in the migration). Days have no rows: a day exists while it has entries.
+model PlanItem {
+  id         String       @id @default(uuid())
+  requestId  String?
+  request    Request?     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tripId     String?
+  trip       Trip?        @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  kind       PlanItemKind
+  text       String
+  // CHECKLIST only.
+  done       Boolean      @default(false)
+  // CHECKLIST only. No foreign key: the service accepts only a current participant, and a read shows null for anyone who is no longer one.
+  assigneeId String?
+  // ITINERARY only. 1 to 30 (CHECK in the migration).
+  day        Int?
+  // ITINERARY only. "HH:MM", 24-hour.
+  time       String?
+  // ITINERARY only. A place or a note.
+  note       String?
+  // The person who last wrote text. Their rows go when they delete their account.
+  authorId   String
+  author     User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([requestId])
+  @@index([tripId])
+  @@index([authorId])
 }
