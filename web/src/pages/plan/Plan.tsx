@@ -113,6 +113,7 @@ function ChecklistForm({ item, people, disabled, label, textLabel, onSave, onDel
     const errors = await onSave(item ? changes : { kind: 'CHECKLIST', text: trimmed, ...(assignee && { assigneeId: assignee }) })
     if (!item && errors.length === 0) {
       setText('')
+      setAssignee('')
       box.current?.focus()
     }
     return errors

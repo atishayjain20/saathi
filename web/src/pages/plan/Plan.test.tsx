@@ -142,6 +142,7 @@ describe('Plan', () => {
       await user.click(within(form).getByRole('button', { name: 'Add' }))
       await screen.findByRole('checkbox', { name: 'Pack snacks' })
       expect(api.writes[0].body).toEqual({ kind: 'CHECKLIST', text: 'Pack snacks', assigneeId: 'o1' })
+      expect(assignee).toHaveDisplayValue('Nobody') // the next item starts unassigned
     })
 
     it('shows only the assignee name on a row, and nothing for an item nobody has', async () => {
