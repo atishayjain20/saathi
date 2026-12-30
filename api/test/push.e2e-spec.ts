@@ -1,5 +1,6 @@
 import { bearer, createTestApp, login, loginAsAdmin, loginVerified, loginWithCompleteProfile, resetDb, submitIdForReview, TestContext } from './helpers';
 import { addDays, todayIST } from '../src/trips/dates';
+import { PushService } from '../src/push/push.service';
 
 type Session = Awaited<ReturnType<typeof login>>;
 
@@ -120,6 +121,69 @@ describe('push (e2e)', () => {
 
       await as(owner).delete('/push/subscriptions').send({ endpoint: web('mine').endpoint }).expect(204);
       expect(await rows(owner.user.id)).toHaveLength(0);
+    });
+  });
+
+  describe('POST /push/test', () => {
+    const TEST_PUSH = { title: 'Saathi test notification', body: 'Notifications work on this device.', url: 'settings', tag: 'push-test' };
+    let configured: jest.SpyInstance;
+    afterEach(() => configured?.mockRestore());
+    // The test app has no VAPID or FCM variable, so pretend one is set.
+    const withWebPush = () => (configured = jest.spyOn(ctx.app.get(PushService), 'config').mockReturnValue({ webPushKey: 'key', fcm: false }));
+
+    it('needs a login', async () => {
+      await ctx.http().post('/push/test').expect(401);
+    });
+
+    it('answers 409 and sends nothing while the server has neither VAPID nor FCM', async () => {
+      const user = await login(ctx);
+      await register(user, web('test-off')).expect(204);
+      const res = await as(user).post('/push/test').expect(409);
+      expect(res.body.message).toBe('Push notifications are not set up yet');
+      expect(ctx.pushes).toHaveLength(0);
+    });
+
+    it('answers 409 and sends nothing when the user has no device', async () => {
+      withWebPush();
+      const user = await login(ctx);
+      const res = await as(user).post('/push/test').expect(409);
+      expect(res.body.message).toBe('Turn on notifications on this device first');
+      expect(ctx.pushes).toHaveLength(0);
+    });
+
+    it('does not count a device the server cannot reach (an FCM token while only web push is set up)', async () => {
+      withWebPush();
+      const user = await login(ctx);
+      await register(user, { kind: 'FCM', endpoint: 'fcm-token-abcdefghijklmnop:APA91bF' }).expect(204);
+      await as(user).post('/push/test').expect(409);
+      expect(ctx.pushes).toHaveLength(0);
+    });
+
+    it('pushes only the caller and answers 200 with the number of their devices', async () => {
+      withWebPush();
+      const user = await login(ctx);
+      const other = await login(ctx);
+      await register(user, web('test-mine')).expect(204);
+      await register(other, web('test-theirs')).expect(204);
+
+      const res = await as(user).post('/push/test').expect(200);
+
+      expect(res.body).toEqual({ devices: 1 });
+      expect(ctx.pushes).toEqual([{ userIds: [user.user.id], push: TEST_PUSH }]);
+    });
+
+    it('allows 5 tests per 10 minutes and answers 429 on the sixth', async () => {
+      withWebPush();
+      const user = await login(ctx);
+      await register(user, web('test-throttle')).expect(204);
+      // The throttler is switched off under NODE_ENV=test (see auth.e2e-spec.ts).
+      process.env.NODE_ENV = 'development';
+      try {
+        for (let n = 0; n < 5; n++) await as(user).post('/push/test').expect(200);
+        await as(user).post('/push/test').expect(429);
+      } finally {
+        process.env.NODE_ENV = 'test';
+      }
     });
   });
 

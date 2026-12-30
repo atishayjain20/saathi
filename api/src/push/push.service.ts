@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PushKind } from '@prisma/client';
 import * as webpush from 'web-push';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterPushDto } from './dto';
@@ -84,6 +85,17 @@ export class PushService {
         }
       }),
     );
+  }
+
+  // Lets a person check that push reaches their phone. The count only includes devices this server can send to.
+  async test(userId: string) {
+    const { webPushKey, fcm } = this.config();
+    if (!webPushKey && !fcm) throw new ConflictException('Push notifications are not set up yet');
+    const kind = { in: [...(webPushKey ? [PushKind.WEB] : []), ...(fcm ? [PushKind.FCM] : [])] };
+    const devices = await this.prisma.pushSubscription.count({ where: { userId, kind } });
+    if (devices === 0) throw new ConflictException('Turn on notifications on this device first');
+    this.notify([userId], { title: 'Saathi test notification', body: 'Notifications work on this device.', url: 'settings', tag: 'push-test' });
+    return { devices };
   }
 
   // The endpoint is unique, so a device that changes hands moves to the caller.
