@@ -196,6 +196,8 @@ export class UsersService {
       await tx.groupMessage.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       // A blank plan row is useless, so the rows whose words this person last wrote go. Their ticks on other rows stay.
       await tx.planItem.deleteMany({ where: { authorId: userId } });
+      // Expenses stay, so nobody else's balance moves; only the words go and the person shows as a deleted user.
+      await tx.expense.updateMany({ where: { payerId: userId }, data: { description: '' } });
       // The person leaves every group; the groups they host end (their open trips are closed above).
       const groups = await leaveGroups(tx, [userId], 'LEFT');
       await tx.notification.deleteMany({ where: { userId } });

@@ -204,6 +204,10 @@ model User {
   groupMessages        GroupMessage[]
   locationShares       LocationShare[]
   planItems            PlanItem[]
+  expensesPaid         Expense[]
+  settlementsPaid      Settlement[]       @relation("SettlementFrom")
+  settlementsReceived  Settlement[]       @relation("SettlementTo")
+  settlementsMarked    Settlement[]       @relation("SettlementCreatedBy")
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -277,6 +281,8 @@ model Trip {
   groupMessages      GroupMessage[]
   locationShares     LocationShare[]
   planItems          PlanItem[]
+  expenses           Expense[]
+  settlements        Settlement[]
   notifications      Notification[]  @relation("NotificationsOfTrip")
   notificationsAbout Notification[]  @relation("NotificationsAboutTrip")
 
@@ -322,6 +328,8 @@ model Request {
   reviews           Review[]
   locationShares    LocationShare[]
   planItems         PlanItem[]
+  expenses          Expense[]
+  settlements       Settlement[]
 
   @@index([fromUserId, createdAt])
   @@index([toUserId, createdAt])
@@ -553,4 +561,46 @@ model PlanItem {
   @@index([requestId])
   @@index([tripId])
   @@index([authorId])
+}
+
+// One shared expense in the Kharcha of one match (requestId) or one group trip (tripId). Exactly one of the two is set (CHECK in the migration).
+// Money is integer paise (INR), split equally between sharerIds. The rows outlive their people: the payer is never cascaded away.
+model Expense {
+  id          String   @id @default(uuid())
+  requestId   String?
+  request     Request? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tripId      String?
+  trip        Trip?    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  payerId     String
+  payer       User     @relation(fields: [payerId], references: [id], onDelete: Cascade)
+  // Blanked, not deleted, when the payer deletes their account.
+  description String
+  amountPaise Int
+  // Sorted, 1 to 6 ids. No foreign key (the same idea as PlanItem.assigneeId): a sharer may have left since.
+  sharerIds   String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([requestId])
+  @@index([tripId])
+}
+
+// A payment marked as made between two people (the money moves outside the app). It offsets the balances.
+model Settlement {
+  id          String   @id @default(uuid())
+  requestId   String?
+  request     Request? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tripId      String?
+  trip        Trip?    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  fromUserId  String
+  from        User     @relation("SettlementFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUserId    String
+  to          User     @relation("SettlementTo", fields: [toUserId], references: [id], onDelete: Cascade)
+  amountPaise Int
+  createdById String
+  createdBy   User     @relation("SettlementCreatedBy", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@index([requestId])
+  @@index([tripId])
 }

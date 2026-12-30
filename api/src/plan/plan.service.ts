@@ -11,7 +11,7 @@ export const MAX_ITEMS = 200;
 export const MAX_PER_DAY = 20;
 
 // A plan belongs to one match or one group trip.
-type Scope = { requestId: string } | { tripId: string };
+export type Scope = { requestId: string } | { tripId: string };
 type Db = Prisma.TransactionClient | PrismaService;
 type Access = { participants: string[]; readOnlyReason: string | null };
 
@@ -100,7 +100,7 @@ export class PlanService {
   }
 
   // The people who may open this plan, or the same 404 the chat gives everyone else.
-  private async access(db: Db, userId: string, scope: Scope): Promise<Access> {
+  async access(db: Db, userId: string, scope: Scope): Promise<Access> {
     if ('requestId' in scope) {
       const request = await this.requests.load(userId, scope.requestId, db);
       // A block closes the plan for both people, ended match or not.

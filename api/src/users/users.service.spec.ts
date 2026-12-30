@@ -519,6 +519,7 @@ describe('UsersService.deleteAccount', () => {
       message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       groupMessage: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       planItem: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      expense: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
       pushSubscription: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -692,6 +693,14 @@ describe('UsersService.deleteAccount', () => {
       await service.deleteAccount(USER_ID);
 
       expect(tx.planItem.deleteMany).toHaveBeenCalledWith({ where: { authorId: USER_ID } });
+    });
+
+    it('blanks the description of the expenses they paid and keeps the rows', async () => {
+      const { service, tx } = setupDeletion();
+
+      await service.deleteAccount(USER_ID);
+
+      expect(tx.expense.updateMany).toHaveBeenCalledWith({ where: { payerId: USER_ID }, data: { description: '' } });
     });
 
     it('ends the groups they host: pending requests there are declined (the open trips are already closed by the existing line)', async () => {
