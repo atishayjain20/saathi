@@ -27,6 +27,7 @@ import { UsersModule } from './users/users.module';
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 120 }],
       skipIf: () => process.env.NODE_ENV === 'test',
+      errorMessage: 'Too many requests. Please wait a few minutes and try again.',
     }),
     PrismaModule,
     RealtimeModule,

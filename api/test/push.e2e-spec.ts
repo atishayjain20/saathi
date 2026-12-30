@@ -180,7 +180,8 @@ describe('push (e2e)', () => {
       process.env.NODE_ENV = 'development';
       try {
         for (let n = 0; n < 5; n++) await as(user).post('/push/test').expect(200);
-        await as(user).post('/push/test').expect(429);
+        const tooMany = await as(user).post('/push/test').expect(429);
+        expect(tooMany.body.message).toBe('Too many requests. Please wait a few minutes and try again.');
       } finally {
         process.env.NODE_ENV = 'test';
       }
