@@ -9,6 +9,7 @@ import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import { ChatTabs, PlanPanel, TabPanel, type Tab } from '../plan/Plan'
 import { Messages, SafetyTip } from '../requests/Chat'
 import { TravellerDetails } from '../trips/SwipeCard'
 import LiveLocationCard from '../../safety/LiveLocationCard'
@@ -128,6 +129,7 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
   const { user } = useAuth()
   const { disconnected, reloadGroups } = useRealtime()
   const [dialog, setDialog] = useState<'members' | 'requests' | 'leave' | 'close' | 'share' | { kind: MemberAction; member: Member } | null>(null)
+  const [tab, setTab] = useState<Tab>('chat')
   const live = useLiveShares()
   const membersButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -170,17 +172,27 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
         </div>
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
-      {group.ended ? (
-        <p role="status" className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This group has ended.</p>
-      ) : (
+      {!group.ended && (
         <>
           <ShareBanner className="-mx-5" match={(share) => share.tripId === group.tripId} />
           <LiveLocationCard scope={{ tripId: group.tripId }} nameOf={(ownerId) => names.get(ownerId) ?? 'A member'} />
           <SafetyTip id={group.tripId} />
-          <PushPrompt question="Get notified about new group messages?" className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
-          <Messages kind="group" id={group.tripId} senderName={senderName} />
         </>
       )}
+      {/* An ended group keeps its plan, read-only, so the tabs stay. */}
+      <ChatTabs tab={tab} onTab={setTab} />
+      <TabPanel tab={tab}>
+        {tab === 'plan' ? (
+          <PlanPanel kind="group" id={group.tripId} people={group.members.map((member) => ({ id: member.id, name: otherUserName(member) }))} trip={trip} />
+        ) : group.ended ? (
+          <p role="status" className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This group has ended.</p>
+        ) : (
+          <>
+            <PushPrompt question="Get notified about new group messages?" className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
+            <Messages kind="group" id={group.tripId} senderName={senderName} />
+          </>
+        )}
+      </TabPanel>
 
       {dialog === 'share' && <LiveShareSheet target={target} onClose={() => setDialog(null)} />}
       {dialog === 'members' && (

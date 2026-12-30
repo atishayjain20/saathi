@@ -169,6 +169,29 @@ export interface GroupDetail extends Omit<GroupItem, 'lastMessage'> {
   /** Host only (else empty): the full card profile of each requester, so the host can decide. */
   pending: { user: DeckItem['owner']; requestedAt: string }[]
 }
+/** The shared plan of a match or a group (docs: shared plan design, section 6). */
+export type PlanItemKind = 'CHECKLIST' | 'ITINERARY'
+export interface PlanItem {
+  id: string
+  kind: PlanItemKind
+  text: string
+  /** Always false for an itinerary entry. */
+  done: boolean
+  /** Checklist only; null when unset or no longer a participant. */
+  assigneeId: string | null
+  /** Itinerary only: 1 to 30. */
+  day: number | null
+  /** Itinerary only: "HH:MM", 24-hour. */
+  time: string | null
+  note: string | null
+  createdAt: string
+  updatedAt: string
+}
+/** GET /requests/:id/plan and GET /groups/:tripId/plan. `readOnly` is true once the match was cancelled or the group ended. */
+export interface Plan {
+  items: PlanItem[]
+  readOnly: boolean
+}
 /** Live location (docs: safety design section 7). A share has one latest point and no history. */
 export type LocationAudience = 'MATCH' | 'GROUP' | 'LINK'
 export interface ShareView {

@@ -374,6 +374,21 @@ describe('Group page', () => {
     })
   })
 
+  describe('Chat and Plan tabs', () => {
+    it('a member switches between the group conversation and the group plan', async () => {
+      serveGroup()
+      server.use(http.get(`${API}/groups/g1/plan`, () => HttpResponse.json({ items: [], readOnly: false })))
+      const user = userEvent.setup()
+      await open()
+      expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+      await user.click(screen.getByRole('tab', { name: 'Plan' }))
+      expect(await screen.findByRole('heading', { name: 'Checklist' })).toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: 'Messages' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: 'Chat' }))
+      expect(await screen.findByRole('list', { name: 'Messages' })).toBeInTheDocument()
+    })
+  })
+
   describe('when the group is no longer open to me', () => {
     it('an ended group says so, has no message box, and asks for no messages', async () => {
       const asked = serveGroup(() => groupDetail('g1', { ended: true }))
@@ -381,6 +396,17 @@ describe('Group page', () => {
       expect(await screen.findByText('This group has ended.')).toBeInTheDocument()
       expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument()
       expect(asked.messageUrls).toEqual([])
+    })
+
+    it('an ended group keeps its Plan tab, read-only, next to the ended notice', async () => {
+      serveGroup(() => groupDetail('g1', { ended: true }))
+      server.use(http.get(`${API}/groups/g1/plan`, () => HttpResponse.json({ items: [], readOnly: true })))
+      const user = userEvent.setup()
+      await open({ messages: false })
+      expect(await screen.findByText('This group has ended.')).toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: 'Plan' }))
+      expect(await screen.findByText(/read-only because the group ended/)).toBeInTheDocument()
+      expect(screen.queryByText('This group has ended.')).not.toBeInTheDocument()
     })
 
     it('a group I am not in (404) says I am no longer in it, with a way back to Chats', async () => {

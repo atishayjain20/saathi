@@ -29,6 +29,8 @@ interface ServerEvents {
   /** Someone in this chat or group started sharing live location, or sent a new point. */
   'location-updated': { share: ViewerShare; requestId: string | null; tripId: string | null }
   'location-ended': { shareId: string; requestId: string | null; tripId: string | null }
+  /** Someone changed the shared plan of this match or group (exactly one id is set). Carries no item text: reload the plan. */
+  'plan-updated': { requestId: string | null; tripId: string | null }
 }
 type Listener = (payload: never) => void
 
@@ -103,7 +105,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let failedRefreshes = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated', 'location-updated', 'location-ended'] as const) {
+    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated', 'location-updated', 'location-ended', 'plan-updated'] as const) {
       socket.on(event, (payload: unknown) => {
         if (event === 'notification') reloadNotifications()
         if (event === 'group-updated') reloadGroups()

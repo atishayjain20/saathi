@@ -429,6 +429,49 @@ describe('Chat', () => {
     expect(second.closest('[aria-live="polite"]')).not.toBeNull()
   })
 
+  describe('Chat and Plan tabs', () => {
+    const servePlanList = (readOnly = false) => server.use(http.get(`${API}/requests/r1/plan`, () => HttpResponse.json({ items: [], readOnly })))
+
+    it('shows Chat selected first, and the Plan tab swaps the conversation for the plan and back', async () => {
+      const page = [chatMessage('m1', 'Hello Asha'), chatMessage('m2', 'Are you free on the 20th?')]
+      serveChat(detail(), [page, page])
+      servePlanList()
+      const user = userEvent.setup()
+      await openChat()
+      const tabs = screen.getByRole('tablist')
+      expect(within(tabs).getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true')
+      expect(within(tabs).getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'false')
+      expect(await screen.findByText('Hello Asha')).toBeInTheDocument()
+      await user.click(within(tabs).getByRole('tab', { name: 'Plan' }))
+      expect(await screen.findByRole('heading', { name: 'Checklist' })).toBeInTheDocument()
+      expect(within(tabs).getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('tabpanel', { name: 'Plan' })).toContainElement(screen.getByRole('heading', { name: 'Checklist' }))
+      expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+      await user.click(within(tabs).getByRole('tab', { name: 'Chat' }))
+      expect(await screen.findByText('Hello Asha')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Checklist' })).not.toBeInTheDocument()
+    })
+
+    it('does not ask for the plan until the Plan tab is opened', async () => {
+      serveChat()
+      const asked = vi.fn()
+      server.use(http.get(`${API}/requests/r1/plan`, () => (asked(), HttpResponse.json({ items: [], readOnly: false }))))
+      await openChat()
+      await screen.findByText('Hello Asha')
+      expect(asked).not.toHaveBeenCalled()
+    })
+
+    it('keeps the Plan tab on a cancelled match, next to the closed chat', async () => {
+      serveChat(detail({ status: 'CANCELLED' }))
+      servePlanList(true)
+      const user = userEvent.setup()
+      await openChat()
+      expect(await screen.findByText('This chat is closed.')).toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: 'Plan' }))
+      expect(await screen.findByText(/read-only because the match ended/)).toBeInTheDocument()
+    })
+  })
+
   describe('chat closed to messages', () => {
     it('does not load messages or show the box once the match is cancelled', async () => {
       const asked = serveChat(detail({ status: 'CANCELLED' }))

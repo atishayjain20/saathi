@@ -1,4 +1,7 @@
-import { screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { AuthProvider } from './auth'
+import { RealtimeProvider, useSocketEvent } from './realtime'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { act } from 'react'
@@ -297,5 +300,29 @@ describe('groups summary', () => {
     await act(async () => socket.connectionDrops())
     await act(async () => socket.serverConnects())
     await vi.waitFor(() => expect(asked.count).toBe(2))
+  })
+})
+
+describe('plan-updated', () => {
+  it('reaches the pages that listen for it, with the scope the server sent', async () => {
+    signedInAs(completeUser)
+    const heard = vi.fn()
+    function Listener() {
+      useSocketEvent('plan-updated', heard)
+      return <p>listening</p>
+    }
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <RealtimeProvider>
+            <Listener />
+          </RealtimeProvider>
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+    await screen.findByText('listening')
+    await vi.waitFor(() => expect(sockets).toHaveLength(1))
+    await act(async () => (await connectedSocket()).emit('plan-updated', { requestId: 'r1', tripId: null }))
+    expect(heard).toHaveBeenCalledWith({ requestId: 'r1', tripId: null })
   })
 })

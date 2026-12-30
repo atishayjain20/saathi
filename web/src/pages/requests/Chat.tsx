@@ -10,6 +10,7 @@ import ReportDialog from '../../ReportDialog'
 import ReviewDialog from './ReviewDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import { ChatTabs, PlanPanel, TabPanel, type Tab } from '../plan/Plan'
 import LiveLocationCard from '../../safety/LiveLocationCard'
 import LiveShareSheet from '../../safety/LiveShareSheet'
 import { shareFor, useLiveShares } from '../../safety/LiveSharesProvider'
@@ -346,6 +347,8 @@ export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; 
 function ChatView({ request, onChange }: { request: RequestDetail; onChange: (request: RequestDetail) => void }) {
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'cancel' | 'block' | 'report' | 'share' | null>(null)
+  const [tab, setTab] = useState<Tab>('chat')
+  const { user } = useAuth()
   const { otherUser, trip } = request
   const name = otherUserName(otherUser)
   const { disconnected } = useRealtime()
@@ -377,18 +380,28 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip id={request.id} />
-      {request.status === 'ACCEPTED' ? (
+      {request.status === 'ACCEPTED' && (
         <>
           <ShareBanner className="-mx-5" match={(share) => share.requestId === request.id} />
           <LiveLocationCard scope={{ requestId: request.id }} nameOf={() => name} />
-          <ReviewBanner request={request} onChange={onChange} />
-          <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
-          <PhoneSharing request={request} onChange={onChange} />
-          <Messages kind="request" id={request.id} senderName={() => name} />
         </>
-      ) : (
-        <p className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This chat is closed.</p>
       )}
+      {/* A cancelled match keeps its plan, read-only, so the tabs stay. */}
+      <ChatTabs tab={tab} onTab={setTab} />
+      <TabPanel tab={tab}>
+        {tab === 'plan' ? (
+          <PlanPanel kind="request" id={request.id} people={[{ id: user!.id, name: user!.name ?? 'You' }, { id: otherUser.id, name }]} trip={trip} />
+        ) : request.status === 'ACCEPTED' ? (
+          <>
+            <ReviewBanner request={request} onChange={onChange} />
+            <PushPrompt question={`Get notified when ${name} replies?`} className="-mx-5 shrink-0 border-b border-line px-5 pt-2" />
+            <PhoneSharing request={request} onChange={onChange} />
+            <Messages kind="request" id={request.id} senderName={() => name} />
+          </>
+        ) : (
+          <p className="mt-4 rounded-2xl bg-surface-muted p-4 text-center font-medium">This chat is closed.</p>
+        )}
+      </TabPanel>
 
       {dialog === 'cancel' && (
         <ConfirmDialog
