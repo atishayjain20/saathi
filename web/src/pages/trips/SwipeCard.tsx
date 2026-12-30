@@ -3,7 +3,7 @@ import type { DeckItem } from '../../api'
 import { useAuth } from '../../auth'
 import { Avatar, Dialog, Menu, nameOrFallback, Rating, Verified } from '../../components'
 import { DestinationPhoto } from '../../destinations'
-import { formatDateRange } from '../../dates'
+import { formatTripDates } from '../../dates'
 import { DRINKING_LABEL, GENDER_LABEL, groupLine, INTEREST_LABEL, isGroupFull, MODE_LABEL, PROMPT_LABEL, SLEEP_HABIT_LABEL, SMOKING_LABEL, TRAVEL_STYLE_LABEL } from '../../labels'
 
 export type Action = 'LIKE' | 'PASS'
@@ -204,7 +204,7 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
           </p>
           <div className="flex flex-wrap gap-2 pr-12">
             {item.group && <span className={chip}>{groupLine(item.group)}</span>}
-            <span className={chip}>{formatDateRange(item.dateFrom, item.dateTo)}</span>
+            <span className={chip}>{formatTripDates(item, 'long')}</span>
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
             {item.inCommon > 0 && <span className={chip}>{item.inCommon} in common</span>}
           </div>
@@ -244,7 +244,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
         <Menu items={menuItems(handlers)} />
       </div>
       <p className="mt-2 font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
-      <p className="text-sm text-muted">{formatDateRange(item.dateFrom, item.dateTo)}, {MODE_LABEL[item.mode]}</p>
+      <p className="text-sm text-muted">{formatTripDates(item, 'long')}, {MODE_LABEL[item.mode]}</p>
       {item.group && <p className="text-sm font-semibold">{groupLine(item.group)}</p>}
       {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}
       <div className="text-sm"><TravellerDetails owner={owner} /></div>

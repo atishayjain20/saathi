@@ -1,3 +1,5 @@
+import type { DateFlex } from './api'
+
 // Date-only values are yyyy-mm-dd strings. They are never taken from a local Date via toISOString() or
 // `new Date('yyyy-mm-dd')`, which work in UTC and shift the day for users in India (UTC+5:30).
 
@@ -17,6 +19,13 @@ export function addDays(date: string, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
 }
 
+/** `date` plus `months` calendar months; a day past the end of the month stops at its last day (31 Jan + 1 month = 28 Feb). */
+export function addMonths(date: string, months: number) {
+  const [year, month, day] = parts(date)
+  const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate()
+  return new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay))).toISOString().slice(0, 10)
+}
+
 /** "2027-01-20" -> "20 Jan 2027". */
 export function formatDate(date: string) {
   const [year, month, day] = parts(date)
@@ -30,8 +39,6 @@ export function daysBetween(from: string, to: string) {
   return Math.round((Date.UTC(toYear, toMonth - 1, toDay) - Date.UTC(fromYear, fromMonth - 1, fromDay)) / 86_400_000)
 }
 
-export const formatDateRange = (from: string, to: string) => `${formatDate(from)} to ${formatDate(to)}`
-
 /** A tight range for small spaces: "20–24 Jan 2027"; both ends in full when the month or year differs. */
 export function formatDateRangeShort(from: string, to: string) {
   const [fromYear, fromMonth, fromDay] = parts(from)
@@ -39,6 +46,15 @@ export function formatDateRangeShort(from: string, to: string) {
   if (from.slice(0, 10) === to.slice(0, 10)) return formatDate(from)
   if (fromYear === toYear && fromMonth === toMonth) return `${fromDay}–${toDay} ${MONTHS[fromMonth - 1]} ${fromYear}`
   return `${formatDate(from)} – ${formatDate(to)}`
+}
+
+const dayAndMonth = (date: string) => `${parts(date)[2]} ${MONTHS[parts(date)[1] - 1]}`
+
+/** The one way every screen writes a trip's dates. Flexible dates read as a label; `long` only changes fixed dates. */
+export function formatTripDates({ dateFrom, dateTo, dateFlex }: { dateFrom: string; dateTo: string; dateFlex: DateFlex }, style: 'short' | 'long' = 'short') {
+  if (dateFlex === 'WEEKENDS') return `Any weekend · till ${dayAndMonth(dateTo)}`
+  if (dateFlex === 'ANYTIME') return `Anytime · ${dayAndMonth(dateFrom)} – ${dayAndMonth(dateTo)}`
+  return style === 'long' ? `${formatDate(dateFrom)} to ${formatDate(dateTo)}` : formatDateRangeShort(dateFrom, dateTo)
 }
 
 /** For timestamps such as "submitted at": local date and time. */

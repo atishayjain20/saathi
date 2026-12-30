@@ -1,4 +1,4 @@
-import { addDays, daysBetween, formatDate, formatDateRangeShort, ageFrom, todayIST } from './dates'
+import { addDays, addMonths, daysBetween, formatDate, formatDateRangeShort, formatTripDates, ageFrom, todayIST } from './dates'
 
 describe('dates', () => {
   it('formats a date-only value as "20 Jan 2027", ignoring any time part', () => {
@@ -36,5 +36,22 @@ describe('dates', () => {
     expect(daysBetween('2027-01-20', '2027-01-20')).toBe(0)
     expect(daysBetween('2027-01-20', '2027-02-19')).toBe(30)
     expect(daysBetween('2027-03-27', '2027-03-29')).toBe(2)
+  })
+
+  it('writes flexible dates as a label, and fixed dates as before', () => {
+    const fixed = { dateFrom: '2027-01-20', dateTo: '2027-01-24', dateFlex: 'FIXED' as const }
+    expect(formatTripDates(fixed)).toBe('20–24 Jan 2027')
+    expect(formatTripDates(fixed, 'long')).toBe('20 Jan 2027 to 24 Jan 2027')
+    const weekends = { dateFrom: '2027-01-20', dateTo: '2027-02-28T00:00:00.000Z', dateFlex: 'WEEKENDS' as const }
+    expect(formatTripDates(weekends)).toBe('Any weekend · till 28 Feb')
+    expect(formatTripDates(weekends, 'long')).toBe('Any weekend · till 28 Feb')
+    expect(formatTripDates({ dateFrom: '2027-01-01', dateTo: '2027-02-28', dateFlex: 'ANYTIME' })).toBe('Anytime · 1 Jan – 28 Feb')
+  })
+
+  it('adds calendar months, stopping at the end of a shorter month', () => {
+    expect(addMonths('2027-01-15', 1)).toBe('2027-02-15')
+    expect(addMonths('2027-01-31', 1)).toBe('2027-02-28')
+    expect(addMonths('2027-11-30', 3)).toBe('2028-02-29')
+    expect(addMonths('2027-10-05', 3)).toBe('2028-01-05')
   })
 })

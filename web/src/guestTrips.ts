@@ -69,7 +69,7 @@ export function useReloadWhenGuestTripsMove(reload: () => void) {
   }, [count])
 }
 
-type TripFields = Pick<Trip, 'sourceCity' | 'destCity' | 'dateFrom' | 'dateTo' | 'mode' | 'lookingFor' | 'note'>
+type TripFields = Pick<Trip, 'sourceCity' | 'destCity' | 'dateFrom' | 'dateTo' | 'dateFlex' | 'mode' | 'lookingFor' | 'note'>
 
 /** The POST /trips body; the trip form and the sync send the same one. */
 export const tripBody = (trip: TripFields) => ({
@@ -77,6 +77,7 @@ export const tripBody = (trip: TripFields) => ({
   destCityId: trip.destCity.id,
   dateFrom: trip.dateFrom,
   dateTo: trip.dateTo,
+  ...(trip.dateFlex !== 'FIXED' && { dateFlex: trip.dateFlex }), // fixed is the server's default
   mode: trip.mode,
   lookingFor: trip.lookingFor,
   ...(trip.note?.trim() && { note: trip.note.trim() }),
@@ -94,7 +95,7 @@ export interface SyncResult {
 
 const day = (date: string) => date.slice(0, 10)
 const sameTrip = (a: TripFields, b: TripFields) =>
-  a.sourceCity.id === b.sourceCity.id && a.destCity.id === b.destCity.id && day(a.dateFrom) === day(b.dateFrom) && day(a.dateTo) === day(b.dateTo) && a.mode === b.mode && a.lookingFor === b.lookingFor
+  a.sourceCity.id === b.sourceCity.id && a.destCity.id === b.destCity.id && day(a.dateFrom) === day(b.dateFrom) && day(a.dateTo) === day(b.dateTo) && (a.dateFlex ?? 'FIXED') === (b.dateFlex ?? 'FIXED') && a.mode === b.mode && a.lookingFor === b.lookingFor
 
 async function run(): Promise<SyncResult> {
   const result: SyncResult = { added: 0, alreadyThere: 0, expired: 0, failed: [] }
@@ -109,17 +110,20 @@ async function run(): Promise<SyncResult> {
   const today = todayIST()
   const oldestFirst = [...trips].reverse() // the server lists newest first, like the guest saw them
   for (const [index, trip] of oldestFirst.entries()) {
+    const flexible = trip.dateFlex === 'WEEKENDS' || trip.dateFlex === 'ANYTIME'
     if (mine.some((existing) => existing.status === 'OPEN' && sameTrip(existing, trip))) {
       removeGuestTrip(trip.id)
       result.alreadyThere++
-    } else if (day(trip.dateFrom) < today) {
+    } else if (day(trip.dateFrom) < today && !(flexible && day(trip.dateTo) >= today)) {
       removeGuestTrip(trip.id)
       result.expired++
     } else {
+      // A flexible window that already started is still open: send it from today (Any weekend always saves today as its start).
+      const sent = day(trip.dateFrom) < today ? { ...trip, dateFrom: today } : trip
       try {
-        await api('/trips', { method: 'POST', body: tripBody(trip) })
+        await api('/trips', { method: 'POST', body: tripBody(sent) })
         removeGuestTrip(trip.id)
-        mine.push(trip)
+        mine.push(sent)
         result.added++
       } catch (error) {
         const status = error instanceof ApiError ? error.status : 0

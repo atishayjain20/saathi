@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
 import { useAuth } from '../../auth'
 import { AlertIcon, Avatar, CloseButton, ConfirmDialog, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
-import { formatDate, formatDateRangeShort, isOpenTrip } from '../../dates'
+import { formatDate, formatTripDates, isOpenTrip } from '../../dates'
 import ReportDialog from '../../ReportDialog'
 import { useApiData } from '../../useApiData'
 import { DeckCard, DeckRow, Photo, SwipeButtons, type Action } from './SwipeCard'
@@ -105,7 +105,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
       if (join) {
         setNotice(`Request sent. ${name} will decide.`)
       } else if ('matched' in result && result.matched) {
-        setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId, line: `${item.sourceCity.name} → ${item.destCity.name}, ${formatDateRangeShort(item.dateFrom, item.dateTo)}` })
+        setMatch({ name, photoUrl: item.owner.photoUrl, requestId: result.requestId, line: `${item.sourceCity.name} → ${item.destCity.name}, ${formatTripDates(item)}` })
         setAnnouncement(`It's a match with ${name}`)
       } else {
         setAnnouncement(`${action === 'LIKE' ? 'Liked' : 'Skipped'} ${name}`)
@@ -279,7 +279,7 @@ export default function Search() {
             <label htmlFor="trip" className="sr-only">Your trip</label>
             <select id="trip" className="field min-h-12 rounded-full px-3 text-sm font-semibold" value={current.id} onChange={(event) => setParams({ trip: event.target.value }, { replace: true })}>
               {open.map((trip) => (
-                <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {formatDate(trip.dateFrom).replace(/ \d{4}$/, '')}</option>
+                <option key={trip.id} value={trip.id}>{trip.sourceCity.name} → {trip.destCity.name}, {trip.dateFlex === 'FIXED' ? formatDate(trip.dateFrom).replace(/ \d{4}$/, '') : formatTripDates(trip)}</option>
               ))}
             </select>
           </div>

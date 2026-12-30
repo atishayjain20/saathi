@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type GroupDetail } from '../../api'
 import { useAuth } from '../../auth'
 import { Avatar, ConfirmDialog, Dialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, nameOrFallback, Rating, Verified } from '../../components'
-import { formatDateRangeShort } from '../../dates'
+import { formatTripDates } from '../../dates'
 import { GENDER_LABEL, isGroupFull, MODE_LABEL } from '../../labels'
 import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
@@ -152,7 +152,7 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
           </Link>
           <div className="min-w-0 grow">
             <h1 ref={heading} tabIndex={-1} className="text-[1.0625rem] leading-tight font-bold">{trip.destCity.name} group</h1>
-            <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+            <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
           </div>
           <SosButton className="md:hidden" />
           {menu.length > 0 && <Menu items={menu} />}

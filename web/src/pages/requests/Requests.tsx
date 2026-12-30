@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, type GroupItem, type RequestItem } from '../../api'
 import { useAuth } from '../../auth'
 import { Avatar, ConfirmDialog, EmptyState, LoadFailed, Loading, nameOrFallback, otherUserName, Verified } from '../../components'
-import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
+import { formatTripDates, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
@@ -28,7 +28,7 @@ function MatchCard({ item, Heading = 'h2' }: { item: RequestItem; Heading?: 'h2'
       <Avatar url={item.otherUser.photoUrl} name={name} className="size-14" />
       <div className="min-w-0 grow">
         <Heading className="text-[1.0625rem] leading-snug font-bold">{name}{item.otherUser.verified && <Verified />}</Heading>
-        <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
         {!cancelled && item.canReview && <p className="font-semibold text-link">Rate your trip</p>}
         {lastMessage ? (
           <p className={`truncate ${gone ? 'italic text-muted' : item.unreadCount > 0 ? 'font-bold' : ''}`}>
@@ -76,7 +76,7 @@ function GroupRow({ item, onWithdraw }: { item: GroupItem; onWithdraw: () => voi
       </div>
       <div className="min-w-0 grow">
         <h3 className="text-[1.0625rem] leading-snug font-bold">{waiting ? title : `${title} · ${item.memberCount} of ${item.maxMembers}`}</h3>
-        <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        <p className="text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
         {waiting && <p className="font-medium">Waiting for {nameOrFallback(item.host.name)}</p>}
         {!waiting && !item.ended && item.isHost && item.pendingCount > 0 && <p className="font-semibold text-link">{item.pendingCount} {item.pendingCount === 1 ? 'request' : 'requests'}</p>}
         {!waiting && !item.ended && (

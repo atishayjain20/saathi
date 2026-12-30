@@ -46,12 +46,15 @@ export interface User {
   profileComplete: boolean
   role: 'USER' | 'ADMIN'
 }
+/** How firm a trip's dates are: the exact days, any weekend until dateTo, or any time between dateFrom and dateTo. Matching always uses the range. */
+export type DateFlex = 'FIXED' | 'WEEKENDS' | 'ANYTIME'
 export interface Trip {
   id: string
   sourceCity: City
   destCity: City
   dateFrom: string
   dateTo: string
+  dateFlex: DateFlex
   mode: TripMode
   lookingFor: LookingFor
   note: string | null
@@ -80,6 +83,7 @@ export interface DeckItem {
   destCity: City
   dateFrom: string
   dateTo: string
+  dateFlex: DateFlex
   mode: TripMode
   lookingFor: LookingFor
   note: string | null
@@ -116,7 +120,7 @@ export interface RequestItem {
   id: string
   status: RequestStatus
   createdAt: string
-  trip: { id: string; sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
+  trip: { id: string; sourceCity: City; destCity: City; dateFrom: string; dateTo: string; dateFlex: DateFlex; mode: TripMode }
   otherUser: OtherUser
   unreadCount: number
   /** The newest message of an ACCEPTED match; null for no messages or another status. Only the list has it. */
@@ -143,7 +147,7 @@ export interface ChatMessage {
 /** A group trip is the host's trip with up to 6 people. A group lives and ends with its trip. */
 export interface GroupItem {
   tripId: string
-  trip: { sourceCity: City; destCity: City; dateFrom: string; dateTo: string; mode: TripMode }
+  trip: { sourceCity: City; destCity: City; dateFrom: string; dateTo: string; dateFlex: DateFlex; mode: TripMode }
   host: { id: string; name: string | null; photoUrl: string | null }
   memberCount: number
   maxMembers: number

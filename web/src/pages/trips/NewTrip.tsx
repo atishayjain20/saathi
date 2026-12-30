@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type City, type LookingFor, type TripMode } from '../../api'
 import { useAuth } from '../../auth'
 import { AlertIcon } from '../../components'
-import { addDays, formatDateRangeShort, isOpenTrip, todayIST } from '../../dates'
+import { addDays, addMonths, formatTripDates, isOpenTrip, todayIST } from '../../dates'
 import { addGuestTrip, LIMIT_MESSAGE, loadGuestTrips, MAX_OPEN_TRIPS, tripBody } from '../../guestTrips'
 import { LOOKING_FOR, TRIP_MODES } from '../../labels'
 import { validateTrip } from '../../validation'
@@ -46,7 +46,11 @@ export default function NewTrip() {
   }, [wanted])
 
   const today = todayIST()
-  const problems = validateTrip({ sourceCityId: route.source?.id ?? null, destCityId: route.dest?.id ?? null, dateFrom: route.dateFrom, dateTo: route.dateTo }, today)
+  // Any weekend sends today until the end of the window (today plus 1 to 3 months, never over 92 days); the other types send the typed dates.
+  const dates = route.dateFlex === 'WEEKENDS'
+    ? { dateFrom: today, dateTo: addMonths(today, route.weekendMonths) }
+    : { dateFrom: route.dateFrom, dateTo: route.dateTo }
+  const problems = validateTrip({ sourceCityId: route.source?.id ?? null, destCityId: route.dest?.id ?? null, ...dates, dateFlex: route.dateFlex }, today)
   // Problems show after the first submit and then stay current as the user fixes them.
   const errors = submitted ? problems : {}
 
@@ -60,7 +64,7 @@ export default function NewTrip() {
     }
     setBusy(true)
     try {
-      const trip = { sourceCity: route.source!, destCity: route.dest!, dateFrom: route.dateFrom, dateTo: route.dateTo, mode, lookingFor: route.lookingFor, note: note.trim() || null }
+      const trip = { sourceCity: route.source!, destCity: route.dest!, ...dates, dateFlex: route.dateFlex, mode, lookingFor: route.lookingFor, note: note.trim() || null }
       if (user) {
         await api('/trips', { method: 'POST', body: tripBody(trip) })
       } else {
@@ -75,7 +79,7 @@ export default function NewTrip() {
     }
   }
 
-  const summary = route.source && route.dest && route.dateFrom && route.dateTo && !problems.dateFrom && !problems.dateTo ? `${route.source.name} → ${route.dest.name}, ${formatDateRangeShort(route.dateFrom, route.dateTo)}` : null
+  const summary = route.source && route.dest && dates.dateFrom && dates.dateTo && !problems.dateFrom && !problems.dateTo ? `${route.source.name} → ${route.dest.name}, ${formatTripDates({ ...dates, dateFlex: route.dateFlex })}` : null
   return (
     <div>
       <h1 className="h1">Post a trip</h1>

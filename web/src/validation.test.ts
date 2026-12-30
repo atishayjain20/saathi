@@ -63,4 +63,12 @@ describe('validateTrip', () => {
     expect(validateTrip({ ...valid, dateFrom: '' }, today).dateFrom).toBeDefined()
     expect(validateTrip({ ...valid, dateTo: '' }, today).dateTo).toBeDefined()
   })
+  it('allows 92 days for anytime and weekend trips, and 30 for fixed ones', () => {
+    const long = { ...valid, dateFrom: today, dateTo: '2027-04-12' } // 92 days
+    expect(validateTrip({ ...long, dateFlex: 'ANYTIME' }, today)).toEqual({})
+    expect(validateTrip({ ...long, dateFlex: 'WEEKENDS' }, today)).toEqual({})
+    expect(validateTrip({ ...long, dateFlex: 'FIXED' }, today).dateTo).toMatch(/30 days/)
+    expect(validateTrip(long, today).dateTo).toMatch(/30 days/)
+    expect(validateTrip({ ...long, dateTo: '2027-04-13', dateFlex: 'ANYTIME' }, today).dateTo).toMatch(/92 days/)
+  })
 })

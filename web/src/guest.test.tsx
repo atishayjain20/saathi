@@ -9,7 +9,7 @@ const KEY = 'saathi.guestTrips'
 const jaipur = { id: 1, name: 'Jaipur', state: 'Rajasthan' }
 const manali = { id: 2, name: 'Manali', state: 'Himachal Pradesh' }
 const goa = { id: 3, name: 'Goa', state: 'Goa' }
-const saveTrip = (over = {}) => addGuestTrip({ sourceCity: jaipur, destCity: manali, dateFrom: dateInDays(30), dateTo: dateInDays(34), mode: 'BUS', lookingFor: 'ANY', note: null, ...over })
+const saveTrip = (over = {}) => addGuestTrip({ sourceCity: jaipur, destCity: manali, dateFrom: dateInDays(30), dateTo: dateInDays(34), dateFlex: 'FIXED', mode: 'BUS', lookingFor: 'ANY', note: null, ...over })
 const mainNav = () => screen.findByRole('navigation', { name: 'Main' })
 
 /** Fails the test if a guest page asks the API for anything other than the public city list. */

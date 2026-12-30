@@ -4,7 +4,7 @@ import { api, ApiError, errorMessages, type Trip } from '../../api'
 import { useAuth } from '../../auth'
 import { AlertIcon, ConfirmDialog, EmptyState, LoadFailed, Loading } from '../../components'
 import { DestinationPhoto } from '../../destinations'
-import { formatDateRangeShort, isOpenTrip } from '../../dates'
+import { formatTripDates, isOpenTrip } from '../../dates'
 import { removeGuestTrip, useGuestTrips, useReloadWhenGuestTripsMove } from '../../guestTrips'
 import { LOOKING_FOR_LABEL, MAX_GROUP_MEMBERS, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
@@ -80,13 +80,13 @@ function MyTripCard({ trip, kind, close, makeGroup }: { trip: Trip; kind: Kind; 
         <DestinationPhoto city={trip.destCity.name} className="flex h-40 flex-col justify-end p-4">
           <div className="absolute right-3 top-3"><StatusChip open /></div>
           <h2 className="text-[1.375rem] leading-7 font-extrabold tracking-tight">{title}</h2>
-          <p className="text-sm font-medium">{formatDateRangeShort(trip.dateFrom, trip.dateTo)}</p>
+          <p className="text-sm font-medium">{formatTripDates(trip)}</p>
         </DestinationPhoto>
       ) : (
         <div className="flex items-start justify-between gap-3 p-4 pb-0 text-muted">
           <div>
             <h2 className="text-[1.0625rem] leading-snug font-bold">{title}</h2>
-            <p className="text-sm font-medium">{formatDateRangeShort(trip.dateFrom, trip.dateTo)}</p>
+            <p className="text-sm font-medium">{formatTripDates(trip)}</p>
           </div>
           <StatusChip open={false} ended={ended} />
         </div>

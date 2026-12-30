@@ -1,3 +1,4 @@
+import type { DateFlex } from './api'
 import { addDays, daysBetween } from './dates'
 
 /** 10 digits, first digit 6-9 (the +91 prefix is added separately). */
@@ -26,10 +27,14 @@ export interface TripDraft {
   destCityId: number | null
   dateFrom: string
   dateTo: string
+  /** Absent means fixed dates. */
+  dateFlex?: DateFlex
 }
 export type TripErrors = Partial<Record<'source' | 'dest' | 'dateFrom' | 'dateTo', string>>
 
 const MAX_TRIP_DAYS = 30
+/** The longest range for any weekend or anytime between. */
+export const MAX_FLEX_DAYS = 92
 const MAX_DAYS_AHEAD = 365
 
 function validateRoute({ sourceCityId, destCityId, dateFrom, dateTo }: TripDraft, errors: TripErrors) {
@@ -46,8 +51,10 @@ export function validateTrip(draft: TripDraft, today: string) {
   const errors: TripErrors = {}
   validateRoute(draft, errors)
   if (draft.dateFrom && daysBetween(today, draft.dateFrom) < 0) errors.dateFrom = 'The start date cannot be in the past.'
-  if (!errors.dateTo && draft.dateFrom && draft.dateTo && daysBetween(draft.dateFrom, draft.dateTo) > MAX_TRIP_DAYS) {
-    errors.dateTo = `A trip can last at most ${MAX_TRIP_DAYS} days.`
+  const flexible = draft.dateFlex === 'WEEKENDS' || draft.dateFlex === 'ANYTIME'
+  const maxDays = flexible ? MAX_FLEX_DAYS : MAX_TRIP_DAYS
+  if (!errors.dateTo && draft.dateFrom && draft.dateTo && daysBetween(draft.dateFrom, draft.dateTo) > maxDays) {
+    errors.dateTo = flexible ? `Pick a range of at most ${MAX_FLEX_DAYS} days.` : `A trip can last at most ${MAX_TRIP_DAYS} days.`
   }
   const latest = addDays(today, MAX_DAYS_AHEAD)
   if (draft.dateFrom && daysBetween(latest, draft.dateFrom) > 0) errors.dateFrom = 'The start date can be at most a year from today.'

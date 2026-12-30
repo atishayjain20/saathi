@@ -4,7 +4,7 @@ import { type Trip } from '../api'
 import { useAuth } from '../auth'
 import { Verified } from '../components'
 import { DestinationPhoto, PopularPlaces } from '../destinations'
-import { formatDateRangeShort, isOpenTrip } from '../dates'
+import { formatTripDates, isOpenTrip } from '../dates'
 import { useGuestTrips, useReloadWhenGuestTripsMove } from '../guestTrips'
 import { MODE_LABEL, WOMEN_ONLY_TRIP_PATH } from '../labels'
 import { useApiData } from '../useApiData'
@@ -87,7 +87,7 @@ function MemberHome() {
           <Hero
             city={next.destCity.name}
             title={`${next.sourceCity.name} → ${next.destCity.name}`}
-            line={formatDateRangeShort(next.dateFrom, next.dateTo)}
+            line={formatTripDates(next)}
             chips={[MODE_LABEL[next.mode]]}
             to={`/search?trip=${next.id}`}
             action="Find companions"

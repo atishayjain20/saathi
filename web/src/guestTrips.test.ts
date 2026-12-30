@@ -7,7 +7,7 @@ const KEY = 'saathi.guestTrips'
 const jaipur = { id: 1, name: 'Jaipur', state: 'Rajasthan' }
 const manali = { id: 2, name: 'Manali', state: 'Himachal Pradesh' }
 const goa = { id: 3, name: 'Goa', state: 'Goa' }
-const draft = (over = {}) => ({ sourceCity: jaipur, destCity: manali, dateFrom: dateInDays(30), dateTo: dateInDays(34), mode: 'BUS' as const, lookingFor: 'ANY' as const, note: null, ...over })
+const draft = (over = {}) => ({ sourceCity: jaipur, destCity: manali, dateFrom: dateInDays(30), dateTo: dateInDays(34), dateFlex: 'FIXED' as const, mode: 'BUS' as const, lookingFor: 'ANY' as const, note: null, ...over })
 
 /** Serve /trips/mine and record every POST /trips body. */
 function serveTrips(mine: unknown[] = [], post: (n: number) => Response | Promise<Response> = () => HttpResponse.json({}, { status: 201 })) {
@@ -56,6 +56,8 @@ describe('guest trip storage', () => {
     const [withNote] = (addGuestTrip(draft({ note: '  early start ' })), loadGuestTrips())
     expect(tripBody(withNote)).toEqual({ sourceCityId: 1, destCityId: 2, dateFrom: dateInDays(30), dateTo: dateInDays(34), mode: 'BUS', lookingFor: 'ANY', note: 'early start' })
     expect(tripBody({ ...withNote, note: '   ' })).not.toHaveProperty('note')
+    expect(tripBody(withNote)).not.toHaveProperty('dateFlex') // fixed is the server's default
+    expect(tripBody({ ...withNote, dateFlex: 'ANYTIME' })).toMatchObject({ dateFlex: 'ANYTIME' })
   })
 })
 
@@ -89,6 +91,47 @@ describe('syncGuestTrips', () => {
     const result = await syncGuestTrips()
     expect(posted).toHaveLength(2)
     expect(result).toMatchObject({ added: 2, alreadyThere: 0 })
+  })
+
+  it('treats a trip saved on the phone before dateFlex existed as fixed, so it is not posted again', async () => {
+    const old: Record<string, unknown> = draft()
+    delete old.dateFlex
+    localStorage.setItem(KEY, JSON.stringify([{ ...old, id: 'local-old', status: 'OPEN' }]))
+    const posted = serveTrips([myTrip('t9')]) // same route and dates, FIXED
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(0)
+    expect(result).toMatchObject({ added: 0, alreadyThere: 1 })
+    expect(loadGuestTrips()).toEqual([])
+  })
+
+  it('posts a flexible-dates trip even when a fixed account trip has the same route and dates', async () => {
+    addGuestTrip(draft({ dateFlex: 'ANYTIME' }))
+    const posted = serveTrips([myTrip('t9')])
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({ dateFlex: 'ANYTIME' })
+    expect(result).toMatchObject({ added: 1, alreadyThere: 0 })
+  })
+
+  it.each([
+    ['WEEKENDS', { dateFrom: dateInDays(-1), dateTo: dateInDays(60) }],
+    ['ANYTIME', { dateFrom: dateInDays(-5), dateTo: dateInDays(40) }],
+  ] as const)('posts a %s guest trip whose window already started, from today', async (dateFlex, dates) => {
+    addGuestTrip(draft({ dateFlex, ...dates }))
+    const posted = serveTrips()
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({ dateFlex, dateFrom: dateInDays(0), dateTo: dates.dateTo })
+    expect(result).toMatchObject({ added: 1, expired: 0 })
+    expect(loadGuestTrips()).toEqual([])
+  })
+
+  it('drops a flexible guest trip whose window is over', async () => {
+    addGuestTrip(draft({ dateFlex: 'ANYTIME', dateFrom: dateInDays(-20), dateTo: dateInDays(-1) }))
+    const posted = serveTrips()
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(0)
+    expect(result.expired).toBe(1)
   })
 
   it('removes without posting a trip that already started, and counts it as expired', async () => {

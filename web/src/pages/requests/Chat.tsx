@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
 import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Rating, Verified } from '../../components'
-import { formatDateRangeShort, formatDay, formatTime } from '../../dates'
+import { formatTripDates, formatDay, formatTime } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
@@ -373,7 +373,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
           <SosButton className="md:hidden" />
           <Menu items={items} />
         </div>
-        <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatDateRangeShort(trip.dateFrom, trip.dateTo)} · {MODE_LABEL[trip.mode]}</p>
+        <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip id={request.id} />

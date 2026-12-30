@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { api, errorMessages, type VerificationStatus } from '../../api'
+import { api, errorMessages, type DateFlex, type VerificationStatus } from '../../api'
 import { AlertIcon, Avatar, Card, CardList, LoadFailed, Loading, nameOrFallback } from '../../components'
-import { formatDateRangeShort, formatDateTime } from '../../dates'
+import { formatTripDates, formatDateTime } from '../../dates'
 import { useApiData } from '../../useApiData'
 
 interface Review {
@@ -9,7 +9,7 @@ interface Review {
   stars: number
   comment: string | null
   createdAt: string
-  trip: { destCity: string; dateFrom: string; dateTo: string }
+  trip: { destCity: string; dateFrom: string; dateTo: string; dateFlex: DateFlex }
   reviewer: { id: string; name: string | null }
   reviewee: { id: string; name: string | null; photoUrl: string | null; verificationStatus: VerificationStatus; bannedAt: string | null }
   revieweeReportedReviewer: boolean
@@ -52,7 +52,7 @@ function ReviewCard({ review, onDone }: { review: Review; onDone: () => void }) 
       <p className="mt-3 font-medium">{review.stars} of 5 stars</p>
       <p className="mt-1">{review.comment ?? <span className="text-muted">No comment</span>}</p>
       <p className="hint">By {nameOrFallback(review.reviewer.name)} on {formatDateTime(review.createdAt)}</p>
-      <p className="hint">Trip to {review.trip.destCity}, {formatDateRangeShort(review.trip.dateFrom, review.trip.dateTo)}</p>
+      <p className="hint">Trip to {review.trip.destCity}, {formatTripDates(review.trip)}</p>
       {review.revieweeReportedReviewer && (
         <p className="mt-2 flex items-start gap-2 font-medium text-danger"><AlertIcon className="mt-0.5 size-5" />{revieweeName} has reported this reviewer</p>
       )}
