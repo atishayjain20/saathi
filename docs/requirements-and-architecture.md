@@ -101,8 +101,8 @@ Phone browser (PWA)
 ### Main data model
 
 - `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, selfieKey, selfieEtag, selfiePose, bannedAt, deletedAt
-- `City`: fixed list of Indian cities
-- `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, dateFlex (FIXED, WEEKENDS, ANYTIME), mode, lookingFor, note, status (OPEN, CLOSED)
+- `City`: fixed list of Indian cities, with centre coordinates (lat, lng; optional) used for the nearby-destinations rule
+- `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, dateFlex (FIXED, WEEKENDS, ANYTIME), includeNearby (default true), mode, lookingFor, note, status (OPEN, CLOSED)
 - `Swipe`: trip, target trip, action (LIKE, PASS)
 - `Request` (a match): trip, fromUser, toUser, status (ACCEPTED, CANCELLED), phoneSharedByFrom, phoneSharedByTo
 - `Message`: request, sender, body, createdAt
@@ -111,7 +111,7 @@ Phone browser (PWA)
 ### Matching rule (deck)
 
 A trip T is shown to the owner S of trip M when all of these hold:
-1. Same destination city; the starting city may differ (founder decision 2026-12-24: Delhi → Manali matches Jaipur → Manali).
+1. Same destination city; the starting city may differ (founder decision 2026-12-24: Delhi → Manali matches Jaipur → Manali). Or a nearby destination (founder decision 2026-12-30): the two destination cities are within 50 km of each other, straight-line, and both trips have "Also show trips to places within 50 km" on (the default). Manali also meets Kullu and Kasol, not Shimla. The deck shows the same destination first, then nearby ones, and a nearby card says how far it is ("Kasol · 28 km from Manali").
 2. T's date range overlaps M's.
 3. T's looking-for allows S's gender, and M's looking-for allows T's owner's gender ("Other" matches only "Any").
 4. Neither has blocked the other; the owner is not banned or deleted; T is open; T is not S's own trip.

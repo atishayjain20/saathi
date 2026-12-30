@@ -1,6 +1,6 @@
 import { DateFlex, LookingFor, SwipeAction, TripMode } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsIn, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { IsDateOnly, Optional, trim } from '../common/validation';
 
 export class CreateTripDto {
@@ -22,6 +22,11 @@ export class CreateTripDto {
   @Optional()
   @IsIn(Object.values(DateFlex))
   dateFlex?: DateFlex;
+
+  // Absent means true: also show trips to places within 50 km. Matching needs it on in both trips.
+  @Optional()
+  @IsBoolean()
+  includeNearby?: boolean;
 
   @IsEnum(TripMode)
   mode: TripMode;

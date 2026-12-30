@@ -47,6 +47,7 @@ describe('trips (e2e)', () => {
         dateFrom: day(10),
         dateTo: day(15),
         dateFlex: 'FIXED',
+        includeNearby: true,
         mode: 'TRAIN',
         lookingFor: 'WOMEN',
         note: 'Prefer the 6am bus',

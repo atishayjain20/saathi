@@ -21,6 +21,11 @@ describe('CreateTripDto', () => {
     expect(await errorsFor(CreateTripDto, { ...valid, dateFlex: null })).toEqual(['dateFlex']);
   });
 
+  it('takes an optional includeNearby that must be a real boolean', async () => {
+    for (const includeNearby of [true, false]) expect(await errorsFor(CreateTripDto, { ...valid, includeNearby })).toEqual([]);
+    for (const includeNearby of ['true', 'false', 1, 0, null]) expect(await errorsFor(CreateTripDto, { ...valid, includeNearby })).toEqual(['includeNearby']);
+  });
+
   it.each([
     ['mode', { mode: 'TAXI' }],
     ['lookingFor', { lookingFor: 'PEOPLE' }],

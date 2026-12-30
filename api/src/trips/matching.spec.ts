@@ -81,11 +81,12 @@ describe('deckWhere', () => {
     dateFrom: new Date('2026-12-20T00:00:00Z'),
     dateTo: new Date('2026-12-25T00:00:00Z'),
     lookingFor: 'WOMEN' as const,
+    includeNearby: true,
   };
   const me = { id: 'me', gender: 'FEMALE' as const };
 
   it('builds rules 1-4: same destination from any starting city, overlapping dates, open, not mine, visible owner, two-way gender', () => {
-    const where = deckWhere(myTrip, me, new Date('2026-12-12T10:00:00Z'));
+    const where = deckWhere(myTrip, me, [], new Date('2026-12-12T10:00:00Z'));
     expect(where).toEqual({
       destCityId: 2,
       status: 'OPEN',
@@ -109,7 +110,7 @@ describe('deckWhere', () => {
 
   describe('group trips', () => {
     const memberRule = (lookingFor: 'ANY' | 'WOMEN' | 'MEN', meId = 'me') =>
-      (deckWhere({ ...myTrip, lookingFor }, { id: meId, gender: 'FEMALE' }).members as { none: { OR: object[] } }).none.OR;
+      (deckWhere({ ...myTrip, lookingFor }, { id: meId, gender: 'FEMALE' }, []).members as { none: { OR: object[] } }).none.OR;
 
     it('hides a group where I have any row (pending, member, declined, left or removed): every outcome is final', () => {
       expect(memberRule('ANY')).toContainEqual({ userId: 'me' });
@@ -131,17 +132,72 @@ describe('deckWhere', () => {
     });
   });
 
+  describe('nearby destinations', () => {
+    const NEARBY = [3, 4];
+    const sameCity = { destCityId: 2 };
+
+    it('shows the same city, and a nearby city only when that trip has the switch on too', () => {
+      const where = deckWhere(myTrip, me, NEARBY);
+      expect(where.destCityId).toBeUndefined();
+      expect(where.AND).toEqual({ OR: [sameCity, { includeNearby: true, destCityId: { in: NEARBY } }] });
+    });
+
+    it('is the same city only when my own switch is off, whatever is nearby', () => {
+      const where = deckWhere({ ...myTrip, includeNearby: false }, me, NEARBY);
+      expect(where.destCityId).toBe(2);
+      expect(where).not.toHaveProperty('AND');
+    });
+
+    it('is the same city only for a city with nothing nearby', () => {
+      const where = deckWhere(myTrip, me, []);
+      expect(where.destCityId).toBe(2);
+      expect(where).not.toHaveProperty('AND');
+    });
+
+    it('keeps its other rules: nearby only widens the destination', () => {
+      const { destCityId, AND, ...rest } = deckWhere(myTrip, me, NEARBY);
+      const { destCityId: sameOnly, ...restSame } = deckWhere({ ...myTrip, includeNearby: false }, me, NEARBY);
+      expect(rest).toEqual(restSame);
+      expect([destCityId, AND, sameOnly]).toEqual([undefined, expect.anything(), 2]);
+    });
+
+    // The where clause read as data: does a trip to `destCityId` with this switch pass?
+    const shows = (where: ReturnType<typeof deckWhere>, trip: { destCityId: number; includeNearby: boolean }) => {
+      const clauses = where.AND ? (where.AND as { OR: Record<string, unknown>[] }).OR : [{ destCityId: where.destCityId }];
+      return clauses.some((clause) =>
+        Object.entries(clause).every(([key, want]) => (typeof want === 'object' && want !== null ? (want as { in: unknown[] }).in.includes(trip[key as keyof typeof trip]) : trip[key as keyof typeof trip] === want)),
+      );
+    };
+
+    it.each([true, false])('is symmetric: with my switch %s, either side off means the same city only', (mine) => {
+      // Cities 2 (mine), 3 (near) and 4 (far); 2 and 3 are within 50 km of each other.
+      for (const theirs of [true, false]) {
+        const iSeeThem = shows(deckWhere({ ...myTrip, includeNearby: mine }, me, [3]), { destCityId: 3, includeNearby: theirs });
+        const theySeeMe = shows(deckWhere({ ...myTrip, destCityId: 3, includeNearby: theirs }, me, [2]), { destCityId: 2, includeNearby: mine });
+        expect(iSeeThem).toBe(mine && theirs);
+        expect(theySeeMe).toBe(iSeeThem);
+        // The same city and a far city do not depend on the switches.
+        expect(shows(deckWhere({ ...myTrip, includeNearby: mine }, me, [3]), { destCityId: 2, includeNearby: theirs })).toBe(true);
+        expect(shows(deckWhere({ ...myTrip, includeNearby: mine }, me, [3]), { destCityId: 4, includeNearby: theirs })).toBe(false);
+      }
+    });
+
+    it('leaves the top-level OR free, because the deck listing adds its own', () => {
+      expect(deckWhere(myTrip, me, NEARBY)).not.toHaveProperty('OR');
+    });
+  });
+
   it('never reaches into the past: dateTo must be at least today (IST) when my trip started earlier', () => {
     const started = { ...myTrip, dateFrom: new Date('2026-12-01T00:00:00Z') };
-    expect(deckWhere(started, me, new Date('2026-12-12T10:00:00Z')).dateTo).toEqual({ gte: new Date('2026-12-12T00:00:00Z') });
+    expect(deckWhere(started, me, [], new Date('2026-12-12T10:00:00Z')).dateTo).toEqual({ gte: new Date('2026-12-12T00:00:00Z') });
   });
 
   it('"Other" passes only ANY in both directions', () => {
     const other = { id: 'me', gender: 'OTHER' as const };
-    const where = deckWhere({ ...myTrip, lookingFor: 'ANY' }, other);
+    const where = deckWhere({ ...myTrip, lookingFor: 'ANY' }, other, []);
     expect(where.lookingFor).toEqual({ in: ['ANY'] });
     expect((where.owner as { gender: unknown }).gender).toEqual({ in: ['MALE', 'FEMALE', 'OTHER'] });
-    expect((deckWhere({ ...myTrip, lookingFor: 'MEN' }, other).owner as { gender: unknown }).gender).toEqual({ in: ['MALE'] });
+    expect((deckWhere({ ...myTrip, lookingFor: 'MEN' }, other, []).owner as { gender: unknown }).gender).toEqual({ in: ['MALE'] });
   });
 });
 
@@ -173,15 +229,28 @@ describe('inCommon', () => {
 });
 
 describe('deckOrder', () => {
-  const card = (id: string, score: number, dateFrom: string) => ({ id, inCommon: score, dateFrom: new Date(dateFrom) });
+  const card = (id: string, score: number, dateFrom: string, nearby = false) => ({ id, nearby, inCommon: score, dateFrom: new Date(dateFrom) });
 
   it('puts more in common first, then the earlier trip, then the smaller id', () => {
     const cards = [card('b', 1, '2027-01-01'), card('d', 3, '2027-03-01'), card('c', 1, '2027-01-01'), card('a', 1, '2027-02-01'), card('e', 3, '2027-02-01')];
     expect([...cards].sort(deckOrder).map((c) => c.id)).toEqual(['e', 'd', 'b', 'c', 'a']);
   });
 
+  it('puts the same destination before every nearby one, whatever they have in common or when they go', () => {
+    const cards = [card('n1', 9, '2027-01-01', true), card('s1', 0, '2027-06-01'), card('n2', 9, '2027-01-01', true), card('s2', 2, '2027-05-01')];
+    expect([...cards].sort(deckOrder).map((c) => c.id)).toEqual(['s2', 's1', 'n1', 'n2']);
+  });
+
   it('is 0 only for the same card, so a cursor never repeats or skips a neighbour', () => {
     expect(deckOrder(card('a', 2, '2027-01-01'), card('a', 2, '2027-01-01'))).toBe(0);
     expect(deckOrder(card('a', 2, '2027-01-01'), card('b', 2, '2027-01-01'))).toBeLessThan(0);
+    expect(deckOrder(card('a', 2, '2027-01-01', true), card('a', 2, '2027-01-01', true))).toBe(0);
+  });
+
+  it('puts a card across the boundary on the right side of the cursor, in both directions', () => {
+    const same = card('s', 0, '2027-09-01');
+    const near = card('n', 5, '2027-01-01', true);
+    expect(deckOrder(near, same)).toBeGreaterThan(0);
+    expect(deckOrder(same, near)).toBeLessThan(0);
   });
 });

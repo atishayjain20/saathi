@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { City, DateFlex, Gender, Prisma, Trip } from '@prisma/client';
+import { City, DateFlex, Gender, Prisma, Trip, User } from '@prisma/client';
 import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
 import { announceGroupChanges, declinePending } from '../groups/group-lifecycle';
 import { announceEnded, endShares } from '../location/location-lifecycle';
@@ -13,6 +13,7 @@ import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, hasWeekend, startOfTodayIST, toDate, todayIST } from './dates';
 import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { deckOrder, deckWhere, inCommon } from './matching';
+import { CityPoint, distanceKm, nearbyCityIds } from './nearby';
 import { cityView, ownerCard } from './owner-card';
 
 const MAX_OPEN_TRIPS = 10;
@@ -26,8 +27,7 @@ const MINE_LIMIT = 100;
 const MAX_LIKES_PER_DAY = 20;
 const MAX_JOINS_PER_DAY = 10;
 const cardInclude = { sourceCity: true, destCity: true, owner: { include: { homeCity: true } } } satisfies Prisma.TripInclude;
-// requireCompleteProfile has checked the gender, which is why deckWhere may take it as set.
-type DeckViewer = { id: string; gender: Gender };
+type DeckTrip = Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor' | 'includeNearby'>;
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -35,6 +35,10 @@ type TripWithCities = Trip & { sourceCity: City; destCity: City };
 
 @Injectable()
 export class TripsService {
+  // The cities with their coordinates, loaded once per process: the list is small (156 rows) and only a migration or the seed changes it,
+  // and a deploy restarts the process. A failed load is not kept.
+  private cities?: Promise<CityPoint[]>;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -67,6 +71,7 @@ export class TripsService {
           dateFrom: toDate(dto.dateFrom),
           dateTo: toDate(dto.dateTo),
           dateFlex: dto.dateFlex ?? DateFlex.FIXED,
+          includeNearby: dto.includeNearby ?? true,
           mode: dto.mode,
           lookingFor: dto.lookingFor,
           note: dto.note?.trim() || null,
@@ -95,6 +100,7 @@ export class TripsService {
     const me = await this.requireCompleteProfile(userId);
     const myTrip = await this.requireDeckTrip(userId, tripId);
     if (me.verificationStatus !== 'APPROVED') throw new ForbiddenException('Verify your ID before asking to join');
+    const { where: deckRule } = await this.deckRule(myTrip, me);
 
     const target = await this.prisma.$transaction(async (tx) => {
       // The lock makes "count, then create" atomic per person, so parallel requests cannot pass the daily limit.
@@ -105,7 +111,7 @@ export class TripsService {
 
       // The deck rule again, so a hidden group, a solo trip and a group where I already have a row are all the same 404.
       const found = await tx.trip.findFirst({
-        where: { id: dto.targetTripId, isGroup: true, ...deckWhere(myTrip, me as DeckViewer) },
+        where: { id: dto.targetTripId, isGroup: true, ...deckRule },
         include: { destCity: true, owner: { select: { name: true } } },
       });
       if (!found) throw new NotFoundException('Trip not found');
@@ -159,19 +165,20 @@ export class TripsService {
   async deck(userId: string, tripId: string, query: DeckQueryDto) {
     const me = await this.requireCompleteProfile(userId);
     const myTrip = await this.requireDeckTrip(userId, tripId);
+    const { where: deckRule, kmTo } = await this.deckRule(myTrip, me);
 
     // Keyset paging on the deck order: swiped cards leave the deck, so page numbers would skip cards.
     // The cursor card's place is worked out again from its own trip and owner, so it works even after that card left the deck.
     const cursor = query.after
       ? await this.prisma.trip.findFirst({
           where: { id: query.after },
-          select: { id: true, dateFrom: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
+          select: { id: true, dateFrom: true, destCityId: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
         })
       : null;
     if (query.after && !cursor) throw new BadRequestException('Unknown trip');
     const rows = await this.prisma.trip.findMany({
       where: {
-        ...deckWhere(myTrip, me as DeckViewer),
+        ...deckRule,
         // Only a PASS hides a group trip: a trip I liked before it became a group comes back, so I can ask to join.
         OR: [{ swipesReceived: { none: { tripId: myTrip.id } } }, { isGroup: true, swipesReceived: { none: { tripId: myTrip.id, action: 'PASS' } } }],
       },
@@ -179,15 +186,16 @@ export class TripsService {
       orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
       take: RANK_LIMIT,
     });
-    // More in common first, then the earlier trip: nobody is hidden, only moved down.
-    const ranked = rows.map((row) => ({ row, id: row.id, dateFrom: row.dateFrom, inCommon: inCommon(me, row.owner) })).sort(deckOrder);
-    const after = cursor && { id: cursor.id, dateFrom: cursor.dateFrom, inCommon: inCommon(me, cursor.owner) };
+    // The same destination first, then more in common, then the earlier trip: nobody is hidden, only moved down.
+    const isNearby = (trip: { destCityId: number }) => trip.destCityId !== myTrip.destCityId;
+    const ranked = rows.map((row) => ({ row, id: row.id, dateFrom: row.dateFrom, nearby: isNearby(row), inCommon: inCommon(me, row.owner) })).sort(deckOrder);
+    const after = cursor && { id: cursor.id, dateFrom: cursor.dateFrom, nearby: isNearby(cursor), inCommon: inCommon(me, cursor.owner) };
     const rest = after ? ranked.filter((card) => deckOrder(card, after) > 0) : ranked;
     const page = rest.slice(0, PAGE_SIZE);
     const ratings = await this.reviews.ratingsFor(page.map((card) => card.row.ownerId));
     const groups = await this.groupCardsOf(page.map((card) => card.row));
     return {
-      items: await Promise.all(page.map((card) => this.toCard(card.row, ratings.get(card.row.ownerId) ?? null, groups.get(card.id) ?? null, card.inCommon))),
+      items: await Promise.all(page.map((card) => this.toCard(card.row, ratings.get(card.row.ownerId) ?? null, groups.get(card.id) ?? null, card.inCommon, kmTo(card.row.destCity)))),
       hasMore: rest.length > PAGE_SIZE,
     };
   }
@@ -197,6 +205,7 @@ export class TripsService {
     const myTrip = await this.requireDeckTrip(userId, tripId);
     const like = dto.action === 'LIKE';
     if (like && me.verificationStatus !== 'APPROVED') throw new ForbiddenException('Verify your ID before liking');
+    const { where: deckRule } = await this.deckRule(myTrip, me);
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       if (like) {
@@ -213,7 +222,7 @@ export class TripsService {
       // The same deck rule as the listing, checked again under the lock with current trips, genders, bans and blocks.
       // Anything outside it is a 404, so a hidden trip is not revealed.
       const target = await tx.trip.findFirst({
-        where: { id: dto.targetTripId, ...deckWhere(myTrip, me as DeckViewer) },
+        where: { id: dto.targetTripId, ...deckRule },
         include: { owner: { select: { verificationStatus: true, phone: true } } },
       });
       if (!target) throw new NotFoundException('Trip not found');
@@ -257,6 +266,7 @@ export class TripsService {
     const me = await this.requireCompleteProfile(userId);
     const myTrip = await this.prisma.trip.findFirst({ where: { id: tripId, ownerId: userId } });
     if (!myTrip) throw new NotFoundException('Trip not found');
+    const { where: deckRule, kmTo } = await this.deckRule(myTrip, me);
 
     const last = await this.prisma.swipe.findFirst({ where: { tripId, action: 'PASS' }, orderBy: { createdAt: 'desc' }, select: { targetTripId: true } });
     // A parallel undo may have taken it already: the delete count says who won.
@@ -265,12 +275,35 @@ export class TripsService {
 
     // The card comes back only if it is still in the deck (it may have been closed or blocked since).
     const card = await this.prisma.trip.findFirst({
-      where: { id: last.targetTripId, ...deckWhere(myTrip, me as DeckViewer) },
+      where: { id: last.targetTripId, ...deckRule },
       include: cardInclude,
     });
     const ratings = card ? await this.reviews.ratingsFor([card.ownerId]) : null;
     const groups = card ? await this.groupCardsOf([card]) : null;
-    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null, groups?.get(card.id) ?? null, inCommon(me, card.owner))) };
+    return { item: card && (await this.toCard(card, ratings?.get(card.ownerId) ?? null, groups?.get(card.id) ?? null, inCommon(me, card.owner), kmTo(card.destCity))) };
+  }
+
+  private cityPoints() {
+    this.cities ??= this.prisma.city.findMany({ select: { id: true, lat: true, lng: true } }).catch((error) => {
+      this.cities = undefined;
+      throw error;
+    });
+    return this.cities;
+  }
+
+  // The deck rule of `myTrip` (the one function the deck, every swipe and every join check use), and how far a card's destination is from mine.
+  // requireCompleteProfile has checked the gender, which is why deckWhere may take it as set.
+  private async deckRule(myTrip: DeckTrip, me: Pick<User, 'id' | 'gender'>) {
+    const cities = await this.cityPoints();
+    const mine = cities.find((city) => city.id === myTrip.destCityId);
+    return {
+      where: deckWhere(myTrip, me as { id: string; gender: Gender }, nearbyCityIds(cities, myTrip.destCityId)),
+      // Whole km from my destination; null for the same city.
+      kmTo: (city: CityPoint) => {
+        const km = mine && mine.id !== city.id ? distanceKm(mine, city) : null;
+        return km === null ? null : Math.round(km);
+      },
+    };
   }
 
   private async requireOpenOwnTrip(userId: string, tripId: string) {
@@ -294,7 +327,7 @@ export class TripsService {
   }
 
   // Never add phone or any swipe information here: numbers are shared only per match.
-  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null, group: GroupCard | null, inCommonCount: number) {
+  private async toCard(trip: Prisma.TripGetPayload<{ include: typeof cardInclude }>, rating: Rating | null, group: GroupCard | null, inCommonCount: number, distanceKm: number | null) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -302,12 +335,15 @@ export class TripsService {
       dateFrom: isoDate(trip.dateFrom),
       dateTo: isoDate(trip.dateTo),
       dateFlex: trip.dateFlex,
+      includeNearby: trip.includeNearby,
       mode: trip.mode,
       lookingFor: trip.lookingFor,
       note: trip.note,
       group,
       // Viewer-specific, so it sits next to the owner card, which the host also gets for join requests.
       inCommon: inCommonCount,
+      // Whole km from the viewer's destination to this one; null for the same city.
+      distanceKm,
       owner: await ownerCard(this.storage, trip.owner, rating),
     };
   }
@@ -337,6 +373,7 @@ export class TripsService {
       dateFrom: isoDate(trip.dateFrom),
       dateTo: isoDate(trip.dateTo),
       dateFlex: trip.dateFlex,
+      includeNearby: trip.includeNearby,
       mode: trip.mode,
       lookingFor: trip.lookingFor,
       note: trip.note,

@@ -239,6 +239,7 @@ export class RequestsService {
         dateFrom: isoDate(request.trip.dateFrom),
         dateTo: isoDate(request.trip.dateTo),
         dateFlex: request.trip.dateFlex,
+        includeNearby: request.trip.includeNearby,
         mode: request.trip.mode,
       },
       // A deleted account has had its profile wiped: name, age, gender and photo come out null.

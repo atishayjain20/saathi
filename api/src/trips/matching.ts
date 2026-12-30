@@ -24,16 +24,24 @@ export const ownerVisibleTo = (viewerId: string): Prisma.UserWhereInput => ({
 
 // Which trips may be shown to, liked by, matched with or asked to join by the owner `me` of `myTrip` (rules 1-4 of the deck rule).
 // The deck and every swipe check use this one function, so they cannot drift. Rule 5 (not swiped yet) is the deck listing's own filter.
+// `nearbyIds` are the cities within 50 km of my destination (nearbyCityIds); the caller loads them, so this stays a pure function.
 export const deckWhere = (
-  myTrip: Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor'>,
+  myTrip: Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor' | 'includeNearby'>,
   me: { id: string; gender: Gender },
+  nearbyIds: number[],
   now = new Date(),
 ): Prisma.TripWhereInput => {
   const today = toDate(todayIST(now));
+  // Same destination from any starting city (founder decision, 2026-12-24): travellers meet at the destination.
+  // A nearby destination (founder decision, 2026-12-30) needs the switch on in both trips, so the rule is the same from either side.
+  // It is under AND, not OR, because the deck listing has an OR of its own.
+  // shortcut: the trip index leads with sourceCityId, so this filter scans more rows; add a destCityId index when trips grow.
+  const destination: Prisma.TripWhereInput =
+    myTrip.includeNearby && nearbyIds.length > 0
+      ? { AND: { OR: [{ destCityId: myTrip.destCityId }, { includeNearby: true, destCityId: { in: nearbyIds } }] } }
+      : { destCityId: myTrip.destCityId };
   return {
-    // Same destination from any starting city (founder decision, 2026-12-24): travellers meet at the destination.
-    // shortcut: the trip index leads with sourceCityId, so this filter scans more rows; add a destCityId index when trips grow.
-    destCityId: myTrip.destCityId,
+    ...destination,
     status: 'OPEN',
     ownerId: { not: me.id },
     // Dates overlap, and the trip has not ended yet.
@@ -73,6 +81,7 @@ const SINGLE_CHOICES = ['travelStyle', 'sleepHabit', 'smoking', 'drinking'] as c
 export const inCommon = (a: Traits, b: Traits) =>
   a.interests.filter((interest) => b.interests.includes(interest)).length + SINGLE_CHOICES.filter((key) => a[key] !== null && a[key] === b[key]).length;
 
-// Deck order: more in common first, then the earlier trip, then id (so the cursor is stable).
-export const deckOrder = (x: { inCommon: number; dateFrom: Date; id: string }, y: typeof x) =>
+// Deck order: the same destination before a nearby one, then more in common, then the earlier trip, then id (so the cursor is stable).
+export const deckOrder = (x: { nearby: boolean; inCommon: number; dateFrom: Date; id: string }, y: typeof x) =>
+  Number(x.nearby) - Number(y.nearby) ||
   y.inCommon - x.inCommon || x.dateFrom.getTime() - y.dateFrom.getTime() || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);

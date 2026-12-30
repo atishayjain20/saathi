@@ -5,6 +5,14 @@ const USER_ID = 'user-1';
 // 2026-12-12 15:30 in India.
 const NOW = new Date('2026-12-12T10:00:00Z');
 
+// The cities table as the matching code loads it: coordinates as in the seed list. Jaipur is far from the rest; Kullu and Kasol are near Manali; Shimla is not.
+const JAIPUR = { id: 1, name: 'Jaipur', state: 'Rajasthan', lat: 26.9124, lng: 75.7873 };
+const MANALI = { id: 2, name: 'Manali', state: 'Himachal Pradesh', lat: 32.2396, lng: 77.1887 };
+const KULLU = { id: 6, name: 'Kullu', state: 'Himachal Pradesh', lat: 31.9592, lng: 77.1089 };
+const KASOL = { id: 7, name: 'Kasol', state: 'Himachal Pradesh', lat: 32.01, lng: 77.315 };
+const SHIMLA = { id: 8, name: 'Shimla', state: 'Himachal Pradesh', lat: 31.1048, lng: 77.1734 };
+const CITIES = [JAIPUR, MANALI, KULLU, KASOL, SHIMLA];
+
 const completeUser = (overrides = {}) => ({
   id: USER_ID,
   name: 'Asha',
@@ -34,7 +42,7 @@ const dto = (overrides = {}) => ({
 function setup(user = completeUser() as object | null) {
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(user) },
-    city: { count: jest.fn().mockResolvedValue(2) },
+    city: { count: jest.fn().mockResolvedValue(2), findMany: jest.fn().mockResolvedValue(CITIES) },
     trip: {
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn().mockImplementation(({ data }) =>
@@ -82,6 +90,20 @@ describe('TripsService.create', () => {
       status: 'OPEN',
     });
     expect(prisma.trip.create.mock.calls[0][0].data).toMatchObject({ ownerId: USER_ID, note: 'Window seat please' });
+  });
+
+  it('makes a trip without includeNearby an "also nearby" one, in the stored row and in the answer', async () => {
+    const { service, prisma } = setup();
+    const view = await service.create(USER_ID, dto());
+    expect(prisma.trip.create.mock.calls[0][0].data.includeNearby).toBe(true);
+    expect(view.includeNearby).toBe(true);
+  });
+
+  it.each([true, false])('stores and returns includeNearby %s', async (includeNearby) => {
+    const { service, prisma } = setup();
+    const view = await service.create(USER_ID, dto({ includeNearby }));
+    expect(prisma.trip.create.mock.calls[0][0].data.includeNearby).toBe(includeNearby);
+    expect(view.includeNearby).toBe(includeNearby);
   });
 
   it('stores an empty note as null', async () => {
@@ -261,6 +283,7 @@ const farTrip = (overrides = {}) => ({
   destCityId: 2,
   dateFrom: new Date('2026-12-20T00:00:00Z'),
   dateTo: new Date('2026-12-25T00:00:00Z'),
+  includeNearby: true,
   lookingFor: 'ANY',
   ...overrides,
 });
@@ -271,11 +294,14 @@ const targetRow = (overrides = {}) => ({
   dateFrom: new Date('2026-12-21T00:00:00Z'),
   dateTo: new Date('2026-12-23T00:00:00Z'),
   dateFlex: 'WEEKENDS',
+  includeNearby: true,
   mode: 'BUS',
   lookingFor: 'ANY',
   note: null,
-  sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
-  destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+  sourceCityId: 1,
+  sourceCity: JAIPUR,
+  destCityId: 2,
+  destCity: MANALI,
   owner: {
     id: 'owner-1',
     phone: '+919999999999',
@@ -357,7 +383,8 @@ describe('TripsService.deck', () => {
     expect(args.orderBy).toEqual([{ dateFrom: 'asc' }, { id: 'asc' }]);
     // The deck is ranked in memory over the first 300 eligible trips, so there is no cursor filter in the query.
     expect(args.take).toBe(300);
-    expect(args.where).not.toHaveProperty('AND');
+    // Manali, with Kullu and Kasol within 50 km, and the same switch on the other trip.
+    expect(args.where.AND).toEqual({ OR: [{ destCityId: 2 }, { includeNearby: true, destCityId: { in: [6, 7] } }] });
   });
 
   it('answers 400 for an unknown cursor', async () => {
@@ -431,7 +458,7 @@ describe('TripsService.deck', () => {
       await service.deck(USER_ID, 'trip-m', { after: 't01' });
       expect(prisma.trip.findFirst.mock.calls[1][0]).toEqual({
         where: { id: 't01' },
-        select: { id: true, dateFrom: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
+        select: { id: true, dateFrom: true, destCityId: true, owner: { select: { interests: true, travelStyle: true, sleepHabit: true, smoking: true, drinking: true } } },
       });
     });
   });
@@ -450,10 +477,12 @@ describe('TripsService.deck', () => {
       dateFrom: '2026-12-21',
       dateTo: '2026-12-23',
       dateFlex: 'WEEKENDS',
+      includeNearby: true,
       mode: 'BUS',
       lookingFor: 'ANY',
       note: null,
       group: null,
+      distanceKm: null, // the same city
       inCommon: 3, // two interests and the smoking choice
       owner: {
         id: 'owner-1',
@@ -479,6 +508,146 @@ describe('TripsService.deck', () => {
     expect(JSON.stringify(result)).not.toContain('meera.travels');
     expect(JSON.stringify(result)).not.toMatch(/phone|\+91|swipe|like/i);
     expect(storage.createViewUrl).toHaveBeenCalledWith('photos/o', '"e"');
+  });
+});
+
+describe('TripsService.deck: nearby destinations', () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 11, 20 + n));
+  // `shared` is how many of the viewer's two interests the owner has.
+  const row = (id: string, destCity: { id: number }, { shared = 0, from = 0 } = {}) =>
+    targetRow({ id, ownerId: `o-${id}`, destCity, destCityId: destCity.id, dateFrom: day(from), owner: { ...targetRow().owner, id: `o-${id}`, interests: ['TREKKING', 'FOOD'].slice(0, shared), travelStyle: null, smoking: null } });
+
+  // My trip is to Manali. findFirst answers my trip, or a cursor trip by its id.
+  function nearbySetup(rows: ReturnType<typeof row>[], myTrip = farTrip()) {
+    const ctx = swipeSetup({ me: completeUser({ interests: ['TREKKING', 'FOOD'] }), myTrip });
+    ctx.prisma.trip.findMany.mockResolvedValue(rows);
+    ctx.prisma.trip.findFirst = jest.fn().mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(where.id === 'trip-m' ? myTrip : (rows.find((r) => r.id === where.id) ?? null)));
+    return ctx;
+  }
+
+  it('shows the same destination first, then the nearby ones, whatever they have in common or when they go', async () => {
+    const { service } = nearbySetup([
+      row('n1', KULLU, { shared: 2, from: 0 }),
+      row('n2', KASOL, { shared: 2, from: 0 }),
+      row('s1', MANALI, { shared: 0, from: 9 }),
+      row('s2', MANALI, { shared: 1, from: 5 }),
+    ]);
+
+    const { items } = await service.deck(USER_ID, 'trip-m', {});
+
+    expect(items.map((item) => item.id)).toEqual(['s2', 's1', 'n1', 'n2']);
+  });
+
+  it('puts distanceKm on each card: null for the same city, else the straight-line distance rounded to a whole km', async () => {
+    const { service } = nearbySetup([row('s', MANALI), row('n1', KULLU, { from: 1 }), row('n2', KASOL, { from: 2 })]);
+
+    const { items } = await service.deck(USER_ID, 'trip-m', {});
+
+    expect(items.map((item) => [item.id, item.distanceKm])).toEqual([['s', null], ['n1', 32], ['n2', 28]]);
+    expect(items.map((item) => item.destCity)).toEqual([
+      { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+      { id: 6, name: 'Kullu', state: 'Himachal Pradesh' },
+      { id: 7, name: 'Kasol', state: 'Himachal Pradesh' },
+    ]);
+  });
+
+  it('loads the 156 cities once for all decks and swipes, with only the id and coordinates', async () => {
+    const { service, prisma } = nearbySetup([row('trip-t', MANALI)]);
+    await service.deck(USER_ID, 'trip-m', {});
+    await service.deck(USER_ID, 'trip-m', {});
+    await service.swipe(USER_ID, 'trip-m', swipeDto({ action: 'PASS' }));
+    expect(prisma.city.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.city.findMany).toHaveBeenCalledWith({ select: { id: true, lat: true, lng: true } });
+  });
+
+  it('tries the load again after it failed, instead of caching the failure', async () => {
+    const { service, prisma } = nearbySetup([row('s', MANALI)]);
+    prisma.city.findMany.mockRejectedValueOnce(new Error('db down')).mockResolvedValue(CITIES);
+    await expect(service.deck(USER_ID, 'trip-m', {})).rejects.toThrow('db down');
+    await expect(service.deck(USER_ID, 'trip-m', {})).resolves.toBeDefined();
+  });
+
+  it('asks for the same city only when my switch is off, and when my destination has no coordinates or nothing near it', async () => {
+    for (const { myTrip, cities } of [
+      { myTrip: farTrip({ includeNearby: false }), cities: CITIES },
+      { myTrip: farTrip(), cities: CITIES.map((city) => (city.id === 2 ? { ...city, lat: null, lng: null } : city)) },
+      { myTrip: farTrip({ destCityId: 8 }), cities: CITIES }, // Shimla
+    ]) {
+      const { service, prisma } = nearbySetup([row('s', MANALI)], myTrip);
+      prisma.city.findMany.mockResolvedValue(cities);
+      await service.deck(USER_ID, 'trip-m', {});
+      const where = prisma.trip.findMany.mock.calls[0][0].where;
+      expect(where.destCityId).toBe(myTrip.destCityId);
+      expect(where).not.toHaveProperty('AND');
+    }
+  });
+
+  describe('paging across the boundary between the same city and nearby ones', () => {
+    // 21 trips to Manali and 25 nearby: the first page is all Manali but one, the second page crosses to Kullu and Kasol.
+    const same = Array.from({ length: 21 }, (_, i) => row(`s${String(i).padStart(2, '0')}`, MANALI, { shared: i % 3, from: i % 7 }));
+    const near = Array.from({ length: 25 }, (_, i) => row(`n${String(i).padStart(2, '0')}`, i % 2 ? KASOL : KULLU, { shared: i % 3, from: i % 7 }));
+    const inOrder = (rows: typeof same, nearby: boolean) => rows.map((r) => ({ id: r.id, nearby, score: r.owner.interests.length, date: r.dateFrom.getTime() })).sort((a, b) => b.score - a.score || a.date - b.date || (a.id < b.id ? -1 : 1));
+    const expectedOrder = [...inOrder(same, false), ...inOrder(near, true)].map((card) => card.id);
+    const rows = [...near, ...same].sort((a, b) => a.dateFrom.getTime() - b.dateFrom.getTime() || (a.id < b.id ? -1 : 1));
+
+    it('lists every card once, in order, page after page', async () => {
+      const { service } = nearbySetup(rows);
+      const seen: string[] = [];
+      let after: string | undefined;
+      let hasMore = true;
+      while (hasMore) {
+        const page = await service.deck(USER_ID, 'trip-m', { after });
+        seen.push(...page.items.map((item) => item.id));
+        hasMore = page.hasMore;
+        after = page.items.at(-1)?.id;
+      }
+      expect(seen).toEqual(expectedOrder);
+    });
+
+    it('goes on with the first nearby card after the last card of the same city, and with a same-city card before it', async () => {
+      const { service } = nearbySetup(rows);
+      const lastSame = expectedOrder[20];
+      const afterLastSame = await service.deck(USER_ID, 'trip-m', { after: lastSame });
+      expect(afterLastSame.items.map((item) => item.id)).toEqual(expectedOrder.slice(21, 41));
+      expect(afterLastSame.items[0].distanceKm).not.toBeNull();
+      const beforeBoundary = await service.deck(USER_ID, 'trip-m', { after: expectedOrder[19] });
+      expect(beforeBoundary.items.map((item) => item.id)).toEqual(expectedOrder.slice(20, 40));
+      expect(beforeBoundary.items[0].distanceKm).toBeNull();
+    });
+
+    it('keeps its place when the cursor card has left the list, on either side of the boundary', async () => {
+      const { service, prisma } = nearbySetup(rows);
+      for (const cursor of [expectedOrder[20], expectedOrder[30]]) {
+        const index = expectedOrder.indexOf(cursor);
+        prisma.trip.findMany.mockResolvedValue(rows.filter((r) => expectedOrder.indexOf(r.id) > index));
+        const page = await service.deck(USER_ID, 'trip-m', { after: cursor });
+        expect(page.items.map((item) => item.id)).toEqual(expectedOrder.slice(index + 1, index + 21));
+      }
+    });
+  });
+
+  it('every deck check uses the nearby rule: the swipe re-check, the join request and the undo', async () => {
+    const nearbyRule = { OR: [{ destCityId: 2 }, { includeNearby: true, destCityId: { in: [6, 7] } }] };
+
+    const swipe = swipeSetup();
+    await swipe.service.swipe(USER_ID, 'trip-m', swipeDto());
+    expect(swipe.prisma.trip.findFirst.mock.calls[1][0].where.AND).toEqual(nearbyRule);
+
+    const join = groupSetup({ me: completeUser({ verificationStatus: 'APPROVED' }), target: groupTrip() });
+    await join.service.requestJoin(USER_ID, 'trip-m', { targetTripId: 'trip-t' });
+    expect(join.trip.findFirst.mock.calls[1][0].where.AND).toEqual(nearbyRule);
+
+    const undo = swipeSetup();
+    undo.prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'trip-t' });
+    await undo.service.undoPass(USER_ID, 'trip-m');
+    expect(undo.prisma.trip.findFirst.mock.calls[1][0].where.AND).toEqual(nearbyRule);
+  });
+
+  it('a card that comes back by undo carries its distance too', async () => {
+    const { service, prisma } = swipeSetup({ target: row('n', KULLU) });
+    prisma.swipe.findFirst.mockResolvedValue({ targetTripId: 'n' });
+    const { item } = await service.undoPass(USER_ID, 'trip-m');
+    expect(item).toMatchObject({ id: 'n', includeNearby: true, distanceKm: 32 });
   });
 });
 
@@ -857,7 +1026,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
 
   it('my trips: a group trip shows its member and request counts, a solo trip and a new trip show group null; no count query without a group trip', async () => {
     const { service, prisma, tripMember } = groupSetup();
-    const row = (id: string, isGroup: boolean) => ({ id, isGroup, dateFlex: isGroup ? 'ANYTIME' : 'WEEKENDS', status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
+    const row = (id: string, isGroup: boolean) => ({ id, isGroup, dateFlex: isGroup ? 'ANYTIME' : 'WEEKENDS', includeNearby: !isGroup, status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
     prisma.trip.findMany.mockResolvedValue([row('g', true), row('s', false)]);
     tripMember.groupBy.mockResolvedValue([
       { tripId: 'g', status: 'MEMBER', _count: { _all: 3 } },
@@ -868,6 +1037,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
 
     expect(trips.map((trip) => trip.group)).toEqual([{ memberCount: 3, pendingCount: 2 }, null]);
     expect(trips.map((trip) => trip.dateFlex)).toEqual(['ANYTIME', 'WEEKENDS']);
+    expect(trips.map((trip) => trip.includeNearby)).toEqual([false, true]);
 
     tripMember.groupBy.mockClear();
     prisma.trip.findMany.mockResolvedValue([row('s', false)]);

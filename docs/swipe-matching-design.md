@@ -77,6 +77,7 @@ Response 200:
       "sourceCity": { "id": 1, "name": "Jaipur", "state": "Rajasthan" },
       "destCity": { "id": 2, "name": "Manali", "state": "Himachal Pradesh" },
       "dateFrom": "2027-01-20", "dateTo": "2027-01-24",
+      "includeNearby": true, "distanceKm": null,
       "mode": "BUS", "lookingFor": "WOMEN", "note": "text or null",
       "owner": {
         "id": "user uuid", "name": "Asha", "age": 27, "gender": "FEMALE",
@@ -91,18 +92,21 @@ Response 200:
 ```
 
 - Same card fields as today's search item (`trips.service.ts:102-124`) plus `owner.bio`. Never a phone, never any swipe or like information.
-- Page size 20. Order `inCommon desc, dateFrom asc, id asc`, where `inCommon` counts shared interests plus each of travel style, sleep habit, smoking and drinking set to the same value. Up to 300 eligible trips are ranked in memory (shortcut: beyond 300 unswiped trips, move the score into SQL); the cursor carries the score of the last card. Paging is keyset: `after` is the id of the last item the client holds; the server looks up that trip and returns items after its `(dateFrom, id)` (same cursor pattern as `listMessages`, `requests.service.ts:146-152`). Keyset, not page numbers, because swiped cards leave the result set and page offsets would skip cards. The card view simply refetches without `after` when its stack runs low.
+- Page size 20. Order `sameDestination first, inCommon desc, dateFrom asc, id asc`: trips to my own destination come before trips to a nearby one (see rule 1), then more in common, then the earlier trip. `inCommon` counts shared interests plus each of travel style, sleep habit, smoking and drinking set to the same value. Up to 300 eligible trips are ranked in memory (shortcut: beyond 300 unswiped trips, move the score into SQL; the 300 are taken by date over the same-city and nearby trips together, so a very busy deck can push a late same-city trip out of the ranked set); the cursor carries the score and the same-destination flag of the last card. Paging is keyset: `after` is the id of the last item the client holds; the server looks up that trip and works out its place again from its own trip and owner, `(nearby, inCommon, dateFrom, id)`, where `nearby` is true when its destination city is not mine, so the cursor works across the boundary between same-city and nearby cards and also after the cursor card has left the deck (same cursor pattern as `listMessages`, `requests.service.ts:146-152`). Keyset, not page numbers, because swiped cards leave the result set and page offsets would skip cards. The card view simply refetches without `after` when its stack runs low.
+- `distanceKm`: `null` for a trip to my own destination; otherwise the straight-line distance between the two destination cities, rounded to a whole km (the card reads "Kasol · 28 km from Manali"). `includeNearby` is the trip's own switch.
 - Errors: 403 `Complete your profile first`; 404 `Trip not found` (not my trip, or unknown); 400 `This trip is no longer open` (my trip closed or ended); 400 `Unknown trip` (cursor id does not exist).
 
-**Deck rule** (one function, `deckWhere(myTrip, me)` in `api/src/trips/matching.ts`, so the deck and the swipe checks cannot drift). Trip T is in the deck of my trip M when:
+**Deck rule** (one function, `deckWhere(myTrip, me, nearbyIds)` in `api/src/trips/matching.ts`, so the deck and the swipe checks cannot drift). Trip T is in the deck of my trip M when:
 
-1. T has M's source and destination city.
+1. T has M's destination city, from any starting city, or T has a nearby destination: both M and T have `includeNearby` on, and T's destination city is within 50 km (straight-line, haversine) of M's. The rule is symmetric, so if either trip has the switch off, only the same city matches. A city without coordinates has no nearby cities. The caller loads the cities (id, lat, lng) once per process, `nearbyCityIds` in `api/src/trips/nearby.ts` picks the ids within 50 km of M's destination, and `deckWhere` adds `AND: { OR: [{ destCityId: M.destCityId }, { includeNearby: true, destCityId: { in: nearbyIds } }] }`. When M's switch is off or nothing is near, it is the plain `destCityId` equality.
 2. T overlaps M's dates, and T has not ended (`dateTo >= today IST`).
 3. Two-way gender rule: T's `lookingFor` allows my gender, and M's `lookingFor` allows T's owner's gender (`lookingForsAllowing`, `gendersAllowedBy`; "Other" matches only "Any"). M's `lookingFor` replaces the search query's preference.
 4. T is open, T is not mine, the owner passes `ownerVisibleTo(me)` (not banned, not deleted, no block either way, `matching.ts:18-22`).
 5. Deck listing only: I have no swipe from M on T (`swipesReceived: { none: { tripId: M.id } }`).
 
 `Trip.dateFlex` (FIXED, WEEKENDS, ANYTIME) does not change this rule: rule 2 is plain date-range overlap for all three, and a WEEKENDS trip is matched like an ANYTIME one. The value is only returned on cards and trip views, so the app can label the dates.
+
+`Trip.includeNearby` (default true) is part of rule 1 and is returned on every trip view (the trip, my trips, cards, request items and group items), so the app can show the switch.
 
 A pass is per deck: a trip passed from my trip M can still appear in the deck of my other trip M2 (rare: two of my own overlapping trips on one route).
 
@@ -220,10 +224,10 @@ API e2e (Supertest, real Postgres; new `api/test/swipes.e2e-spec.ts`, adapt `req
 
 Deck
 1. 401 without login; 403 incomplete profile; 404 for another user's or an unknown trip; 400 for my closed or ended trip.
-2. Shows only the same destination (any starting city; changed 2026-12-24), overlapping dates, open and not ended, not mine; hides banned, deleted, and blocked (either way) owners.
+2. Shows only the same destination (any starting city; changed 2026-12-24) or a nearby one (within 50 km, switch on in both trips; changed 2026-12-30), overlapping dates, open and not ended, not mine; hides banned, deleted, and blocked (either way) owners.
 3. Two-way gender rule: a man does not see a women-only trip, and a woman's women-only trip does not show men; "Other" sees and is seen only with `ANY`.
 4. Hides trips I liked or passed from this trip; a pass from trip M still shows in the deck of my trip M2.
-5. Keyset paging: 25 matching trips, swipe 5 from page 1, `after` = last held id returns the rest with no gap and no duplicate; 400 for an unknown cursor.
+5. Keyset paging: 25 matching trips, swipe 5 from page 1, `after` = last held id returns the rest with no gap and no duplicate; 400 for an unknown cursor. Also across the boundary between same-city and nearby cards (`api/test/nearby.e2e-spec.ts`).
 6. Payload keys are exactly the contract set (section 4.1): no phone, no like or swipe field.
 
 Swipe

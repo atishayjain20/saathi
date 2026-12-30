@@ -44,6 +44,7 @@ const requestRow = (overrides = {}) => ({
     dateFrom: new Date('2026-12-20T00:00:00Z'),
     dateTo: new Date('2026-12-25T00:00:00Z'),
     dateFlex: 'ANYTIME',
+    includeNearby: false,
     mode: 'BUS',
   },
   fromUser: userRow(ME, { gender: 'MALE', phone: '+919111111111' }),
@@ -213,6 +214,7 @@ describe('RequestsService.get: phone visibility', () => {
       dateFrom: '2026-12-20',
       dateTo: '2026-12-25',
       dateFlex: 'ANYTIME',
+      includeNearby: false,
       mode: 'BUS',
     });
     expect(JSON.stringify(view)).not.toContain('"phone"');
