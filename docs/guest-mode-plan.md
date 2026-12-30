@@ -12,7 +12,7 @@ How we read it:
 - Guest trips live only on the device, in `localStorage`. The server never sees them until the person logs in.
 - Find (the swipe deck and likes), Chats, a chat, notifications, profile, ID check, settings and admin still need login. A guest who opens one is sent to Login with a short message, and comes back to that page after logging in.
 - After login, guest trips move into the account automatically (one `POST /trips` each, then removed from the device).
-- Guests never see other people's profiles or trips.
+- ~~Guests never see other people's profiles or trips.~~ Replaced by BR-20d (browse without a trip): a guest sees limited cards only (destination, dates, travel mode, first name and age; no id, photo or bio), and never Women-only, Men-only or group trips. Profiles stay hidden.
 - **No API change is needed.** `GET /cities` is already public (`api/src/cities/cities.controller.ts:13`, `@Public()`), so the city picker works for guests.
 
 ### What the code changes in that reading

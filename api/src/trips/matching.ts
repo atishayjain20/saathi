@@ -15,6 +15,10 @@ export const lookingForsAllowing = (gender: Gender) =>
 export const gendersAllowedBy = (lookingFor: LookingFor) =>
   Object.values(Gender).filter((gender) => lookingForAllows(lookingFor, gender));
 
+// The viewer of the logged-out browse list (BR-20d). Gender Other is accepted only by Any trips, so Women-only and Men-only trips stay hidden.
+// The nil id owns no trip and has no block rows, so deckWhere's own-trip and block rules match nothing.
+export const ANONYMOUS_VIEWER = { id: '00000000-0000-0000-0000-000000000000', gender: Gender.OTHER };
+
 // Owners a viewer may see trips of: not banned, not deleted, no block in either direction.
 export const ownerVisibleTo = (viewerId: string): Prisma.UserWhereInput => ({
   bannedAt: null,

@@ -1,6 +1,8 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUserId } from '../auth/current-user.decorator';
-import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
+import { Public } from '../auth/public.decorator';
+import { BrowseMemberQueryDto, BrowseQueryDto, CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { TripsService } from './trips.service';
 
 @Controller('trips')
@@ -15,6 +17,21 @@ export class TripsController {
   @Get('mine')
   mine(@CurrentUserId() userId: string) {
     return this.trips.mine(userId);
+  }
+
+  // Browse is declared before the `:id` routes. A member sees full cards of one destination, without a trip of their own (BR-20d).
+  @Get('browse')
+  browse(@CurrentUserId() userId: string, @Query() query: BrowseMemberQueryDto) {
+    return this.trips.browse(userId, query);
+  }
+
+  // Logged-out visitors get limited cards. Public, so it has its own per-IP limit and a short cache.
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'public, max-age=60')
+  @Get('browse/public')
+  browsePublic(@Query() query: BrowseQueryDto) {
+    return this.trips.browsePublic(query);
   }
 
   @Get(':id/deck')

@@ -1,5 +1,5 @@
 import { DateFlex, LookingFor, SwipeAction, TripMode } from '@prisma/client';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { IsDateOnly, Optional, trim } from '../common/validation';
 
@@ -42,6 +42,29 @@ export class CreateTripDto {
 }
 
 export class DeckQueryDto {
+  // The id of the last card the client holds.
+  @Optional()
+  @IsUUID()
+  after?: string;
+}
+
+// The filter of the logged-out browse list: a destination, and optionally a date range (both dates or neither; the service checks that).
+export class BrowseQueryDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  destCityId: number;
+
+  @Optional()
+  @IsDateOnly()
+  dateFrom?: string;
+
+  @Optional()
+  @IsDateOnly()
+  dateTo?: string;
+}
+
+export class BrowseMemberQueryDto extends BrowseQueryDto {
   // The id of the last card the client holds.
   @Optional()
   @IsUUID()

@@ -8,11 +8,12 @@ import { firstName, PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
+import { ageOn } from '../users/age';
 import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, hasWeekend, shortDate, startOfTodayIST, toDate, todayIST } from './dates';
-import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
-import { deckOrder, deckWhere, inCommon } from './matching';
+import { BrowseMemberQueryDto, BrowseQueryDto, CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
+import { ANONYMOUS_VIEWER, deckOrder, deckWhere, inCommon } from './matching';
 import { CityPoint, distanceKm, nearbyCityIds } from './nearby';
 import { cityView, ownerCard } from './owner-card';
 
@@ -255,6 +256,58 @@ export class TripsService {
       items: await Promise.all(page.map((card) => this.toCard(card.row, ratings.get(card.row.ownerId) ?? null, groups.get(card.id) ?? null, card.inCommon, kmTo(card.row.destCity)))),
       hasMore: rest.length > PAGE_SIZE,
     };
+  }
+
+  // Browse without a trip (BR-20d): the deck rule of a pretend trip to one destination, Any as the viewer's preference (so only the viewer's own gender is checked).
+  // Nothing is hidden by swipes, and a like still goes through swipe() once the viewer has a trip of their own.
+  async browse(userId: string, query: BrowseMemberQueryDto) {
+    const me = await this.requireCompleteProfile(userId);
+    const { where: deckRule } = await this.deckRule(this.browseTrip(query), me);
+    const cursor = query.after ? await this.prisma.trip.findFirst({ where: { id: query.after }, select: { id: true, dateFrom: true } }) : null;
+    if (query.after && !cursor) throw new BadRequestException('Unknown trip');
+    const rows = await this.prisma.trip.findMany({
+      where: { AND: [deckRule, cursor ? { OR: [{ dateFrom: { gt: cursor.dateFrom } }, { dateFrom: cursor.dateFrom, id: { gt: cursor.id } }] } : {}] },
+      include: cardInclude,
+      orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
+      take: PAGE_SIZE + 1,
+    });
+    const page = rows.slice(0, PAGE_SIZE);
+    const ratings = await this.reviews.ratingsFor(page.map((row) => row.ownerId));
+    const groups = await this.groupCardsOf(page);
+    return {
+      items: await Promise.all(page.map((row) => this.toCard(row, ratings.get(row.ownerId) ?? null, groups.get(row.id) ?? null, inCommon(me, row.owner), null))),
+      hasMore: rows.length > PAGE_SIZE,
+    };
+  }
+
+  // The logged-out list: Any trips only, solo trips only, and a limited card with no id, photo or bio. The first PAGE_SIZE, no paging.
+  async browsePublic(query: BrowseQueryDto) {
+    const { where: deckRule } = await this.deckRule(this.browseTrip(query), ANONYMOUS_VIEWER);
+    const rows = await this.prisma.trip.findMany({
+      where: { ...deckRule, isGroup: false },
+      select: { dateFrom: true, dateTo: true, dateFlex: true, mode: true, destCity: { select: { name: true, state: true } }, owner: { select: { name: true, dob: true } } },
+      orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
+      take: PAGE_SIZE + 1,
+    });
+    return {
+      items: rows.slice(0, PAGE_SIZE).map((row) => ({
+        destCity: row.destCity,
+        dateFrom: isoDate(row.dateFrom),
+        dateTo: isoDate(row.dateTo),
+        dateFlex: row.dateFlex,
+        mode: row.mode,
+        owner: { firstName: firstName(row.owner.name), age: row.owner.dob ? ageOn(row.owner.dob) : null },
+      })),
+      hasMore: rows.length > PAGE_SIZE,
+    };
+  }
+
+  // The pretend trip of a browse: this destination, any gender, and the given dates (or from today for a year).
+  private browseTrip({ destCityId, dateFrom, dateTo }: BrowseQueryDto): DeckTrip {
+    if ((dateFrom === undefined) !== (dateTo === undefined)) throw new BadRequestException('Give both dates or neither');
+    if (dateFrom !== undefined && dateTo! < dateFrom) throw new BadRequestException('dateTo must not be before dateFrom');
+    const today = todayIST();
+    return { destCityId, includeNearby: false, lookingFor: 'ANY', dateFrom: toDate(dateFrom ?? today), dateTo: toDate(dateTo ?? addDays(today, MAX_DAYS_AHEAD)) };
   }
 
   async swipe(userId: string, tripId: string, dto: SwipeDto) {

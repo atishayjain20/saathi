@@ -1,4 +1,4 @@
-import { deckOrder, deckWhere, gendersAllowedBy, inCommon, lookingForAllows, lookingForsAllowing } from './matching';
+import { ANONYMOUS_VIEWER, deckOrder, deckWhere, gendersAllowedBy, inCommon, lookingForAllows, lookingForsAllowing } from './matching';
 
 type Gender = 'MALE' | 'FEMALE' | 'OTHER';
 type LookingFor = 'ANY' | 'WOMEN' | 'MEN';
@@ -198,6 +198,20 @@ describe('deckWhere', () => {
     expect(where.lookingFor).toEqual({ in: ['ANY'] });
     expect((where.owner as { gender: unknown }).gender).toEqual({ in: ['MALE', 'FEMALE', 'OTHER'] });
     expect((deckWhere({ ...myTrip, lookingFor: 'MEN' }, other, []).owner as { gender: unknown }).gender).toEqual({ in: ['MALE'] });
+  });
+});
+
+describe('ANONYMOUS_VIEWER (the logged-out browse list)', () => {
+  const where = deckWhere({ destCityId: 2, dateFrom: new Date('2026-12-20T00:00:00Z'), dateTo: new Date('2026-12-25T00:00:00Z'), lookingFor: 'ANY', includeNearby: false }, ANONYMOUS_VIEWER, []);
+
+  it('is a gender-Other viewer, so only Any trips accept them (Women-only and Men-only stay hidden)', () => {
+    expect(ANONYMOUS_VIEWER.gender).toBe('OTHER');
+    expect(where.lookingFor).toEqual({ in: ['ANY'] });
+  });
+
+  it('owns no trip and has no block rows: the id is the nil UUID', () => {
+    expect(ANONYMOUS_VIEWER.id).toBe('00000000-0000-0000-0000-000000000000');
+    expect(where.ownerId).toEqual({ not: ANONYMOUS_VIEWER.id });
   });
 });
 
