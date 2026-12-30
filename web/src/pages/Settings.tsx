@@ -172,7 +172,8 @@ function Notifications() {
       {push.enabled && (
         <>
           <button type="button" className="btn-secondary mt-3 w-full" disabled={testing} onClick={sendTest}>Send a test notification</button>
-          {sent && <p role="status" className="hint">Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings.</p>}
+          {/* Always rendered, so screen readers announce the text when it fills in. */}
+          <p role="status" className="hint">{sent && "Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings."}</p>
           <ErrorList messages={testErrors} />
         </>
       )}

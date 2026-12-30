@@ -125,6 +125,8 @@ describe('Settings', () => {
         localStorage.setItem('saathi.pushEndpoint', ENDPOINT)
       }
 
+      const SENT = "Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings."
+
       it('is hidden while push is off on this device', async () => {
         stubPushBrowser()
         servePush()
@@ -133,10 +135,11 @@ describe('Settings', () => {
         expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument()
       })
 
-      it('is shown while push is on', async () => {
+      it('is shown while push is on, with an empty status area ready for screen readers', async () => {
         pushOn()
         await settingsWith()
         expect(await screen.findByRole('button', { name: BUTTON })).toBeEnabled()
+        expect(screen.getByRole('status')).toHaveTextContent('')
       })
 
       it('posts to /push/test with no body and says it was sent', async () => {
@@ -165,9 +168,9 @@ describe('Settings', () => {
         const button = await screen.findByRole('button', { name: BUTTON })
         await user.click(button)
         expect(await screen.findByRole('alert')).toHaveTextContent('Turn on notifications on this device first')
-        expect(screen.queryByRole('status')).not.toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent('')
         await user.click(button)
-        expect(await screen.findByRole('status')).toBeInTheDocument()
+        await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(SENT))
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       })
 
@@ -183,7 +186,7 @@ describe('Settings', () => {
         expect(button).toBeDisabled()
         finish()
         await vi.waitFor(() => expect(button).toBeEnabled())
-        expect(screen.getByRole('status')).toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent(SENT)
       })
     })
 
