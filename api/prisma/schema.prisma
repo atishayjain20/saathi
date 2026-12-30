@@ -204,6 +204,7 @@ model User {
   groupMessages        GroupMessage[]
   locationShares       LocationShare[]
   planItems            PlanItem[]
+  albumPhotos          AlbumPhoto[]
   expensesPaid         Expense[]
   settlementsPaid      Settlement[]       @relation("SettlementFrom")
   settlementsReceived  Settlement[]       @relation("SettlementTo")
@@ -281,6 +282,7 @@ model Trip {
   groupMessages      GroupMessage[]
   locationShares     LocationShare[]
   planItems          PlanItem[]
+  albumPhotos        AlbumPhoto[]
   expenses           Expense[]
   settlements        Settlement[]
   notifications      Notification[]  @relation("NotificationsOfTrip")
@@ -301,10 +303,14 @@ model Report {
   status         ReportStatus @default(OPEN)
   resolutionNote String?
   resolvedAt     DateTime?
+  // Set when the report is about an album photo. The report outlives the photo (its uploader may delete it).
+  albumPhotoId   String?
+  albumPhoto     AlbumPhoto?  @relation(fields: [albumPhotoId], references: [id], onDelete: SetNull)
   createdAt      DateTime     @default(now())
 
   @@index([status, createdAt])
   @@index([reporterId, createdAt])
+  @@index([albumPhotoId])
 }
 
 model Request {
@@ -328,6 +334,7 @@ model Request {
   reviews           Review[]
   locationShares    LocationShare[]
   planItems         PlanItem[]
+  albumPhotos       AlbumPhoto[]
   expenses          Expense[]
   settlements       Settlement[]
 
@@ -561,6 +568,27 @@ model PlanItem {
   @@index([requestId])
   @@index([tripId])
   @@index([authorId])
+}
+
+// One photo in the trip album of one match (requestId) or one group trip (tripId). Exactly one of the two is set (CHECK in the migration).
+// The file lives in storage under albums/<uploaderId>/. Every user key is Cascade so the demo-profile hard delete keeps working.
+model AlbumPhoto {
+  id         String   @id @default(uuid())
+  requestId  String?
+  request    Request? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  tripId     String?
+  trip       Trip?    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  uploaderId String
+  uploader   User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  // Unique, so one uploaded file is one photo: deleting a photo can never remove the file of another.
+  key        String   @unique
+  etag       String
+  createdAt  DateTime @default(now())
+  reports    Report[]
+
+  @@index([requestId])
+  @@index([tripId])
+  @@index([uploaderId])
 }
 
 // One shared expense in the Kharcha of one match (requestId) or one group trip (tripId). Exactly one of the two is set (CHECK in the migration).

@@ -163,6 +163,7 @@ export class AdminService {
       include: {
         reporter: { select: { id: true, name: true } },
         reported: true,
+        albumPhoto: { select: { key: true, etag: true } },
       },
     });
     return Promise.all(
@@ -171,6 +172,8 @@ export class AdminService {
         reason: report.reason,
         details: report.details,
         createdAt: report.createdAt.toISOString(),
+        // The photo the report is about, if any. Null when it was deleted since or the file changed.
+        albumPhotoUrl: report.albumPhoto ? await this.storage.createViewUrl(report.albumPhoto.key, report.albumPhoto.etag) : null,
         reporter: { id: report.reporter.id, name: report.reporter.name },
         reported: {
           id: report.reported.id,

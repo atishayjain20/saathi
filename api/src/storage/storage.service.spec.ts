@@ -116,7 +116,7 @@ describe('StorageService.assertImageUnchanged', () => {
 });
 
 describe('StorageService.deleteUserFiles', () => {
-  it('lists and deletes everything under photos/, ids/ and selfies/ of the user', async () => {
+  it('lists and deletes everything under photos/, ids/, selfies/ and albums/ of the user', async () => {
     const { service, send } = setup();
     send.mockImplementation((command: { constructor: { name: string }; input: { Prefix?: string } }) =>
       Promise.resolve(command.constructor.name === 'ListObjectsV2Command' ? { Contents: [{ Key: `${command.input.Prefix}a.jpg` }] } : {}),
@@ -126,15 +126,27 @@ describe('StorageService.deleteUserFiles', () => {
 
     const listed = send.mock.calls.filter(([c]) => c.constructor.name === 'ListObjectsV2Command').map(([c]) => c.input.Prefix);
     const deleted = send.mock.calls.filter(([c]) => c.constructor.name === 'DeleteObjectsCommand').flatMap(([c]) => c.input.Delete.Objects.map((o: { Key: string }) => o.Key));
-    expect(listed).toEqual(['photos/user-1/', 'ids/user-1/', 'selfies/user-1/']);
-    expect(deleted).toEqual(['photos/user-1/a.jpg', 'ids/user-1/a.jpg', 'selfies/user-1/a.jpg']);
+    expect(listed).toEqual(['photos/user-1/', 'ids/user-1/', 'selfies/user-1/', 'albums/user-1/']);
+    expect(deleted).toEqual(['photos/user-1/a.jpg', 'ids/user-1/a.jpg', 'selfies/user-1/a.jpg', 'albums/user-1/a.jpg']);
   });
 
   it('keeps going with the other folders when one fails, and never throws', async () => {
     const { service, send } = setup();
     send.mockRejectedValueOnce(new Error('boom')).mockResolvedValue({ Contents: [] });
     await expect(service.deleteUserFiles('user-1')).resolves.toBeUndefined();
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('StorageService.deleteFile', () => {
+  it('deletes the one key, and never throws when storage fails', async () => {
+    const { service, send } = setup();
+    send.mockResolvedValue({});
+    await service.deleteFile('albums/u/a.jpg');
+    expect(send.mock.calls[0][0].input.Delete.Objects).toEqual([{ Key: 'albums/u/a.jpg' }]);
+
+    send.mockRejectedValue(new Error('boom'));
+    await expect(service.deleteFile('albums/u/a.jpg')).resolves.toBeUndefined();
   });
 });
 

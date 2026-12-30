@@ -689,6 +689,7 @@ describe('AdminService.listReports and resolveReport', () => {
         reason: 'SPAM',
         details: 'ads',
         createdAt: '2026-12-11T00:00:00.000Z',
+        albumPhotoUrl: null,
         reporter: { id: 'r1', name: 'Rita' },
         reported: { id: USER_ID, name: 'Asha Rao', photoUrl: 'https://photo', verificationStatus: 'PENDING', bannedAt: null },
       },

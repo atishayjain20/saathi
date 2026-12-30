@@ -11,7 +11,7 @@ export const MAX_SETTLEMENTS = 200;
 
 type Db = Prisma.TransactionClient | PrismaService;
 
-const scopeId = (scope: Scope) => ('requestId' in scope ? scope.requestId : scope.tripId);
+export const scopeId = (scope: Scope) => ('requestId' in scope ? scope.requestId : scope.tripId);
 
 // Expenses and who-owes-whom for one match or one group trip. It reuses the plan's access rules (who may open it, block, leave, ended).
 // Money moves outside the app: a settlement only records that a suggested payment was made.

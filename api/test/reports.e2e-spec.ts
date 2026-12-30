@@ -1,4 +1,4 @@
-import { bearer, createTestApp, login, loginAsAdmin, loginWithCompleteProfile, resetDb, TestContext } from './helpers';
+import { bearer, createTestApp, JPEG_BYTES, login, loginAsAdmin, loginWithCompleteProfile, putObjectDirect, resetDb, TestContext } from './helpers';
 
 describe('reports (e2e)', () => {
   let ctx: TestContext;
@@ -80,6 +80,7 @@ describe('reports (e2e)', () => {
           reason: 'HARASSMENT',
           details: 'Sent abusive messages',
           createdAt: expect.any(String),
+          albumPhotoUrl: null,
           reporter: { id: reporter.user.id, name: null },
           reported: {
             id: reported.user.id,
@@ -91,6 +92,27 @@ describe('reports (e2e)', () => {
         },
       ]);
       expect(JSON.stringify(res.body)).not.toMatch(/\+91/);
+    });
+
+    it('shows the reported album photo with a link, and null once the file is gone', async () => {
+      await resetDb(ctx.prisma);
+      admin = await loginAsAdmin(ctx);
+      const reporter = await login(ctx);
+      const reported = await login(ctx);
+      const city = await ctx.prisma.city.create({ data: { name: 'Jaipur', state: 'X' } });
+      const trip = await ctx.prisma.trip.create({
+        data: { ownerId: reported.user.id, sourceCityId: city.id, destCityId: city.id, dateFrom: new Date(), dateTo: new Date(), mode: 'BUS', lookingFor: 'ANY', isGroup: true },
+      });
+      const key = `albums/${reported.user.id}/${'a'.repeat(8)}-aaaa-aaaa-aaaa-${'a'.repeat(12)}.jpg`;
+      const { ETag } = await putObjectDirect(key, JPEG_BYTES, 'image/jpeg');
+      const photo = await ctx.prisma.albumPhoto.create({ data: { tripId: trip.id, uploaderId: reported.user.id, key, etag: ETag! } });
+      await ctx.prisma.report.create({ data: { reporterId: reporter.user.id, reportedUserId: reported.user.id, reason: 'SPAM', albumPhotoId: photo.id } });
+
+      const shown = await adminGet('/admin/reports').expect(200);
+      expect(shown.body[0].albumPhotoUrl).toEqual(expect.stringContaining(key));
+
+      await ctx.prisma.albumPhoto.update({ where: { id: photo.id }, data: { etag: '"other"' } });
+      expect((await adminGet('/admin/reports').expect(200)).body[0].albumPhotoUrl).toBeNull();
     });
 
     it('filters by status and rejects an unknown status', async () => {

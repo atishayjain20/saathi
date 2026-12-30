@@ -519,6 +519,7 @@ describe('UsersService.deleteAccount', () => {
       message: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
       groupMessage: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       planItem: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      albumPhoto: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       expense: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       tripMember: { updateManyAndReturn: jest.fn().mockResolvedValue([]) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
@@ -693,6 +694,14 @@ describe('UsersService.deleteAccount', () => {
       await service.deleteAccount(USER_ID);
 
       expect(tx.planItem.deleteMany).toHaveBeenCalledWith({ where: { authorId: USER_ID } });
+    });
+
+    it('deletes the album photos the person added', async () => {
+      const { service, tx } = setupDeletion();
+
+      await service.deleteAccount(USER_ID);
+
+      expect(tx.albumPhoto.deleteMany).toHaveBeenCalledWith({ where: { uploaderId: USER_ID } });
     });
 
     it('blanks the description of the expenses they paid and keeps the rows', async () => {

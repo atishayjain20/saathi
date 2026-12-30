@@ -10,7 +10,7 @@ const VIEW_URL_SECONDS = 10 * 60;
 const ADMIN_VIEW_URL_SECONDS = 60;
 const EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as const;
 
-export type UploadFolder = 'photos' | 'ids' | 'selfies';
+export type UploadFolder = 'photos' | 'ids' | 'selfies' | 'albums';
 export type ImageContentType = keyof typeof EXTENSIONS;
 export const IMAGE_CONTENT_TYPES = Object.keys(EXTENSIONS) as ImageContentType[];
 
@@ -88,11 +88,11 @@ export class StorageService {
     await this.headUnchanged(key, attachedEtag);
   }
 
-  // Deletes every photo, ID image and selfie this user ever uploaded (keys live under photos/<id>/, ids/<id>/ and selfies/<id>/), not only the attached ones.
+  // Deletes every photo, ID image, selfie and album photo this user ever uploaded (keys live under photos/<id>/, ids/<id>/, selfies/<id>/ and albums/<id>/), not only the attached ones.
   // Failures are logged, not thrown: the account is already deleted.
   // shortcut: one list call (up to 1000 files per folder) and no retry; a cleanup job should retry what failed.
   async deleteUserFiles(userId: string) {
-    for (const folder of ['photos', 'ids', 'selfies']) {
+    for (const folder of ['photos', 'ids', 'selfies', 'albums']) {
       try {
         const listed = await this.s3.send(new ListObjectsV2Command({ Bucket: this.bucket, Prefix: `${folder}/${userId}/` }));
         const objects = (listed.Contents ?? []).map((object) => ({ Key: object.Key }));
@@ -100,6 +100,16 @@ export class StorageService {
       } catch (error) {
         this.logger.error(`Could not delete ${folder}/${userId}/ files: ${error}`);
       }
+    }
+  }
+
+  // Removes one file after its row is gone. A failure is logged, not thrown: the photo is already deleted for the user.
+  // shortcut: no retry; a file that stays is unreachable and goes with the account sweep.
+  async deleteFile(key: string) {
+    try {
+      await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: [{ Key: key }] } }));
+    } catch (error) {
+      this.logger.error(`Could not delete ${key}: ${error}`);
     }
   }
 

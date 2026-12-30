@@ -1,5 +1,5 @@
-import { addDays, todayIST } from '../src/trips/dates';
-import { bearer, createTestApp, login, loginAsAdmin, loginVerified, loginWithCompleteProfile, objectExists, resetDb, submitIdForReview, TestContext, uploadImage } from './helpers';
+import { addDays, toDate, todayIST } from '../src/trips/dates';
+import { bearer, createTestApp, login, loginAsAdmin, loginVerified, JPEG_BYTES, loginWithCompleteProfile, objectExists, putToStorage, resetDb, submitIdForReview, TestContext, uploadImage } from './helpers';
 
 type Session = Awaited<ReturnType<typeof loginVerified>>;
 
@@ -85,6 +85,33 @@ describe('account deletion (e2e)', () => {
     expect(await objectExists(idImageKey)).toBe(false);
     expect(await objectExists(before.selfieKey!)).toBe(false);
     expect(await objectExists(abandonedSelfie)).toBe(false);
+  });
+
+  it('deletes the album photos of the person, rows and files, and keeps the other person\u2019s', async () => {
+    const user = await loginVerified(ctx, { gender: 'FEMALE', name: 'Leaving Lata' });
+    const partner = await loginVerified(ctx, { gender: 'MALE', name: 'Partner Pran' });
+    const [ownTrip, partnerTrip] = [await postTrip(user), await postTrip(partner)];
+    const requestId = await match(user, ownTrip, partner, partnerTrip);
+    await ctx.prisma.trip.updateMany({ where: { id: { in: [ownTrip, partnerTrip] } }, data: { dateFrom: toDate(day(0)) } });
+    const addPhoto = async (who: Session) => {
+      const { body } = await api(who).post(`/requests/${requestId}/album/upload-url`).send({ contentType: 'image/jpeg', contentLength: JPEG_BYTES.length }).expect(200);
+      expect((await putToStorage(body.uploadUrl, 'image/jpeg', JPEG_BYTES)).status).toBe(200);
+      await api(who).post(`/requests/${requestId}/album/photos`).send({ key: body.key }).expect(201);
+      return body.key as string;
+    };
+    const [mine, theirs] = [await addPhoto(user), await addPhoto(partner)];
+    // A file that was uploaded but never confirmed is wiped too (the whole albums/<id>/ folder goes).
+    const abandoned = (await api(user).post(`/requests/${requestId}/album/upload-url`).send({ contentType: 'image/jpeg', contentLength: JPEG_BYTES.length }).expect(200)).body;
+    await putToStorage(abandoned.uploadUrl, 'image/jpeg', JPEG_BYTES);
+    expect(await objectExists(mine)).toBe(true);
+
+    await api(user).delete('/me').expect(204);
+
+    expect(await ctx.prisma.albumPhoto.findMany({ select: { uploaderId: true } })).toEqual([{ uploaderId: partner.user.id }]);
+    expect(await objectExists(mine)).toBe(false);
+    expect(await objectExists(abandoned.key)).toBe(false);
+    expect(await objectExists(theirs)).toBe(true);
+    expect((await api(partner).get(`/requests/${requestId}/album`).expect(200)).body.photos).toHaveLength(1);
   });
 
   it('wipes the optional profile details: habits, interests, prompts and the Instagram handle, and the match no longer shows the handle', async () => {

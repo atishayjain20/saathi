@@ -9,7 +9,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(reporterId: string, dto: CreateReportDto) {
+  // albumPhotoId is set only by the album, so the public POST /reports cannot attach a photo.
+  async create(reporterId: string, dto: CreateReportDto, albumPhotoId?: string) {
     if (dto.reportedUserId === reporterId) throw new BadRequestException('You cannot report yourself');
 
     // The lock makes "count, then create" atomic per reporter, so parallel requests cannot pass the limit.
@@ -32,6 +33,7 @@ export class ReportsService {
           reportedUserId: dto.reportedUserId,
           reason: dto.reason,
           details: dto.details?.trim() || null,
+          albumPhotoId,
         },
       });
       return { id: report.id };
