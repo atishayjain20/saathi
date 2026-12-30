@@ -131,6 +131,50 @@ describe('TripsService.create', () => {
     await expect(service.create(USER_ID, dto({ dateFrom: '2026-12-20', dateTo: '2027-01-20' }))).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('makes a trip without dateFlex a FIXED one, in the stored row and in the answer', async () => {
+    const { service, prisma } = setup();
+    const view = await service.create(USER_ID, dto());
+    expect(prisma.trip.create.mock.calls[0][0].data.dateFlex).toBe('FIXED');
+    expect(view.dateFlex).toBe('FIXED');
+  });
+
+  it.each(['WEEKENDS', 'ANYTIME'] as const)('stores and returns dateFlex %s', async (dateFlex) => {
+    const { service, prisma } = setup();
+    const view = await service.create(USER_ID, dto({ dateFlex, dateFrom: '2026-12-12', dateTo: '2027-01-12' }));
+    expect(prisma.trip.create.mock.calls[0][0].data.dateFlex).toBe(dateFlex);
+    expect(view.dateFlex).toBe(dateFlex);
+  });
+
+  it('keeps the 30-day span for an explicit FIXED trip', async () => {
+    const { service } = setup();
+    await expect(service.create(USER_ID, dto({ dateFlex: 'FIXED', dateFrom: '2026-12-20', dateTo: '2027-01-19' }))).resolves.toBeDefined();
+    await expect(service.create(USER_ID, dto({ dateFlex: 'FIXED', dateFrom: '2026-12-20', dateTo: '2027-01-20' }))).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it.each(['WEEKENDS', 'ANYTIME'] as const)('allows a %s span of 92 days and rejects 93', async (dateFlex) => {
+    const { service } = setup();
+    await expect(service.create(USER_ID, dto({ dateFlex, dateFrom: '2026-12-20', dateTo: '2027-03-22' }))).resolves.toBeDefined(); // 92 days
+    await expect(service.create(USER_ID, dto({ dateFlex, dateFrom: '2026-12-20', dateTo: '2027-03-23' }))).rejects.toThrow('A trip can span at most 92 days');
+  });
+
+  it('still rejects a past start, an end before the start and a start over 365 days ahead for flexible trips', async () => {
+    const { service } = setup();
+    for (const dateFlex of ['WEEKENDS', 'ANYTIME'] as const) {
+      await expect(service.create(USER_ID, dto({ dateFlex, dateFrom: '2026-12-11', dateTo: '2027-01-11' }))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.create(USER_ID, dto({ dateFlex, dateFrom: '2026-12-20', dateTo: '2026-12-19' }))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.create(USER_ID, dto({ dateFlex, dateFrom: '2027-12-13', dateTo: '2028-01-13' }))).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('answers 400 "Pick a range with a weekend in it" for a WEEKENDS range with no Saturday or Sunday, and takes it for ANYTIME', async () => {
+    const { service } = setup();
+    const weekdays = { dateFrom: '2026-12-14', dateTo: '2026-12-18' }; // Mon-Fri
+    await expect(service.create(USER_ID, dto({ dateFlex: 'WEEKENDS', ...weekdays }))).rejects.toThrow('Pick a range with a weekend in it');
+    await expect(service.create(USER_ID, dto({ dateFlex: 'WEEKENDS', ...weekdays }))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.create(USER_ID, dto({ dateFlex: 'ANYTIME', ...weekdays }))).resolves.toBeDefined();
+    await expect(service.create(USER_ID, dto({ dateFlex: 'WEEKENDS', dateFrom: '2026-12-14', dateTo: '2026-12-19' }))).resolves.toBeDefined(); // ends on a Saturday
+  });
+
   it('allows a start date 365 days ahead and rejects 366', async () => {
     const { service } = setup();
     await expect(service.create(USER_ID, dto({ dateFrom: '2027-12-12', dateTo: '2027-12-12' }))).resolves.toBeDefined();
@@ -226,6 +270,7 @@ const targetRow = (overrides = {}) => ({
   ownerId: 'owner-1',
   dateFrom: new Date('2026-12-21T00:00:00Z'),
   dateTo: new Date('2026-12-23T00:00:00Z'),
+  dateFlex: 'WEEKENDS',
   mode: 'BUS',
   lookingFor: 'ANY',
   note: null,
@@ -404,6 +449,7 @@ describe('TripsService.deck', () => {
       destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
       dateFrom: '2026-12-21',
       dateTo: '2026-12-23',
+      dateFlex: 'WEEKENDS',
       mode: 'BUS',
       lookingFor: 'ANY',
       note: null,
@@ -811,7 +857,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
 
   it('my trips: a group trip shows its member and request counts, a solo trip and a new trip show group null; no count query without a group trip', async () => {
     const { service, prisma, tripMember } = groupSetup();
-    const row = (id: string, isGroup: boolean) => ({ id, isGroup, status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
+    const row = (id: string, isGroup: boolean) => ({ id, isGroup, dateFlex: isGroup ? 'ANYTIME' : 'WEEKENDS', status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
     prisma.trip.findMany.mockResolvedValue([row('g', true), row('s', false)]);
     tripMember.groupBy.mockResolvedValue([
       { tripId: 'g', status: 'MEMBER', _count: { _all: 3 } },
@@ -821,6 +867,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
     const trips = await service.mine(USER_ID);
 
     expect(trips.map((trip) => trip.group)).toEqual([{ memberCount: 3, pendingCount: 2 }, null]);
+    expect(trips.map((trip) => trip.dateFlex)).toEqual(['ANYTIME', 'WEEKENDS']);
 
     tripMember.groupBy.mockClear();
     prisma.trip.findMany.mockResolvedValue([row('s', false)]);

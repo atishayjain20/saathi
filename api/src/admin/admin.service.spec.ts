@@ -751,7 +751,7 @@ describe('AdminService.listReviews and resolveReview', () => {
     createdAt: new Date('2026-12-11T00:00:00Z'),
     reviewerId: 'rv1',
     revieweeId: USER_ID,
-    request: { trip: { destCity: { name: 'Manali' }, dateFrom: new Date('2026-12-01T00:00:00Z'), dateTo: new Date('2026-12-05T00:00:00Z') } },
+    request: { trip: { destCity: { name: 'Manali' }, dateFrom: new Date('2026-12-01T00:00:00Z'), dateTo: new Date('2026-12-05T00:00:00Z'), dateFlex: 'ANYTIME' } },
     reviewer: { id: 'rv1', name: 'Rita' },
     reviewee: userRow({ bannedAt: null }),
     ...overrides,
@@ -768,13 +768,16 @@ describe('AdminService.listReviews and resolveReview', () => {
       orderBy: { createdAt: 'asc' },
       take: 100,
     });
+    expect(prisma.review.findMany.mock.calls[0][0].include.request).toEqual({
+      select: { trip: { select: { destCity: { select: { name: true } }, dateFrom: true, dateTo: true, dateFlex: true } } },
+    });
     expect(items).toEqual([
       {
         id: 'review-1',
         stars: 1,
         comment: 'Rude',
         createdAt: '2026-12-11T00:00:00.000Z',
-        trip: { destCity: 'Manali', dateFrom: '2026-12-01', dateTo: '2026-12-05' },
+        trip: { destCity: 'Manali', dateFrom: '2026-12-01', dateTo: '2026-12-05', dateFlex: 'ANYTIME' },
         reviewer: { id: 'rv1', name: 'Rita' },
         reviewee: { id: USER_ID, name: 'Asha Rao', photoUrl: 'https://photo', verificationStatus: 'PENDING', bannedAt: null },
         revieweeReportedReviewer: false,

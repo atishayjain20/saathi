@@ -236,6 +236,13 @@ model BannedPhone {
   bannedAt  DateTime @default(now())
 }
 
+// How firm a trip's dates are. Matching treats all three alike: plain date-range overlap.
+enum DateFlex {
+  FIXED
+  WEEKENDS
+  ANYTIME
+}
+
 model Trip {
   id             String          @id @default(uuid())
   ownerId        String
@@ -246,6 +253,7 @@ model Trip {
   destCity       City            @relation("TripDest", fields: [destCityId], references: [id])
   dateFrom       DateTime        @db.Date
   dateTo         DateTime        @db.Date
+  dateFlex       DateFlex        @default(FIXED)
   mode           TripMode
   lookingFor     LookingFor
   note           String?

@@ -300,7 +300,7 @@ export class GroupsService {
     const { trip } = row;
     return {
       tripId: trip.id,
-      trip: { sourceCity: cityView(trip.sourceCity), destCity: cityView(trip.destCity), dateFrom: isoDate(trip.dateFrom), dateTo: isoDate(trip.dateTo), mode: trip.mode },
+      trip: { sourceCity: cityView(trip.sourceCity), destCity: cityView(trip.destCity), dateFrom: isoDate(trip.dateFrom), dateTo: isoDate(trip.dateTo), dateFlex: trip.dateFlex, mode: trip.mode },
       host: { id: trip.owner.id, name: trip.owner.name, photoUrl: await this.storage.createViewUrl(trip.owner.photoKey, trip.owner.photoEtag) },
       myStatus: row.status as 'MEMBER' | 'PENDING',
       isHost: trip.ownerId === viewerId,

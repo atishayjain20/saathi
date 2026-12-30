@@ -1,6 +1,6 @@
-import { LookingFor, SwipeAction, TripMode } from '@prisma/client';
+import { DateFlex, LookingFor, SwipeAction, TripMode } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsEnum, IsIn, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import { IsDateOnly, Optional, trim } from '../common/validation';
 
 export class CreateTripDto {
@@ -17,6 +17,11 @@ export class CreateTripDto {
 
   @IsDateOnly()
   dateTo: string;
+
+  // Absent means FIXED. For WEEKENDS and ANYTIME the dates are the window the trip fits in.
+  @Optional()
+  @IsIn(Object.values(DateFlex))
+  dateFlex?: DateFlex;
 
   @IsEnum(TripMode)
   mode: TripMode;

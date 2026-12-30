@@ -43,6 +43,7 @@ const requestRow = (overrides = {}) => ({
     destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
     dateFrom: new Date('2026-12-20T00:00:00Z'),
     dateTo: new Date('2026-12-25T00:00:00Z'),
+    dateFlex: 'ANYTIME',
     mode: 'BUS',
   },
   fromUser: userRow(ME, { gender: 'MALE', phone: '+919111111111' }),
@@ -211,6 +212,7 @@ describe('RequestsService.get: phone visibility', () => {
       destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
       dateFrom: '2026-12-20',
       dateTo: '2026-12-25',
+      dateFlex: 'ANYTIME',
       mode: 'BUS',
     });
     expect(JSON.stringify(view)).not.toContain('"phone"');

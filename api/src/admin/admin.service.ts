@@ -224,7 +224,7 @@ export class AdminService {
       orderBy: { createdAt: 'asc' },
       take: REVIEW_LIST_LIMIT,
       include: {
-        request: { select: { trip: { select: { destCity: { select: { name: true } }, dateFrom: true, dateTo: true } } } },
+        request: { select: { trip: { select: { destCity: { select: { name: true } }, dateFrom: true, dateTo: true, dateFlex: true } } } },
         reviewer: { select: { id: true, name: true } },
         reviewee: true,
       },
@@ -243,7 +243,7 @@ export class AdminService {
         stars: review.stars,
         comment: review.comment,
         createdAt: review.createdAt.toISOString(),
-        trip: { destCity: review.request.trip.destCity.name, dateFrom: isoDate(review.request.trip.dateFrom), dateTo: isoDate(review.request.trip.dateTo) },
+        trip: { destCity: review.request.trip.destCity.name, dateFrom: isoDate(review.request.trip.dateFrom), dateTo: isoDate(review.request.trip.dateTo), dateFlex: review.request.trip.dateFlex },
         reviewer: { id: review.reviewer.id, name: review.reviewer.name },
         reviewee: {
           id: review.reviewee.id,

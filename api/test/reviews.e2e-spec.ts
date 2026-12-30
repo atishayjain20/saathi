@@ -301,7 +301,7 @@ describe('reviews (e2e)', () => {
         stars: 1,
         comment: 'Rude and late',
         createdAt: expect.any(String),
-        trip: { destCity: 'Manali', dateFrom: day(-23), dateTo: day(-20) },
+        trip: { destCity: 'Manali', dateFrom: day(-23), dateTo: day(-20), dateFlex: 'FIXED' },
         reviewer: { id: author.user.id, name: 'Rita' },
         reviewee: { id: subject.user.id, name: 'Sana', photoUrl: expect.any(String), verificationStatus: 'APPROVED', bannedAt: null },
         revieweeReportedReviewer: true,

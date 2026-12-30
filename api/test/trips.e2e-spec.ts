@@ -46,6 +46,7 @@ describe('trips (e2e)', () => {
         destCity: { id: cities.manali, name: 'Manali', state: 'Himachal Pradesh' },
         dateFrom: day(10),
         dateTo: day(15),
+        dateFlex: 'FIXED',
         mode: 'TRAIN',
         lookingFor: 'WOMEN',
         note: 'Prefer the 6am bus',
@@ -201,6 +202,82 @@ describe('trips (e2e)', () => {
       expect(await namesFor(searchers.OTHER, 'ANY')).toEqual(['F-ANY', 'M-ANY', 'O-ANY']);
       expect(await namesFor(searchers.OTHER, 'WOMEN')).toEqual(['F-ANY']);
       expect(await namesFor(searchers.OTHER, 'MEN')).toEqual(['M-ANY']);
+    });
+  });
+
+  describe('flexible dates', () => {
+    let rishikesh: number;
+    let deckCity: number; // only the deck test posts here, so its deck holds just its own trips
+    // The first Monday on or after day(20): a Monday-to-Friday range from here has no weekend in it.
+    const monday = (() => {
+      let offset = 20;
+      while (new Date(`${day(offset)}T00:00:00Z`).getUTCDay() !== 1) offset++;
+      return offset;
+    })();
+    const route = () => ({ sourceCityId: cities.jaipur, destCityId: rishikesh });
+
+    beforeAll(async () => {
+      rishikesh = (await ctx.prisma.city.create({ data: { name: 'Rishikesh', state: 'Uttarakhand' } })).id;
+      deckCity = (await ctx.prisma.city.create({ data: { name: 'Tehri', state: 'Uttarakhand' } })).id;
+    });
+
+    it('creates a WEEKENDS trip and an ANYTIME trip with a 92-day window, and /trips/mine returns dateFlex', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      const weekends = await post(user, trip({ ...route(), dateFlex: 'WEEKENDS', dateFrom: day(0), dateTo: day(60) })).expect(201);
+      const anytime = await post(user, trip({ ...route(), dateFlex: 'ANYTIME', dateFrom: day(10), dateTo: day(102) })).expect(201);
+      expect(weekends.body).toMatchObject({ dateFlex: 'WEEKENDS', dateFrom: day(0), dateTo: day(60) });
+      expect(anytime.body).toMatchObject({ dateFlex: 'ANYTIME', dateFrom: day(10), dateTo: day(102) });
+
+      const mine = await ctx.http().get('/trips/mine').set(bearer(user.accessToken)).expect(200);
+      expect(mine.body.map((t: { dateFlex: string }) => t.dateFlex)).toEqual(['ANYTIME', 'WEEKENDS']);
+    });
+
+    it('is FIXED when dateFlex is left out, and the stored row says so', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      const created = (await post(user, trip(route())).expect(201)).body;
+      expect(created.dateFlex).toBe('FIXED');
+      expect((await ctx.prisma.trip.findUniqueOrThrow({ where: { id: created.id } })).dateFlex).toBe('FIXED');
+    });
+
+    it.each([
+      ['an unknown dateFlex', () => ({ dateFlex: 'SOMETIME' })],
+      ['a FIXED span over 30 days', () => ({ dateFlex: 'FIXED', dateFrom: day(10), dateTo: day(41) })],
+      ['a WEEKENDS span over 92 days', () => ({ dateFlex: 'WEEKENDS', dateFrom: day(0), dateTo: day(93) })],
+      ['an ANYTIME span over 92 days', () => ({ dateFlex: 'ANYTIME', dateFrom: day(0), dateTo: day(93) })],
+      ['an ANYTIME start in the past', () => ({ dateFlex: 'ANYTIME', dateFrom: day(-1), dateTo: day(40) })],
+      ['an ANYTIME end before the start', () => ({ dateFlex: 'ANYTIME', dateFrom: day(40), dateTo: day(39) })],
+      ['an ANYTIME start more than 365 days ahead', () => ({ dateFlex: 'ANYTIME', dateFrom: day(366), dateTo: day(400) })],
+    ])('answers 400 for %s', async (_label, override) => {
+      const user = await loginWithCompleteProfile(ctx);
+      await post(user, trip({ ...route(), ...override() })).expect(400);
+    });
+
+    it('answers 400 "Pick a range with a weekend in it" for WEEKENDS without a Saturday or Sunday, and takes the same range as ANYTIME', async () => {
+      const user = await loginWithCompleteProfile(ctx);
+      const weekdays = { dateFrom: day(monday), dateTo: day(monday + 4) };
+
+      const res = await post(user, trip({ ...route(), ...weekdays, dateFlex: 'WEEKENDS' })).expect(400);
+      expect(res.body.message).toBe('Pick a range with a weekend in it');
+      await post(user, trip({ ...route(), ...weekdays, dateFlex: 'ANYTIME' })).expect(201);
+      await post(user, trip({ ...route(), dateFrom: day(monday), dateTo: day(monday + 5), dateFlex: 'WEEKENDS' })).expect(201);
+    });
+
+    it('puts dateFlex on deck cards, and matches by plain overlap: a weekday trip sees a WEEKENDS trip, and a trip outside the window stays hidden', async () => {
+      const me = await loginWithCompleteProfile(ctx);
+      const weekdayTrip = (await post(me, trip({ sourceCityId: cities.jaipur, destCityId: deckCity, dateFrom: day(monday), dateTo: day(monday + 2) })).expect(201)).body.id;
+      const flexOwner = await loginWithCompleteProfile(ctx, { name: 'Flexible' });
+      const outsideOwner = await loginWithCompleteProfile(ctx, { name: 'Outside' });
+      const fixedOwner = await loginWithCompleteProfile(ctx, { name: 'Fixed' });
+      await post(flexOwner, trip({ sourceCityId: cities.jaipur, destCityId: deckCity, dateFlex: 'WEEKENDS', dateFrom: day(0), dateTo: day(monday + 30) })).expect(201);
+      await post(outsideOwner, trip({ sourceCityId: cities.jaipur, destCityId: deckCity, dateFlex: 'ANYTIME', dateFrom: day(monday + 10), dateTo: day(monday + 60) })).expect(201);
+      await post(fixedOwner, trip({ sourceCityId: cities.jaipur, destCityId: deckCity, dateFrom: day(monday + 1), dateTo: day(monday + 3) })).expect(201);
+
+      const items = (await deck(me, weekdayTrip).expect(200)).body.items as { dateFlex: string; owner: { name: string } }[];
+
+      expect(items.map((i) => [i.owner.name, i.dateFlex]).sort()).toEqual([
+        ['Fixed', 'FIXED'],
+        ['Flexible', 'WEEKENDS'],
+      ]);
     });
   });
 });

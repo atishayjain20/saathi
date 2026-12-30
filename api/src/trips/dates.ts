@@ -16,3 +16,13 @@ export const daysBetween = (from: string, to: string) => Math.round((toDate(to).
 
 // Midnight in India, as an instant.
 export const startOfTodayIST = (now = new Date()) => new Date(`${todayIST(now)}T00:00:00+05:30`);
+
+// True when any day from `from` to `to` is a Saturday or a Sunday. A range of 6 days or more always has one.
+export function hasWeekend(from: string, to: string) {
+  const last = Math.min(daysBetween(from, to), 6);
+  for (let i = 0; i <= last; i++) {
+    const day = toDate(addDays(from, i)).getUTCDay();
+    if (day === 0 || day === 6) return true;
+  }
+  return false;
+}

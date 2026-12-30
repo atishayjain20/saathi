@@ -102,6 +102,8 @@ Response 200:
 4. T is open, T is not mine, the owner passes `ownerVisibleTo(me)` (not banned, not deleted, no block either way, `matching.ts:18-22`).
 5. Deck listing only: I have no swipe from M on T (`swipesReceived: { none: { tripId: M.id } }`).
 
+`Trip.dateFlex` (FIXED, WEEKENDS, ANYTIME) does not change this rule: rule 2 is plain date-range overlap for all three, and a WEEKENDS trip is matched like an ANYTIME one. The value is only returned on cards and trip views, so the app can label the dates.
+
 A pass is per deck: a trip passed from my trip M can still appear in the deck of my other trip M2 (rare: two of my own overlapping trips on one route).
 
 ### 4.2 `POST /trips/:tripId/swipes`

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { City, Gender, Prisma, Trip } from '@prisma/client';
+import { City, DateFlex, Gender, Prisma, Trip } from '@prisma/client';
 import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
 import { announceGroupChanges, declinePending } from '../groups/group-lifecycle';
 import { announceEnded, endShares } from '../location/location-lifecycle';
@@ -10,13 +10,14 @@ import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
 import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
-import { addDays, daysBetween, startOfTodayIST, toDate, todayIST } from './dates';
+import { addDays, daysBetween, hasWeekend, startOfTodayIST, toDate, todayIST } from './dates';
 import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { deckOrder, deckWhere, inCommon } from './matching';
 import { cityView, ownerCard } from './owner-card';
 
 const MAX_OPEN_TRIPS = 10;
 const MAX_SPAN_DAYS = 30;
+const MAX_FLEX_SPAN_DAYS = 92;
 const MAX_DAYS_AHEAD = 365;
 const PAGE_SIZE = 20;
 // shortcut: ranks only the first 300 eligible trips by date; swiped cards leave the set, so later trips move in. Move the score into SQL when one destination's deck passes ~300 unswiped trips.
@@ -65,6 +66,7 @@ export class TripsService {
           destCityId: dto.destCityId,
           dateFrom: toDate(dto.dateFrom),
           dateTo: toDate(dto.dateTo),
+          dateFlex: dto.dateFlex ?? DateFlex.FIXED,
           mode: dto.mode,
           lookingFor: dto.lookingFor,
           note: dto.note?.trim() || null,
@@ -299,6 +301,7 @@ export class TripsService {
       destCity: cityView(trip.destCity),
       dateFrom: isoDate(trip.dateFrom),
       dateTo: isoDate(trip.dateTo),
+      dateFlex: trip.dateFlex,
       mode: trip.mode,
       lookingFor: trip.lookingFor,
       note: trip.note,
@@ -316,12 +319,14 @@ export class TripsService {
     return user;
   }
 
-  private validateDates({ dateFrom, dateTo }: CreateTripDto) {
+  private validateDates({ dateFrom, dateTo, dateFlex = DateFlex.FIXED }: CreateTripDto) {
     const today = todayIST();
+    const maxSpan = dateFlex === DateFlex.FIXED ? MAX_SPAN_DAYS : MAX_FLEX_SPAN_DAYS;
     if (dateFrom < today) throw new BadRequestException('dateFrom cannot be in the past');
     if (dateTo < dateFrom) throw new BadRequestException('dateTo must not be before dateFrom');
-    if (daysBetween(dateFrom, dateTo) > MAX_SPAN_DAYS) throw new BadRequestException(`A trip can span at most ${MAX_SPAN_DAYS} days`);
+    if (daysBetween(dateFrom, dateTo) > maxSpan) throw new BadRequestException(`A trip can span at most ${maxSpan} days`);
     if (dateFrom > addDays(today, MAX_DAYS_AHEAD)) throw new BadRequestException(`dateFrom can be at most ${MAX_DAYS_AHEAD} days ahead`);
+    if (dateFlex === DateFlex.WEEKENDS && !hasWeekend(dateFrom, dateTo)) throw new BadRequestException('Pick a range with a weekend in it');
   }
 
   private toTripView(trip: TripWithCities, group: TripGroup | null = null) {
@@ -331,6 +336,7 @@ export class TripsService {
       destCity: cityView(trip.destCity),
       dateFrom: isoDate(trip.dateFrom),
       dateTo: isoDate(trip.dateTo),
+      dateFlex: trip.dateFlex,
       mode: trip.mode,
       lookingFor: trip.lookingFor,
       note: trip.note,

@@ -15,6 +15,12 @@ describe('CreateTripDto', () => {
     expect(await errorsFor(CreateTripDto, { ...valid, note: 'n'.repeat(500) })).toEqual([]);
   });
 
+  it('takes an optional dateFlex of FIXED, WEEKENDS or ANYTIME', async () => {
+    for (const dateFlex of ['FIXED', 'WEEKENDS', 'ANYTIME']) expect(await errorsFor(CreateTripDto, { ...valid, dateFlex })).toEqual([]);
+    expect(await errorsFor(CreateTripDto, { ...valid, dateFlex: 'SOMETIME' })).toEqual(['dateFlex']);
+    expect(await errorsFor(CreateTripDto, { ...valid, dateFlex: null })).toEqual(['dateFlex']);
+  });
+
   it.each([
     ['mode', { mode: 'TAXI' }],
     ['lookingFor', { lookingFor: 'PEOPLE' }],

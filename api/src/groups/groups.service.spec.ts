@@ -16,6 +16,7 @@ const tripRow = (overrides = {}) => ({
   createdAt: new Date('2026-12-01T00:00:00Z'),
   dateFrom: new Date('2026-12-20T00:00:00Z'),
   dateTo: new Date('2026-12-25T00:00:00Z'),
+  dateFlex: 'WEEKENDS',
   mode: 'BUS',
   sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
   destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
@@ -341,7 +342,7 @@ describe('GroupsService.list', () => {
     expect(items).toEqual([
       {
         tripId: TRIP,
-        trip: { sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' }, destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' }, dateFrom: '2026-12-20', dateTo: '2026-12-25', mode: 'BUS' },
+        trip: { sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' }, destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' }, dateFrom: '2026-12-20', dateTo: '2026-12-25', dateFlex: 'WEEKENDS', mode: 'BUS' },
         host: { id: HOST, name: 'Hema Rao', photoUrl: 'https://photo' },
         myStatus: 'MEMBER',
         isHost: false,

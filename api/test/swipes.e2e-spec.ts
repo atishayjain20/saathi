@@ -228,7 +228,7 @@ describe('swipes and the deck (e2e)', () => {
       const body = (await deck(me, mine).expect(200)).body;
       expect(Object.keys(body).sort()).toEqual(['hasMore', 'items']);
       const item = body.items[0];
-      expect(Object.keys(item).sort()).toEqual(['dateFrom', 'dateTo', 'destCity', 'group', 'id', 'inCommon', 'lookingFor', 'mode', 'note', 'owner', 'sourceCity']);
+      expect(Object.keys(item).sort()).toEqual(['dateFlex', 'dateFrom', 'dateTo', 'destCity', 'group', 'id', 'inCommon', 'lookingFor', 'mode', 'note', 'owner', 'sourceCity']);
       expect(Object.keys(item.owner).sort()).toEqual([
         'age',
         'bio',
