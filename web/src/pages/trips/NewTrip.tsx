@@ -145,6 +145,7 @@ export default function NewTrip() {
                 </label>
               ))}
             </div>
+            {mode === 'TRAIN' && <p className="hint">Have a train ticket? After you post, add your train ticket on My trips to find travellers on your train.</p>}
           </fieldset>
           <div>
             <label htmlFor="lookingFor" className="label">Looking for</label>

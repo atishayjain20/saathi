@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { api, ApiError, errorMessages, type Trip } from '../../api'
+import { api, ApiError, errorMessages, type Trip, type TripTrain } from '../../api'
 import { useAuth } from '../../auth'
-import { AlertIcon, ConfirmDialog, EmptyState, LoadFailed, Loading } from '../../components'
+import { AlertIcon, ConfirmDialog, EmptyState, ErrorList, LoadFailed, Loading } from '../../components'
 import { DestinationPhoto } from '../../destinations'
-import { formatTripDates, isOpenTrip } from '../../dates'
+import { formatDate, formatTripDates, isOpenTrip } from '../../dates'
 import { removeGuestTrip, useGuestTrips, useReloadWhenGuestTripsMove } from '../../guestTrips'
 import { LOOKING_FOR_LABEL, MAX_GROUP_MEMBERS, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
@@ -25,8 +25,107 @@ function StatusChip({ open, ended = false }: { open: boolean; ended?: boolean })
   )
 }
 
+/** Save or remove the train ticket of a trip in the account. Removing needs no ticket check, so it always works; adding or replacing needs `enabled`. */
+interface TrainTools {
+  enabled: boolean
+  save: (trip: Trip, pnr: string) => Promise<void>
+  remove: (trip: Trip) => Promise<void>
+}
+
+const trainLine = ({ number, name, date, coach }: TripTrain) =>
+  `Train ${number}${name ? ` ${name}` : ''} · ${formatDate(date).replace(/ \d{4}$/, '')} · ${coach ? `Coach ${coach}` : 'coach after confirmation'}`
+
+/** The PNR is typed, sent once and cleared from the field at once. Only the train the server read from it is shown or kept. */
+/** `canChange` is false on a trip that is over or closed, or while the ticket check is off: the saved train can still be removed, but not replaced and nothing new is added. */
+function TrainTicket({ trip, tools, canChange }: { trip: Trip; tools: TrainTools; canChange: boolean }) {
+  const { train } = trip
+  const [pnr, setPnr] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [errors, setErrors] = useState<string[]>([])
+  const id = useId()
+  const summary = useRef<HTMLParagraphElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const update = useRef<HTMLButtonElement>(null)
+  // The control that had focus is gone after most steps here, so name where focus goes next.
+  const focusNext = useRef<'summary' | 'input' | 'update' | null>(null)
+  useEffect(() => {
+    if (focusNext.current) ({ summary, input, update })[focusNext.current].current?.focus()
+    focusNext.current = null
+  })
+
+  async function run(work: () => Promise<void>, done: string, next: 'summary' | 'input') {
+    setBusy(true)
+    setErrors([])
+    try {
+      await work()
+      setEditing(false)
+      setStatus(done)
+      focusNext.current = next
+    } catch (error) {
+      setErrors(errorMessages(error))
+      setStatus('')
+      focusNext.current = train && !editing ? 'update' : 'input'
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function check(event: FormEvent) {
+    event.preventDefault()
+    if (!/^\d{10}$/.test(pnr)) {
+      setErrors(['PNR must be 10 digits'])
+      return
+    }
+    const value = pnr
+    setPnr('')
+    setStatus('Checking your ticket…')
+    void run(() => tools.save(trip, value), 'Ticket saved.', 'summary')
+  }
+
+  return (
+    <section aria-label="Train ticket" className="mt-3 rounded-2xl bg-surface-muted p-4">
+      {train && !editing ? (
+        <>
+          <p ref={summary} tabIndex={-1} className="font-semibold outline-none">{trainLine(train)}</p>
+          {canChange && !train.coach && <p className="hint">Add the ticket again once confirmed to show your coach</p>}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {canChange && <button ref={update} type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => (setEditing(true), setStatus(''), setErrors([]), (focusNext.current = 'input'))}>Update</button>}
+            <button type="button" className="inline-flex min-h-11 items-center px-3 font-bold text-link underline-offset-4 hover:underline disabled:opacity-60" disabled={busy} onClick={() => void run(() => tools.remove(trip), 'Ticket removed.', 'input')}>Remove</button>
+          </div>
+        </>
+      ) : (
+        <form onSubmit={check} noValidate>
+          <h3 className="font-bold">{train ? 'Update train ticket' : 'Add train ticket'}</h3>
+          <label htmlFor={id} className="label mt-2">PNR (10 digits)</label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={input}
+              id={id}
+              className="field min-w-0 grow basis-40"
+              inputMode="numeric"
+              pattern="[0-9]{10}"
+              autoComplete="off"
+              enterKeyHint="go"
+              aria-describedby={`${id}-hint`}
+              value={pnr}
+              onChange={(event) => setPnr(event.target.value.replace(/\D/g, '').slice(0, 10))}
+            />
+            <button type="submit" className="btn btn-sm" disabled={busy}>Check ticket</button>
+            {editing && <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => (setEditing(false), setPnr(''), setErrors([]), (focusNext.current = 'update'))}>Cancel</button>}
+          </div>
+          <p id={`${id}-hint`} className="hint">We check it once and never store it. Then travellers on your train can find you.</p>
+        </form>
+      )}
+      <p role="status" className={status ? 'mt-2 text-sm font-medium' : 'sr-only'}>{status}</p>
+      <ErrorList messages={errors} />
+    </section>
+  )
+}
+
 /** `makeGroup` is given only for a trip in the account: a guest's or a waiting device trip has no group. */
-function MyTripCard({ trip, kind, close, makeGroup }: { trip: Trip; kind: Kind; close: () => Promise<void>; makeGroup?: () => Promise<void> }) {
+function MyTripCard({ trip, kind, close, makeGroup, trainTools }: { trip: Trip; kind: Kind; close: () => Promise<void>; makeGroup?: () => Promise<void>; trainTools?: TrainTools }) {
   const [errors, setErrors] = useState<string[]>([])
   const [needsVerify, setNeedsVerify] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -105,6 +204,7 @@ function MyTripCard({ trip, kind, close, makeGroup }: { trip: Trip; kind: Kind; 
             {needsVerify && <Link to="/verify" className="inline-flex min-h-11 items-center font-bold text-link underline">Verify now</Link>}
           </div>
         )}
+        {trip.mode === 'TRAIN' && trainTools && (trip.train || (open && trainTools.enabled)) && <TrainTicket trip={trip} tools={trainTools} canChange={open && trainTools.enabled} />}
         {open && (confirming ? (
           <div className="mt-3 rounded-2xl bg-primary-soft p-4">
             <p className="font-medium">
@@ -143,10 +243,10 @@ function MyTripCard({ trip, kind, close, makeGroup }: { trip: Trip; kind: Kind; 
 }
 
 /** Open trips first as photo cards, closed ones folded away underneath. */
-function TripList({ trips, kind, close, makeGroup }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void>; makeGroup?: (trip: Trip) => Promise<void> }) {
+function TripList({ trips, kind, close, makeGroup, trainTools }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void>; makeGroup?: (trip: Trip) => Promise<void>; trainTools?: TrainTools }) {
   const open = trips.filter(isOpenTrip)
   const closed = trips.filter((trip) => !isOpenTrip(trip))
-  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} makeGroup={makeGroup && (() => makeGroup(trip))} /></li>
+  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} makeGroup={makeGroup && (() => makeGroup(trip))} trainTools={trainTools} /></li>
   return (
     <>
       <ul className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">{open.map(card)}</ul>
@@ -207,6 +307,17 @@ function AccountMyTrips() {
     await api(`/trips/${trip.id}/group`, { method: 'POST' })
     setData(data!.map((t) => (t.id === trip.id ? { ...t, group: { memberCount: 1, pendingCount: 0 } } : t)))
   }
+  // Off (or unknown, if the check cannot be loaded): no add or update form, but a saved train can still be removed.
+  const trainCheck = useApiData<{ enabled: boolean }>('/trips/train-check').data
+  const setTrain = (trip: Trip, train: TripTrain | null) => setData(data!.map((t) => (t.id === trip.id ? { ...t, train } : t)))
+  const trainTools: TrainTools = {
+    enabled: !!trainCheck?.enabled,
+    save: async (trip, pnr) => setTrain(trip, (await api<Trip>(`/trips/${trip.id}/train`, { method: 'PUT', body: { pnr } })).train ?? null),
+    remove: async (trip) => {
+      await api(`/trips/${trip.id}/train`, { method: 'DELETE' })
+      setTrain(trip, null)
+    },
+  }
   const empty = data && data.length === 0 && pending.length === 0
   return (
     <Page showPost={!empty}>
@@ -219,7 +330,7 @@ function AccountMyTrips() {
       {loading && <Loading rows={2} className="h-52" />}
       {error && <LoadFailed messages={error} onRetry={retry} />}
       {empty && emptyState}
-      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} makeGroup={makeGroup} />}
+      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} makeGroup={makeGroup} trainTools={trainTools} />}
     </Page>
   )
 }

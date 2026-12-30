@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
-import { API, completeUser, renderApp, signedInAs } from '../../test/utils'
+import { delay, http, HttpResponse } from 'msw'
+import { API, completeUser, dateInDays, myTrip, renderApp, signedInAs } from '../../test/utils'
 import { server } from '../../test/setup'
 
 const trip = (id: string, over = {}) => ({
@@ -193,5 +193,236 @@ describe('My trips', () => {
       await screen.findByRole('article')
       expect(screen.queryByRole('button', { name: 'Make it a group trip' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('My trips: train ticket (same train from a PNR)', () => {
+  const PNR = '1234567890'
+  const train = (over = {}) => ({ number: '12951', name: 'Rajdhani', date: dateInDays(31), coach: 'B4', ...over })
+  const checkField = () => screen.findByLabelText(/pnr/i)
+  const serve = (trips: unknown[], enabled = true) =>
+    server.use(
+      http.get(`${API}/trips/mine`, () => HttpResponse.json(trips)),
+      http.get(`${API}/trips/train-check`, () => HttpResponse.json({ enabled })),
+    )
+  /** Answer PUT /trips/t1/train with a trip view that carries `train` (or a failure). Records the bodies and every request URL. */
+  const servePut = (answer: () => Response | Promise<Response>) => {
+    const seen = { bodies: [] as unknown[], urls: [] as string[] }
+    server.events.on('request:start', ({ request }) => void seen.urls.push(request.url))
+    server.use(
+      http.put(`${API}/trips/t1/train`, async ({ request }) => {
+        seen.bodies.push(await request.json())
+        return answer()
+      }),
+    )
+    return seen
+  }
+  const saved = (t: unknown) => HttpResponse.json(myTrip('t1', { mode: 'TRAIN', train: t }))
+  const failed = (status: number, message: string) => HttpResponse.json({ statusCode: status, message }, { status })
+
+  beforeEach(() => signedInAs(completeUser))
+  afterEach(() => server.events.removeAllListeners())
+
+  it('asks for the ticket on an open TRAIN trip when the check is on: a numeric 10-digit field, a 44px button, no storage', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    renderApp('/trips')
+    const field = await checkField()
+    expect(field).toHaveAttribute('inputmode', 'numeric')
+    expect(field).toHaveAttribute('pattern', '[0-9]{10}')
+    expect(field).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByRole('button', { name: 'Check ticket' })).toHaveClass('btn-sm') // min-h-11
+    expect(screen.getByText('Add train ticket')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the check is off', [myTrip('t1', { mode: 'TRAIN' })], false],
+    ['the trip is not a train trip', [myTrip('t1', { mode: 'BUS' })], true],
+    ['the trip is closed', [myTrip('t1', { mode: 'TRAIN', status: 'CLOSED' })], true],
+  ])('shows nothing about tickets when %s', async (_name, trips, enabled) => {
+    serve(trips, enabled)
+    renderApp('/trips')
+    await screen.findByRole('article')
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /check ticket|update|remove$/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/train ticket/i)).not.toBeInTheDocument()
+  })
+
+  it('shows nothing about tickets when the check cannot be loaded', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    server.use(http.get(`${API}/trips/train-check`, () => HttpResponse.error()))
+    renderApp('/trips')
+    await screen.findByRole('article')
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument()
+  })
+
+  it('checks the ticket: shows "Checking your ticket…" as a status, sends only the PNR in the body, clears the field and shows the train', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    const seen = servePut(async () => (await delay(50), saved(train())))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Checking your ticket…')
+    expect(screen.getByLabelText(/pnr/i)).toHaveValue('') // cleared at once, not only after the answer
+    expect(await screen.findByText(/Train 12951 Rajdhani/)).toHaveTextContent(/^Train 12951 Rajdhani · \d{1,2} [A-Z][a-z]{2} · Coach B4$/)
+    expect(seen.bodies).toEqual([{ pnr: PNR }])
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check ticket' })).not.toBeInTheDocument()
+  })
+
+  it('never keeps the PNR: not in local or session storage, not in any request URL, not on the page', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    const seen = servePut(() => saved(train()))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    await screen.findByText(/Train 12951 Rajdhani/)
+    const stored = (storage: Storage) => Object.keys(storage).map((key) => `${key}=${storage.getItem(key)}`).join('\n')
+    expect(stored(localStorage)).not.toContain(PNR)
+    expect(stored(sessionStorage)).not.toContain(PNR)
+    expect(seen.urls.some((url) => url.includes(PNR))).toBe(false)
+    expect(window.location.href).not.toContain(PNR)
+    expect(document.body.textContent).not.toContain(PNR)
+  })
+
+  it('also clears the field when the check fails, and does not keep the PNR', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    servePut(() => failed(400, 'We could not find this PNR. Check the number.'))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We could not find this PNR. Check the number.')
+    expect(screen.getByLabelText(/pnr/i)).toHaveValue('')
+    expect(document.body.textContent).not.toContain(PNR)
+  })
+
+  it('does not call the server for a PNR that is not 10 digits, and keeps only digits', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    const seen = servePut(() => saved(train()))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), '12-34 ab 56')
+    expect(screen.getByLabelText(/pnr/i)).toHaveValue('123456')
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('PNR must be 10 digits')
+    expect(seen.bodies).toHaveLength(0)
+  })
+
+  it('on a waitlisted or RAC ticket says the coach comes after confirmation', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    servePut(() => saved(train({ coach: null })))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByText(/Train 12951 Rajdhani/)).toHaveTextContent(/coach after confirmation$/)
+    expect(screen.getByText('Add the ticket again once confirmed to show your coach')).toBeInTheDocument()
+  })
+
+  it.each([
+    [400, 'This ticket is for 2 Feb, outside this trip\'s dates'],
+    [400, 'This ticket is cancelled'],
+    [429, 'You can check up to 5 tickets a day'],
+    [503, 'Ticket check is busy. Try again later.'],
+    [503, 'Ticket check is not available'],
+    [404, 'Trip not found'],
+  ])('shows the server message for a %i answer: %s', async (status, message) => {
+    serve([myTrip('t1', { mode: 'TRAIN' })])
+    servePut(() => failed(status, message))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.type(await checkField(), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.queryByRole('status')).not.toHaveTextContent(/checking/i)
+    expect(screen.getByRole('button', { name: 'Check ticket' })).toBeEnabled() // can try again
+  })
+
+  it('shows a trip that already has a train as a line with Update and Remove, and no form', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train() })])
+    renderApp('/trips')
+    expect(await screen.findByText(/Train 12951 Rajdhani/)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument()
+  })
+
+  it('Update opens the form again, Cancel brings the line back, and a new PNR replaces the coach', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train({ coach: null }) })])
+    const seen = servePut(() => saved(train({ coach: 'S2' })))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.click(await screen.findByRole('button', { name: 'Update' }))
+    expect(screen.getByLabelText(/pnr/i)).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Update' })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: 'Update' }))
+    await user.type(screen.getByLabelText(/pnr/i), PNR)
+    await user.click(screen.getByRole('button', { name: 'Check ticket' }))
+    expect(await screen.findByText(/Coach S2/)).toBeInTheDocument()
+    expect(seen.bodies).toEqual([{ pnr: PNR }])
+    expect(screen.queryByText(/after confirmation/)).not.toBeInTheDocument()
+  })
+
+  it('Remove deletes the ticket from the trip and shows the form again', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train() })])
+    const removed = vi.fn()
+    server.use(http.delete(`${API}/trips/t1/train`, () => (removed(), new HttpResponse(null, { status: 204 }))))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByLabelText(/pnr/i)).toBeInTheDocument()
+    expect(removed).toHaveBeenCalledOnce()
+    expect(screen.queryByText(/Train 12951/)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['closed', { status: 'CLOSED' }],
+    ['past its end date', { dateFrom: '2026-01-01', dateTo: '2026-01-05T00:00:00.000Z' }],
+  ])('on a trip that is %s, shows the saved train with Remove only, and Remove deletes it', async (_name, over) => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train(), ...over })])
+    const removed = vi.fn()
+    server.use(http.delete(`${API}/trips/t1/train`, () => (removed(), new HttpResponse(null, { status: 204 }))))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    const article = await screen.findByRole('article')
+    expect(within(article).getByText(/Train 12951 Rajdhani/)).toBeInTheDocument()
+    expect(within(article).queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
+    expect(within(article).queryByLabelText(/pnr/i)).not.toBeInTheDocument()
+    await user.click(within(article).getByRole('button', { name: 'Remove' }))
+    await vi.waitFor(() => expect(screen.queryByText(/Train 12951/)).not.toBeInTheDocument())
+    expect(removed).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument() // a closed trip never gets the add form
+  })
+
+  it.each([
+    ['the check is off', () => {}],
+    ['the check cannot be loaded', () => server.use(http.get(`${API}/trips/train-check`, () => HttpResponse.error()))],
+  ])('still shows a saved train with Remove only, and Remove works, when %s', async (_name, breakCheck) => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train() })], false)
+    breakCheck()
+    const removed = vi.fn()
+    server.use(http.delete(`${API}/trips/t1/train`, () => (removed(), new HttpResponse(null, { status: 204 }))))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    expect(await screen.findByText(/Train 12951 Rajdhani/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Update' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await vi.waitFor(() => expect(screen.queryByText(/Train 12951/)).not.toBeInTheDocument())
+    expect(removed).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText(/pnr/i)).not.toBeInTheDocument() // the check is off: no add form
+  })
+
+  it('keeps the line and shows the error when Remove fails', async () => {
+    serve([myTrip('t1', { mode: 'TRAIN', train: train() })])
+    server.use(http.delete(`${API}/trips/t1/train`, () => failed(400, 'Something went wrong on our side')))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on our side')
+    expect(screen.getByText(/Train 12951 Rajdhani/)).toBeInTheDocument()
   })
 })

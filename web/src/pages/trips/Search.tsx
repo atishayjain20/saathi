@@ -27,7 +27,8 @@ interface Problem {
   verify?: boolean
 }
 
-function Deck({ tripId, destination, view }: { tripId: string; destination: string; view: 'cards' | 'list' }) {
+/** `sameTrain` is the number of my train when only travellers on it are wanted. */
+function Deck({ tripId, destination, view, sameTrain }: { tripId: string; destination: string; view: 'cards' | 'list'; sameTrain?: string }) {
   const [items, setItems] = useState<DeckItem[]>([])
   const [hasMore, setHasMore] = useState(true)
   const [loaded, setLoaded] = useState(false)
@@ -62,7 +63,8 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
     if (fetching.current) return
     fetching.current = true
     try {
-      const page = await api<DeckPage>(`/trips/${tripId}/deck${cursor.current ? `?after=${cursor.current}` : ''}`)
+      const query = new URLSearchParams({ ...(sameTrain && { sameTrain: 'true' }), ...(cursor.current && { after: cursor.current }) }).toString()
+      const page = await api<DeckPage>(`/trips/${tripId}/deck${query && `?${query}`}`)
       if (!mounted.current) return
       cursor.current = page.items.at(-1)?.id
       setItems((now) => [...now, ...page.items.filter((item) => !now.some((held) => held.id === item.id))])
@@ -211,7 +213,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
   } else {
     body = (
       <div tabIndex={-1} data-deck-item>
-        <EmptyState city={destination} title="No more travellers for this trip right now" action={undoButton}>
+        <EmptyState city={destination} title={sameTrain ? `Nobody else on train ${sameTrain} yet` : 'No more travellers for this trip right now'} action={undoButton}>
           <p>Check back later, as new trips are posted.</p>
         </EmptyState>
       </div>
@@ -259,6 +261,8 @@ export default function Search() {
   const { data, error, loading, retry } = useApiData<Trip[]>('/trips/mine')
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'cards' | 'list'>('cards')
+  /** The trip whose "Same train only" is on; changing trip turns it off. */
+  const [sameTrainTrip, setSameTrainTrip] = useState<string | null>(null)
   const location = useLocation()
   const navigate = useNavigate()
   const [notice] = useState(() => (location.state as { notice?: PostNotice } | null)?.notice ?? null)
@@ -276,6 +280,7 @@ export default function Search() {
     const open = data!.filter(isOpenTrip)
     // A group trip has no deck (people ask to join it), so a solo trip is the better first choice.
     const current = open.find((trip) => trip.id === params.get('trip')) ?? open.find((trip) => !trip.group) ?? open[0]
+    const sameTrain = current?.train && sameTrainTrip === current.id ? current.train.number : undefined
     content = current ? (
       <>
         <div className="flex items-center gap-2">
@@ -303,6 +308,16 @@ export default function Search() {
             </div>
           )}
         </div>
+        {current.train && !current.group && (
+          <button
+            type="button"
+            aria-pressed={!!sameTrain}
+            onClick={() => setSameTrainTrip(sameTrain ? null : current.id)}
+            className={`mt-3 inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-bold ${sameTrain ? 'border-primary bg-primary text-on-primary' : 'border-line-strong bg-surface text-ink'}`}
+          >
+            Same train only
+          </button>
+        )}
         {current.group ? (
           <div className="mt-3">
             <EmptyState
@@ -319,7 +334,7 @@ export default function Search() {
             </EmptyState>
           </div>
         ) : (
-          <Deck key={current.id} tripId={current.id} destination={current.destCity.name} view={view} />
+          <Deck key={`${current.id}${sameTrain ? '-train' : ''}`} tripId={current.id} destination={current.destCity.name} view={view} sameTrain={sameTrain} />
         )}
       </>
     ) : (

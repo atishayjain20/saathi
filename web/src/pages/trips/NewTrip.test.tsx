@@ -58,6 +58,18 @@ describe('Post a trip', () => {
     expect(screen.getByLabelText('End date')).toHaveAttribute('max', dateInDays(365))
   })
 
+  it('hints at adding a train ticket on My trips, only while the travel mode is Train', async () => {
+    const user = userEvent.setup()
+    renderApp('/trips/new')
+    await screen.findByRole('heading', { name: /post a trip/i })
+    const hint = /add your train ticket on my trips/i
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Train' }))
+    expect(screen.getByText(hint)).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Bus' }))
+    expect(screen.queryByText(hint)).not.toBeInTheDocument()
+  })
+
   it('rejects a span over 30 days', async () => {
     const user = userEvent.setup()
     renderApp('/trips/new')

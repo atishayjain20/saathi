@@ -50,6 +50,13 @@ export interface User {
 }
 /** How firm a trip's dates are: the exact days, any weekend until dateTo, or any time between dateFrom and dateTo. Matching always uses the range. */
 export type DateFlex = 'FIXED' | 'WEEKENDS' | 'ANYTIME'
+/** What the server kept from a train ticket (never the PNR). `coach` is null for a waitlisted or RAC ticket. `date` is yyyy-mm-dd or an ISO date. */
+export interface TripTrain {
+  number: string
+  name: string | null
+  date: string
+  coach: string | null
+}
 export interface Trip {
   id: string
   sourceCity: City
@@ -63,6 +70,8 @@ export interface Trip {
   lookingFor: LookingFor
   note: string | null
   status: 'OPEN' | 'CLOSED'
+  /** Only on my own trips (GET /trips/mine, PUT /trips/:id/train): the ticket I added, or null. */
+  train?: TripTrain | null
   /** Set once the host made this a group trip; null for a solo trip. Absent on a trip saved on a guest's phone. */
   group?: { memberCount: number; pendingCount: number } | null
 }
@@ -95,6 +104,8 @@ export interface DeckItem {
   inCommon: number
   /** Kilometres from the viewer's trip destination to this trip's, or null when it is the same city. */
   distanceKm: number | null
+  /** Set when this trip is on the same train and date as mine. Never has a coach. Absent on an older server. */
+  sameTrain?: { number: string; name: string | null } | null
   owner: {
     id: string
     name: string | null
@@ -167,6 +178,8 @@ export interface RequestDetail extends Omit<RequestItem, 'lastMessage'> {
   otherPhone: string | null
   /** The other person's handle without "@", only in an ACCEPTED match. */
   otherInstagram: string | null
+  /** Set only in an ACCEPTED match on the same train and date. A coach is null until that ticket is confirmed. Absent on an older server. */
+  sameTrain?: { number: string; name: string | null; date: string; myCoach: string | null; otherCoach: string | null } | null
 }
 export interface ChatMessage {
   id: string

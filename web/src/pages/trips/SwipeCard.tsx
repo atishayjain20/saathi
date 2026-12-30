@@ -234,6 +234,7 @@ export function DeckCard({ item, myDestination, leaving, disabled, tip, ...handl
             {item.group && <span className={chip}>{groupLine(item.group)}</span>}
             <span className={chip}>{formatTripDates(item, 'long')}</span>
             <span className={chip}>{MODE_LABEL[item.mode]}</span>
+            {item.sameTrain && <span className={chip}>Same train {item.sameTrain.number}</span>}
             {item.inCommon > 0 && <span className={chip}>{item.inCommon} in common</span>}
           </div>
         </div>
@@ -274,6 +275,7 @@ export function DeckRow({ item, myDestination, disabled, ...handlers }: DeckHand
       <p className="mt-2 font-semibold">{routeLine(item, myDestination)}</p>
       <p className="text-sm text-muted">{formatTripDates(item, 'long')}, {MODE_LABEL[item.mode]}</p>
       {item.group && <p className="text-sm font-semibold">{groupLine(item.group)}</p>}
+      {item.sameTrain && <p className="mt-1"><span className="chip">Same train {item.sameTrain.number}</span></p>}
       {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}
       <div className="text-sm"><TravellerDetails owner={owner} /></div>
       {owner.bio && <p className="break-words text-sm text-muted">{owner.bio}</p>}

@@ -47,6 +47,7 @@ export function Privacy() {
           'Trip photos you add to the album of a match or a group.',
           'Notifications we show you in the app.',
           'Your live location (latitude, longitude, accuracy and time), only while you choose to share it. We keep only the latest point, not a history.',
+          'If you add a train ticket to a train trip: its train number, train name, journey date and your coach. You type the 10-digit PNR once; we send it to RailRadar, our railway data provider, to read these details, and we never store the PNR.',
         ])}
       </Section>
       <Section title="Why we collect it">
@@ -72,6 +73,7 @@ export function Privacy() {
           'Only the people in that match or group see your album photos, except people you have blocked or who have blocked you. If you leave a group, or your account is banned, your photos are hidden from it. You can delete your own photos at any time, and report a photo you see. If you report a photo, our founders can see that photo. Collages are made on your phone. Saathi does not publish them and does not keep them; you choose where to save or share them.',
           'When you share live location, only the people you chose see it: the other person in that chat, the current members of that group (except people you have blocked or who have blocked you), or anyone who has your family link. The family link page shows your first name and location only. Sharing ends at the time you chose, when you tap Stop, when the match ends, when you leave or are removed from the group, when the group ends, or when your account is banned or deleted. If you block your match, sharing with them ends. If you block (or are blocked by) someone in a group, your share continues for the rest of the group, but that person stops seeing it.',
           'Your emergency contacts are saved only on your phone. When you tap SOS, your phone puts your location into a message in your SMS or WhatsApp app, and you choose whether to send it. We do not receive your contacts or your SOS message.',
+          'Travellers going on the same train on the same date see the train number and name on your trip. Your coach is shown only to a match on the same train, in that chat, never in groups. The PNR is never shown to anyone.',
           "Maps are shown with tiles from the OpenStreetMap Foundation, which receives the viewer's IP address and the map area shown. 'Open in Google Maps' opens Google Maps.",
         ])}
         <p>We do not sell your data. We share it only with service providers that host our systems and send SMS for us ([Hosting and SMS provider names], and Google for demo chats and Google Firebase Cloud Messaging for notifications), and when the law requires it.</p>
@@ -80,6 +82,7 @@ export function Privacy() {
       </Section>
       <Section title="How long we keep it">
         <p>Your live location is hidden from others at once when sharing ends, and deleted shortly after. Backups are kept for up to 7 days.</p>
+        <p>Your train details stay on that trip until you remove the ticket from it or delete your account, and then they are deleted.</p>
         <p>We keep your data while your account is active. Your ID image and selfie are kept while your account is active and are deleted when you delete your account.</p>
         <p>Deleting your account (Settings, then Delete account) removes your profile (including your interests, habits, prompt answers and Instagram username), photo, selfie, ID image and ID details, phone number and notifications. Your likes and skips are removed. Your chat messages and trip notes are blanked, and your open chats are closed for the other person. You leave every group. Groups you host end. Your group chat messages are blanked. Deleting your account deletes your album photos. Your trips are closed and your matches end. Comments in ratings you gave, and in ratings about you, are erased. The stars you gave stay in the other person's average, without your name.</p>
         <p>We keep reports made about or by you and the admin activity log, for safety and legal reasons, and a keyed fingerprint of your phone number, so a ban can still apply after you delete your account; numbers that were banned are kept as entered. Backups are kept for up to 7 days.</p>

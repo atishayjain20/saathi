@@ -119,6 +119,43 @@ describe('Chat', () => {
     expect(screen.queryByRole('button', { name: 'Load earlier' })).not.toBeInTheDocument()
   })
 
+  describe('same train', () => {
+    const sameTrain = (over = {}) => ({ number: '12951', name: 'Rajdhani', date: '2027-01-20', myCoach: 'B4', otherCoach: 'B6', ...over })
+
+    it('shows the train and both coaches under the trip line', async () => {
+      serveChat(detail({ sameTrain: sameTrain() }))
+      await openChat()
+      expect(screen.getByText('Same train 12951 · You B4 · Meera Nair B6')).toBeInTheDocument()
+    })
+
+    it('says "Same coach B4" when both are in the same coach', async () => {
+      serveChat(detail({ sameTrain: sameTrain({ otherCoach: 'B4' }) }))
+      await openChat()
+      expect(screen.getByText(/Same coach B4/)).toBeInTheDocument()
+      expect(screen.getByText(/Same coach B4/)).toHaveTextContent(/Same train 12951/)
+      expect(screen.queryByText(/You B4/)).not.toBeInTheDocument()
+    })
+
+    it('shows only the train when a coach is not known yet (waitlist)', async () => {
+      serveChat(detail({ sameTrain: sameTrain({ myCoach: null }) }))
+      await openChat()
+      expect(screen.getByText('Same train 12951')).toBeInTheDocument()
+      expect(screen.queryByText(/same coach|You B/)).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when the match is not on the same train', async () => {
+      serveChat(detail({ sameTrain: null }))
+      await openChat()
+      expect(screen.queryByText(/same train|same coach/i)).not.toBeInTheDocument()
+    })
+
+    it('shows nothing when the server does not send the field', async () => {
+      serveChat()
+      await openChat()
+      expect(screen.queryByText(/same train|same coach/i)).not.toBeInTheDocument()
+    })
+  })
+
   describe('suggested questions', () => {
     const suggestions = () => screen.queryByRole('group', { name: 'Suggested questions' })
 

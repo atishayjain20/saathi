@@ -32,6 +32,12 @@ function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]) {
   return [...byId.values()].sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))
 }
 
+/** "Same train 12951 · You B4 · Meera B6", or "Same train 12951 · Same coach B4"; just the train while a coach is not known. */
+function coachLine({ number, myCoach, otherCoach }: NonNullable<RequestDetail['sameTrain']>, name: string) {
+  const coaches = !myCoach || !otherCoach ? [] : myCoach === otherCoach ? [`Same coach ${myCoach}`] : [`You ${myCoach}`, `${name} ${otherCoach}`]
+  return [`Same train ${number}`, ...coaches].join(' · ')
+}
+
 export function SafetyTip({ id }: { id: string }) {
   const key = `saathi.safetyTipSeen.${id}`
   const [visible, setVisible] = useState(() => localStorage.getItem(key) !== 'yes')
@@ -383,6 +389,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
           <Menu items={items} />
         </div>
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
+        {request.sameTrain && <p className="pl-1 text-sm font-semibold">{coachLine(request.sameTrain, name)}</p>}
       </div>
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip id={request.id} />

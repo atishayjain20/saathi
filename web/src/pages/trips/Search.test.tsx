@@ -937,3 +937,90 @@ describe('Find travellers: trips to nearby places', () => {
   })
 })
 
+describe('Find travellers: same train', () => {
+  beforeEach(() => signedInAs(completeUser))
+  const onMyTrain = deckItem('d1', { sameTrain: { number: '12951', name: 'Rajdhani' } })
+  const elsewhere = deckItem('d2', {}, { name: 'Kabir Shah' })
+  const myTrainTrip = myTrip('t1', { mode: 'TRAIN', train: { number: '12951', name: 'Rajdhani', date: '2027-01-20', coach: 'B4' } })
+  const toggle = () => screen.queryByRole('button', { name: 'Same train only' })
+
+  it('shows a "Same train 12951" chip on a card and in a list row, and none on a card without it', async () => {
+    serveDeck([onMyTrain, elsewhere])
+    const user = userEvent.setup()
+    renderApp('/search')
+    const card = await topCard()
+    expect(card).toHaveTextContent('Same train 12951')
+    expect(card).not.toHaveTextContent(/coach/i)
+    await user.click(screen.getByRole('button', { name: 'List' }))
+    const rows = within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Same train 12951')
+    expect(rows[1]).not.toHaveTextContent(/same train/i)
+  })
+
+  it('offers no "Same train only" toggle when my trip has no train', async () => {
+    serveDeck([onMyTrain])
+    renderApp('/search')
+    await topCard()
+    expect(toggle()).not.toBeInTheDocument()
+  })
+
+  it('offers an aria-pressed toggle when my trip has a train; switching it on or off resets the cards and asks again', async () => {
+    const seen = { deckUrls: [] as URL[] }
+    server.use(
+      http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrainTrip])),
+      http.get(`${API}/trips/:id/deck`, ({ request }) => {
+        const url = new URL(request.url)
+        seen.deckUrls.push(url)
+        return HttpResponse.json({ items: url.searchParams.get('sameTrain') === 'true' ? [onMyTrain] : [elsewhere, onMyTrain], hasMore: false })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/search')
+    expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    await user.click(toggle()!)
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    expect(await topCard('Meera Nair')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Kabir Shah' })).not.toBeInTheDocument()
+    expect(seen.deckUrls.map((url) => url.searchParams.get('sameTrain'))).toEqual([null, 'true'])
+    expect(seen.deckUrls[1].searchParams.has('after')).toBe(false)
+    await user.click(toggle()!)
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    expect(await topCard('Kabir Shah')).toBeInTheDocument()
+    expect(seen.deckUrls[2].searchParams.has('sameTrain')).toBe(false)
+  })
+
+  it('says nobody else is on the train when the filtered deck is empty', async () => {
+    server.use(
+      http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrainTrip])),
+      http.get(`${API}/trips/:id/deck`, ({ request }) => HttpResponse.json({ items: new URL(request.url).searchParams.has('sameTrain') ? [] : [elsewhere], hasMore: false })),
+    )
+    const user = userEvent.setup()
+    renderApp('/search')
+    await topCard('Kabir Shah')
+    await user.click(toggle()!)
+    expect(await screen.findByText('Nobody else on train 12951 yet')).toBeInTheDocument()
+  })
+
+  it('sends the filter on later pages too', async () => {
+    const urls: URL[] = []
+    server.use(
+      http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrainTrip])),
+      http.get(`${API}/trips/:id/deck`, ({ request }) => {
+        const url = new URL(request.url)
+        urls.push(url)
+        const filtered = urls.filter((u) => u.searchParams.has('sameTrain')).length
+        // Unfiltered: one short page. Filtered: a first page, then a second one with the cursor.
+        return HttpResponse.json({ items: [deckItem(`d${urls.length}`, { sameTrain: { number: '12951', name: 'Rajdhani' } })], hasMore: url.searchParams.has('sameTrain') && filtered < 2 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/search')
+    await screen.findByRole('article')
+    await user.click(toggle()!)
+    await vi.waitFor(() => expect(urls.filter((url) => url.searchParams.has('sameTrain'))).toHaveLength(2))
+    const filtered = urls.filter((url) => url.searchParams.has('sameTrain'))
+    expect(filtered[1].searchParams.get('after')).not.toBeNull()
+    expect(filtered[1].searchParams.get('sameTrain')).toBe('true')
+  })
+})

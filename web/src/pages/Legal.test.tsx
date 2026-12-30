@@ -141,6 +141,20 @@ describe('Legal pages', () => {
   })
 })
 
+describe('Privacy policy: train ticket', () => {
+  it('says what is kept from a ticket, that the PNR is never stored, who sees the train and the coach, and when it is deleted', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'its train number, train name, journey date and your coach. You type the 10-digit PNR once; we send it to RailRadar, our railway data provider, to read these details, and we never store the PNR.',
+      'Travellers going on the same train on the same date see the train number and name on your trip. Your coach is shown only to a match on the same train, in that chat, never in groups. The PNR is never shown to anyone.',
+      'Your train details stay on that trip until you remove the ticket from it or delete your account, and then they are deleted.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+})
+
 describe('Privacy policy: browsing without logging in', () => {
   it('says what a visitor who is not logged in can see of an open trip, and that gendered trips stay hidden', async () => {
     renderApp('/privacy')
