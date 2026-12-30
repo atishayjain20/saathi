@@ -34,21 +34,22 @@ test('blocking removes both people from each other\'s deck', async ({ admin, bro
   const blockerPage = await openPage(browser, blocker)
   const blockedPage = await openPage(browser, blocked)
 
+  // The deck heading also holds the Verified badge ("Name Verified"), so headings are matched by a name substring; names are random.
   // Before the block each finds the other in the deck of their second trip.
   const blockerDeck = await openDeckList(blockerPage, blockerSecondTrip.id)
-  await expect(blockerDeck.getByRole('heading', { name: blocked.name, exact: true }).first()).toBeVisible()
+  await expect(blockerDeck.getByRole('heading', { name: blocked.name }).first()).toBeVisible()
   const blockedDeck = await openDeckList(blockedPage, blockedSecondTrip.id)
-  await expect(blockedDeck.getByRole('heading', { name: blocker.name, exact: true }).first()).toBeVisible()
+  await expect(blockedDeck.getByRole('heading', { name: blocker.name }).first()).toBeVisible()
 
   await blockFromChat(blockerPage, request.id)
 
   // After it, neither deck has the other person (an empty deck shows the "no more" message).
   await openDeckList(blockerPage, blockerSecondTrip.id)
   await expect(blockerPage.getByText('No more travellers for this trip right now')).toBeVisible()
-  await expect(blockerPage.getByRole('heading', { name: blocked.name, exact: true })).toHaveCount(0)
+  await expect(blockerPage.getByRole('heading', { name: blocked.name })).toHaveCount(0)
   await openDeckList(blockedPage, blockedSecondTrip.id)
   await expect(blockedPage.getByText('No more travellers for this trip right now')).toBeVisible()
-  await expect(blockedPage.getByRole('heading', { name: blocker.name, exact: true })).toHaveCount(0)
+  await expect(blockedPage.getByRole('heading', { name: blocker.name })).toHaveCount(0)
 
   // The match is gone from both Chats lists, and the blocker can see who is blocked in Settings.
   await blockerPage.goto('/requests')

@@ -77,12 +77,13 @@ export interface Session {
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER'
 
-async function uploadViaApi(token: string, route: string) {
+// The server only checks the declared type (jpeg, png or webp), so the selfie reuses the PNG bytes declared as JPEG.
+async function uploadViaApi(token: string, route: string, contentType: 'image/png' | 'image/jpeg' = 'image/png') {
   const { uploadUrl, key } = await call<{ uploadUrl: string; key: string }>('POST', route, {
     token,
-    body: { contentType: 'image/png', contentLength: PNG.length },
+    body: { contentType, contentLength: PNG.length },
   })
-  const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: PNG })
+  const put = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Type': contentType }, body: PNG })
   if (!put.ok) throw new Error(`upload to storage failed: ${put.status}`)
   return key
 }
@@ -121,10 +122,13 @@ export async function completeProfile(session: Session, options: { name: string;
   session.name = options.name
 }
 
-/** Submits an ID, leaving the user PENDING (waiting for the admin). */
+/** Submits an ID and a selfie, leaving the user PENDING (waiting for the admin). */
 export async function submitId(session: Session) {
+  // The selfie must be taken for a pose the server issued first.
+  await call('POST', '/me/id-verification/selfie-pose', { token: session.accessToken })
+  const selfieKey = await uploadViaApi(session.accessToken, '/me/id-verification/selfie-upload-url', 'image/jpeg')
   const idImageKey = await uploadViaApi(session.accessToken, '/me/id-verification/upload-url')
-  await call('POST', '/me/id-verification', { token: session.accessToken, body: { idType: 'AADHAAR_MASKED', idLast4: '1234', idImageKey } })
+  await call('POST', '/me/id-verification', { token: session.accessToken, body: { idType: 'AADHAAR_MASKED', idLast4: '1234', idImageKey, selfieKey } })
 }
 
 /** A user with a complete profile; ID not submitted. */
@@ -229,13 +233,14 @@ export async function requestOtpInUi(page: Page, phone: string) {
   await expect(page.getByLabel('6-digit code')).toBeVisible()
 }
 
-/** Admin opens the ID queue, looks at the ID image (Approve stays disabled until then) and approves. */
+/** Admin opens the ID queue, looks at the ID image and the selfie (Approve stays disabled until then) and approves. */
 export async function approveInAdmin(admin: Page, name: string) {
   await admin.goto('/admin/verifications')
   const card = admin.getByRole('article', { name, exact: true })
   await expect(card).toBeVisible()
-  await card.getByRole('button', { name: 'View ID' }).click()
+  await card.getByRole('button', { name: 'View ID and selfie' }).click()
   await expect(card.getByRole('img', { name: `ID document of ${name}` })).toBeVisible()
+  await expect(card.getByRole('img', { name: `Selfie of ${name}` })).toBeVisible()
   await card.getByRole('button', { name: 'Approve' }).click()
   await expect(card).toBeHidden()
 }

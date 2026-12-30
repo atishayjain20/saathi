@@ -63,7 +63,7 @@ test('the deck card shows the traveller and the trip', async ({ browser }) => {
   // Languages are in the profile sheet behind the card's "About" button.
   await card.getByRole('button', { name: `About ${owner.name}` }).click()
   await expect(page.getByRole('dialog', { name: owner.name })).toContainText('Speaks English')
-  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click() // not the "Close tip" button of the tip banner
   await expect(card.getByRole('img', { name: `Photo of ${owner.name}` })).toBeVisible()
 })
 

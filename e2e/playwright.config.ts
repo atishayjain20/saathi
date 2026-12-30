@@ -16,6 +16,8 @@ export default defineConfig({
   use: {
     baseURL: WEB_URL,
     trace: 'retain-on-failure',
+    // The ID selfie is taken with a live camera: Chromium gets a fake one and allows it without a prompt.
+    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
     screenshot: 'only-on-failure',
   },
   projects: [

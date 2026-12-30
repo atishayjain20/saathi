@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { image, newName, newPhone, readOtp, requestOtpInUi } from '../helpers/app'
 
-// BR-1, BR-2, BR-3, BR-4, BR-16: OTP sign-up, consent only for a new number, profile with photo, ID submission.
+// BR-1, BR-2, BR-3, BR-4, BR-16: OTP sign-up, consent only for a new number, profile with photo, ID and live selfie submission.
 test('new user signs up with OTP, accepts terms once, completes the profile and submits an ID', async ({ page }) => {
   const phone = newPhone()
   const name = newName('Riya')
@@ -41,6 +41,11 @@ test('new user signs up with OTP, accepts terms once, completes the profile and 
   await page.getByRole('link', { name: 'Verify my ID' }).click()
   await page.getByLabel('Photo or scan of your ID').setInputFiles(image('id.png'))
   await page.getByLabel('Last 4 characters of the ID number').fill('1234')
+  // The selfie is live camera only (no file input): the browser runs with a fake camera (playwright.config.ts).
+  await page.getByRole('button', { name: 'Start camera' }).click()
+  await expect(page.getByText('Your pose')).toBeVisible()
+  await page.getByRole('button', { name: 'Take photo' }).click()
+  await expect(page.getByRole('img', { name: 'Your selfie' })).toBeVisible()
   await page.getByRole('button', { name: 'Submit for verification' }).click()
   await expect(page.getByRole('status')).toContainText('Your ID is under review')
   await expect(page.getByRole('status')).toContainText('XXXX-XXXX-1234')

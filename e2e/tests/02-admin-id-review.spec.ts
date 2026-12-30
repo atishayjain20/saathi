@@ -21,7 +21,8 @@ test('admin views the ID image and approves; the user becomes verified', async (
   await card.getByRole('button', { name: 'Approve' }).click()
   await expect(card).toBeHidden()
 
-  await userPage.reload()
+  // The home page shows no banner once approved; the verify page states the status.
+  await userPage.goto('/verify')
   await expect(userPage.getByRole('status')).toContainText('You are verified.')
 })
 
