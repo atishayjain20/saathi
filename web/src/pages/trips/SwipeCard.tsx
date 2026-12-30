@@ -68,6 +68,10 @@ export function Photo({ item }: { item: DeckItem }) {
   )
 }
 
+/** "Jaipur → Kasol · 40 km from Manali": the route, with how far a nearby place is from my own destination. */
+const routeLine = (item: DeckItem, myDestination: string) =>
+  `${item.sourceCity.name} → ${item.destCity.name}${typeof item.distanceKm === 'number' ? ` · ${Math.round(item.distanceKm)} km from ${myDestination}` : ''}`
+
 const chip = 'rounded-full bg-white/20 px-3 py-1 text-sm font-semibold'
 
 /**
@@ -111,7 +115,7 @@ export function TravellerDetails({ owner }: { owner: DeckItem['owner'] }) {
 }
 
 /** Everything about the person that does not fit on the card. */
-function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: DeckItem; onClose: () => void }) {
+function ProfileSheet({ item, myDestination, onClose, ...handlers }: DeckHandlers & { item: DeckItem; myDestination: string; onClose: () => void }) {
   const { owner } = item
   const name = nameOrFallback(owner.name)
   const row = 'flex min-h-12 w-full items-center border-t border-line text-left font-semibold hover:bg-surface-muted'
@@ -124,7 +128,7 @@ function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: Dec
         </div>
       </div>
       <div className="mt-3 space-y-1">
-        <p className="font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
+        <p className="font-semibold">{routeLine(item, myDestination)}</p>
         {item.group && <p className="font-semibold">{groupLine(item.group)}</p>}
         {item.note && <p>{item.note}</p>}
         {owner.languages.length > 0 && <p>Speaks {owner.languages.join(', ')}</p>}
@@ -142,7 +146,7 @@ function ProfileSheet({ item, onClose, ...handlers }: DeckHandlers & { item: Dec
 
 /** The top card. Drag it past 100px (or flick it) to skip or like; the buttons and arrow keys do the same. */
 /** `tip` is a first-visit hint shown over the photo; it sits before the ⋯ menu in the page, so an open menu stays on top of it. */
-export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHandlers & { item: DeckItem; leaving: Action | null; disabled: boolean; tip?: ReactNode }) {
+export function DeckCard({ item, myDestination, leaving, disabled, tip, ...handlers }: DeckHandlers & { item: DeckItem; myDestination: string; leaving: Action | null; disabled: boolean; tip?: ReactNode }) {
   const { owner } = item
   const name = nameOrFallback(owner.name)
   const [dx, setDx] = useState(0)
@@ -198,9 +202,9 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
         <Photo item={item} />
         <div className="absolute inset-x-0 bottom-0 space-y-2 bg-linear-to-t from-black/80 via-black/65 to-transparent p-5 pt-24 text-white">
           <h2 className="text-[2rem] leading-9 font-extrabold tracking-tight">{name}, {owner.age}{owner.verified && <Verified />}<Rating rating={owner.rating} className="ml-2 align-middle text-base" /></h2>
-          <p className="flex items-center gap-1.5 font-semibold">
-            <svg {...ICON} className="size-4 shrink-0"><circle cx="6" cy="12" r="2" /><circle cx="18" cy="12" r="2" /><path d="M8 12h8" /></svg>
-            {item.sourceCity.name} → {item.destCity.name}
+          <p className="flex items-start gap-1.5 font-semibold">
+            <svg {...ICON} className="mt-1 size-4 shrink-0"><circle cx="6" cy="12" r="2" /><circle cx="18" cy="12" r="2" /><path d="M8 12h8" /></svg>
+            {routeLine(item, myDestination)}
           </p>
           <div className="flex flex-wrap gap-2 pr-12">
             {item.group && <span className={chip}>{groupLine(item.group)}</span>}
@@ -223,13 +227,13 @@ export function DeckCard({ item, leaving, disabled, tip, ...handlers }: DeckHand
       </button>
     </article>
     {/* Outside the article: its transform would otherwise become the sheet's frame instead of the screen. */}
-    {sheet && <ProfileSheet item={item} onClose={() => setSheet(false)} {...handlers} />}
+    {sheet && <ProfileSheet item={item} myDestination={myDestination} onClose={() => setSheet(false)} {...handlers} />}
     </>
   )
 }
 
 /** One traveller in the list view: a flat row with a hairline divider. */
-export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: DeckItem; disabled: boolean }) {
+export function DeckRow({ item, myDestination, disabled, ...handlers }: DeckHandlers & { item: DeckItem; myDestination: string; disabled: boolean }) {
   const { owner } = item
   const name = nameOrFallback(owner.name)
   return (
@@ -243,7 +247,7 @@ export function DeckRow({ item, disabled, ...handlers }: DeckHandlers & { item: 
         </div>
         <Menu items={menuItems(handlers)} />
       </div>
-      <p className="mt-2 font-semibold">{item.sourceCity.name} → {item.destCity.name}</p>
+      <p className="mt-2 font-semibold">{routeLine(item, myDestination)}</p>
       <p className="text-sm text-muted">{formatTripDates(item, 'long')}, {MODE_LABEL[item.mode]}</p>
       {item.group && <p className="text-sm font-semibold">{groupLine(item.group)}</p>}
       {owner.languages.length > 0 && <p className="text-sm text-muted">Speaks {owner.languages.join(', ')}</p>}

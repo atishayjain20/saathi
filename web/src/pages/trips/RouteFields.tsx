@@ -11,9 +11,11 @@ export interface Route {
   /** The dates a weekend trip is open until: today plus this many months. The dates themselves are worked out when posting. */
   weekendMonths: 1 | 2 | 3
   dateFlex: DateFlex
+  /** Also show this trip to people going to places within 50 km of the destination, and theirs to me. */
+  includeNearby: boolean
   lookingFor: LookingFor
 }
-export const emptyRoute: Route = { source: null, dest: null, dateFrom: '', dateTo: '', weekendMonths: 1, dateFlex: 'FIXED', lookingFor: 'ANY' }
+export const emptyRoute: Route = { source: null, dest: null, dateFrom: '', dateTo: '', weekendMonths: 1, dateFlex: 'FIXED', includeNearby: true, lookingFor: 'ANY' }
 
 const DATE_TYPES: { value: DateFlex; label: string }[] = [
   { value: 'FIXED', label: 'Fixed dates' },
@@ -70,6 +72,13 @@ export function RouteFields({ route, onChange, errors, minDate, maxDate }: Props
           <label htmlFor="dest" className="label">Going to</label>
           <CityPicker id="dest" value={route.dest} onChange={(dest) => onChange({ ...route, dest })} describedBy={describedBy('dest')} invalid={!!errors.dest} />
           {error('dest')}
+        </div>
+        <div>
+          <label className="flex min-h-11 items-center justify-between gap-4 font-semibold">
+            Also show trips to places within 50 km
+            <input type="checkbox" role="switch" className="size-6 shrink-0 accent-primary" checked={route.includeNearby} aria-describedby="nearby-hint" onChange={(e) => onChange({ ...route, includeNearby: e.target.checked })} />
+          </label>
+          <p id="nearby-hint" className="hint">e.g. Kullu or Kasol for a Manali trip</p>
         </div>
       </section>
       <section aria-labelledby="when-heading" className="space-y-4 border-t border-line pt-6">

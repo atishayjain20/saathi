@@ -69,7 +69,7 @@ export function useReloadWhenGuestTripsMove(reload: () => void) {
   }, [count])
 }
 
-type TripFields = Pick<Trip, 'sourceCity' | 'destCity' | 'dateFrom' | 'dateTo' | 'dateFlex' | 'mode' | 'lookingFor' | 'note'>
+type TripFields = Pick<Trip, 'sourceCity' | 'destCity' | 'dateFrom' | 'dateTo' | 'dateFlex' | 'includeNearby' | 'mode' | 'lookingFor' | 'note'>
 
 /** The POST /trips body; the trip form and the sync send the same one. */
 export const tripBody = (trip: TripFields) => ({
@@ -78,6 +78,7 @@ export const tripBody = (trip: TripFields) => ({
   dateFrom: trip.dateFrom,
   dateTo: trip.dateTo,
   ...(trip.dateFlex !== 'FIXED' && { dateFlex: trip.dateFlex }), // fixed is the server's default
+  ...(trip.includeNearby === false && { includeNearby: false }), // on is the server's default
   mode: trip.mode,
   lookingFor: trip.lookingFor,
   ...(trip.note?.trim() && { note: trip.note.trim() }),
@@ -95,7 +96,7 @@ export interface SyncResult {
 
 const day = (date: string) => date.slice(0, 10)
 const sameTrip = (a: TripFields, b: TripFields) =>
-  a.sourceCity.id === b.sourceCity.id && a.destCity.id === b.destCity.id && day(a.dateFrom) === day(b.dateFrom) && day(a.dateTo) === day(b.dateTo) && (a.dateFlex ?? 'FIXED') === (b.dateFlex ?? 'FIXED') && a.mode === b.mode && a.lookingFor === b.lookingFor
+  a.sourceCity.id === b.sourceCity.id && a.destCity.id === b.destCity.id && day(a.dateFrom) === day(b.dateFrom) && day(a.dateTo) === day(b.dateTo) && (a.dateFlex ?? 'FIXED') === (b.dateFlex ?? 'FIXED') && (a.includeNearby ?? true) === (b.includeNearby ?? true) && a.mode === b.mode && a.lookingFor === b.lookingFor
 
 async function run(): Promise<SyncResult> {
   const result: SyncResult = { added: 0, alreadyThere: 0, expired: 0, failed: [] }

@@ -98,6 +98,52 @@ describe('Post a trip', () => {
     })
   })
 
+  describe('nearby places', () => {
+    const NEARBY = 'Also show trips to places within 50 km'
+    function captureBody() {
+      const seen: { body?: Record<string, unknown> } = {}
+      server.use(
+        http.post(`${API}/trips`, async ({ request }) => {
+          seen.body = (await request.json()) as Record<string, unknown>
+          return HttpResponse.json({ id: 't1' }, { status: 201 })
+        }),
+        http.get(`${API}/trips/mine`, () => HttpResponse.json([])),
+      )
+      return seen
+    }
+
+    it('is a switch that starts on, with a hint', async () => {
+      renderApp('/trips/new')
+      const nearby = await screen.findByRole('switch', { name: NEARBY })
+      expect(nearby).toBeChecked()
+      expect(nearby).toHaveAccessibleDescription(/e\.g\. Kullu or Kasol for a Manali trip/)
+    })
+
+    it('sends nothing about it when left on', async () => {
+      const seen = captureBody()
+      const user = userEvent.setup()
+      renderApp('/trips/new')
+      await screen.findByRole('heading', { name: /post a trip/i })
+      await fillValidTrip(user)
+      await user.click(post())
+      await screen.findByRole('heading', { name: /my trips/i })
+      expect(seen.body).not.toHaveProperty('includeNearby')
+    })
+
+    it('sends includeNearby false when it is switched off', async () => {
+      const seen = captureBody()
+      const user = userEvent.setup()
+      renderApp('/trips/new')
+      await screen.findByRole('heading', { name: /post a trip/i })
+      await fillValidTrip(user)
+      await user.click(screen.getByRole('switch', { name: NEARBY }))
+      expect(screen.getByRole('switch', { name: NEARBY })).not.toBeChecked()
+      await user.click(post())
+      await screen.findByRole('heading', { name: /my trips/i })
+      expect(seen.body).toMatchObject({ includeNearby: false })
+    })
+  })
+
   it('leaves the note out when it is empty', async () => {
     signedInAs({ ...completeUser, gender: 'MALE' }) // a woman's form starts on Women only
     let body: Record<string, unknown> = {}

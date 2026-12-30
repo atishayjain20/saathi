@@ -177,7 +177,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
                 <Photo item={items[1]} />
               </div>
             )}
-            <DeckCard key={top.id} item={top} tip={tipSeen ? null : (
+            <DeckCard key={top.id} item={top} myDestination={destination} tip={tipSeen ? null : (
               <div role="note" className="flex items-center gap-3 rounded-2xl bg-ink p-3 pl-4 text-sm font-medium text-canvas shadow-card">
                   <p className="grow">Swipe right to like, left to skip. Or use the buttons.</p>
                   <CloseButton label="Close tip" onClick={() => (localStorage.setItem(TIP_KEY, 'yes'), setTipSeen(true))} />
@@ -193,7 +193,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
       ) : (
         <>
           <ul aria-label="Travellers" className="space-y-4">
-            {items.map((item) => <DeckRow key={item.id} item={item} disabled={busy} {...handlers(item)} />)}
+            {items.map((item) => <DeckRow key={item.id} item={item} myDestination={destination} disabled={busy} {...handlers(item)} />)}
           </ul>
           {undoButton && <div className="mt-3">{undoButton}</div>}
         </>

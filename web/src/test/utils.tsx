@@ -154,6 +154,7 @@ export const myTrip = (id: string, over: Record<string, unknown> = {}) => ({
   dateFrom: dateInDays(30),
   dateTo: dateInDays(34),
   dateFlex: 'FIXED',
+  includeNearby: true,
   mode: 'BUS',
   lookingFor: 'ANY',
   note: null,
@@ -173,6 +174,7 @@ export const deckItem = (id: string, over: Record<string, unknown> = {}, owner: 
   lookingFor: 'ANY',
   note: null,
   inCommon: 0,
+  distanceKm: null,
   owner: {
     id: `owner-${id}`,
     name: 'Meera Nair',

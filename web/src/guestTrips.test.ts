@@ -59,6 +59,17 @@ describe('guest trip storage', () => {
     expect(tripBody(withNote)).not.toHaveProperty('dateFlex') // fixed is the server's default
     expect(tripBody({ ...withNote, dateFlex: 'ANYTIME' })).toMatchObject({ dateFlex: 'ANYTIME' })
   })
+
+  it('sends includeNearby only when it is off, because on is the server default', () => {
+    expect(tripBody(draft())).not.toHaveProperty('includeNearby')
+    expect(tripBody(draft({ includeNearby: true }))).not.toHaveProperty('includeNearby')
+    expect(tripBody(draft({ includeNearby: false }))).toMatchObject({ includeNearby: false })
+  })
+
+  it('keeps includeNearby on the trip saved on the phone', () => {
+    addGuestTrip(draft({ includeNearby: false }))
+    expect(loadGuestTrips()[0]).toMatchObject({ includeNearby: false })
+  })
 })
 
 describe('syncGuestTrips', () => {
@@ -102,6 +113,23 @@ describe('syncGuestTrips', () => {
     expect(posted).toHaveLength(0)
     expect(result).toMatchObject({ added: 0, alreadyThere: 1 })
     expect(loadGuestTrips()).toEqual([])
+  })
+
+  it('treats a trip saved on the phone before includeNearby existed as on, so it is not posted again', async () => {
+    localStorage.setItem(KEY, JSON.stringify([{ ...draft(), id: 'local-old', status: 'OPEN' }]))
+    const posted = serveTrips([myTrip('t9')]) // same trip, includeNearby on
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(0)
+    expect(result).toMatchObject({ added: 0, alreadyThere: 1 })
+  })
+
+  it('posts a trip with nearby places off, with includeNearby false, even when an account trip has the same route and dates', async () => {
+    addGuestTrip(draft({ includeNearby: false }))
+    const posted = serveTrips([myTrip('t9')])
+    const result = await syncGuestTrips()
+    expect(posted).toHaveLength(1)
+    expect(posted[0]).toMatchObject({ includeNearby: false })
+    expect(result).toMatchObject({ added: 1 })
   })
 
   it('posts a flexible-dates trip even when a fixed account trip has the same route and dates', async () => {

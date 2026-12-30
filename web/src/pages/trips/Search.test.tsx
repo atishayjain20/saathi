@@ -908,3 +908,31 @@ describe('Find travellers: group trips', () => {
     })
   })
 })
+
+describe('Find travellers: trips to nearby places', () => {
+  beforeEach(() => signedInAs(completeUser))
+  const kasol = { destCity: { id: 7, name: 'Kasol', state: 'Himachal Pradesh' }, distanceKm: 40 }
+  const NEARBY_LINE = 'Jaipur → Kasol · 40 km from Manali'
+
+  it('the card says how far the place is from my destination, and the sheet and list row say the same', async () => {
+    serveDeck([deckItem('d1', kasol)])
+    const user = userEvent.setup()
+    renderApp('/search')
+    const card = await topCard()
+    expect(within(card).getByText(NEARBY_LINE)).toBeInTheDocument()
+    await user.click(within(card).getByRole('button', { name: 'About Meera Nair' }))
+    expect(within(await screen.findByRole('dialog', { name: 'Meera Nair' })).getByText(NEARBY_LINE)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'List' }))
+    expect(within(within(screen.getByRole('list', { name: 'Travellers' })).getAllByRole('listitem')[0]).getByText(NEARBY_LINE)).toBeInTheDocument()
+  })
+
+  it('shows the plain route for a trip to the same city', async () => {
+    serveDeck([deckItem('d1')])
+    renderApp('/search')
+    const card = await topCard()
+    expect(within(card).getByText('Jaipur → Manali')).toBeInTheDocument()
+    expect(card).not.toHaveTextContent(/km from/)
+  })
+})
+

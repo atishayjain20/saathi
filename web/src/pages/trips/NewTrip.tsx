@@ -64,7 +64,7 @@ export default function NewTrip() {
     }
     setBusy(true)
     try {
-      const trip = { sourceCity: route.source!, destCity: route.dest!, ...dates, dateFlex: route.dateFlex, mode, lookingFor: route.lookingFor, note: note.trim() || null }
+      const trip = { sourceCity: route.source!, destCity: route.dest!, ...dates, dateFlex: route.dateFlex, includeNearby: route.includeNearby, mode, lookingFor: route.lookingFor, note: note.trim() || null }
       if (user) {
         await api('/trips', { method: 'POST', body: tripBody(trip) })
       } else {

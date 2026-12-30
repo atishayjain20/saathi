@@ -55,6 +55,8 @@ export interface Trip {
   dateFrom: string
   dateTo: string
   dateFlex: DateFlex
+  /** Whether people going to places within 50 km of destCity also see this trip. Absent on a trip saved on a guest's phone before this existed: read as true. */
+  includeNearby?: boolean
   mode: TripMode
   lookingFor: LookingFor
   note: string | null
@@ -89,6 +91,8 @@ export interface DeckItem {
   note: string | null
   /** How many interests and habits the viewer shares with the owner; 0 shows nothing. */
   inCommon: number
+  /** Kilometres from the viewer's trip destination to this trip's, or null when it is the same city. */
+  distanceKm: number | null
   owner: {
     id: string
     name: string | null
