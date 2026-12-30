@@ -36,6 +36,18 @@ describe('Group page', () => {
     signedInAs(completeUser)
   })
 
+  it('offers suggested questions before I have written in the group', async () => {
+    serveGroup(undefined, [chatMessage('m1', 'I booked the 9pm bus', 'h1')])
+    await open()
+    expect(within(screen.getByRole('group', { name: 'Suggested questions' })).getByRole('button', { name: 'Train or bus?' })).toBeInTheDocument()
+  })
+
+  it('has no suggested questions once I have written in the group', async () => {
+    serveGroup()
+    await open()
+    expect(screen.queryByRole('group', { name: 'Suggested questions' })).not.toBeInTheDocument()
+  })
+
   describe('a member sees', () => {
     it('the trip and the size of the group, the Chats tab as current, and the safety tip', async () => {
       serveGroup()

@@ -119,6 +119,52 @@ describe('Chat', () => {
     expect(screen.queryByRole('button', { name: 'Load earlier' })).not.toBeInTheDocument()
   })
 
+  describe('suggested questions', () => {
+    const suggestions = () => screen.queryByRole('group', { name: 'Suggested questions' })
+
+    it('shows them until I send my first message, even after the other person wrote, and a tap fills the box without sending', async () => {
+      serveChat(detail(), [[chatMessage('m1', 'Hello!')]])
+      let posts = 0
+      server.use(http.post(`${API}/requests/r1/messages`, () => (posts++, HttpResponse.json(chatMessage('m2', 'Train or bus?', completeUser.id), { status: 201 }))))
+      const user = userEvent.setup()
+      await openChat()
+      const group = await screen.findByRole('group', { name: 'Suggested questions' })
+      for (const text of ['Train or bus?', "What's your budget?"]) expect(within(group).getByRole('button', { name: text })).toBeInTheDocument()
+      await user.click(within(group).getByRole('button', { name: 'Train or bus?' }))
+      expect(screen.getByLabelText('Message')).toHaveValue('Train or bus?')
+      expect(screen.getByLabelText('Message')).toHaveFocus()
+      expect(posts).toBe(0)
+      await user.click(screen.getByRole('button', { name: 'Send' }))
+      await vi.waitFor(() => expect(suggestions()).not.toBeInTheDocument())
+      expect(posts).toBe(1)
+    })
+
+    it('hides them while I am typing, so a tap can never replace my own words, and brings them back when the box is empty', async () => {
+      serveChat(detail(), [[chatMessage('m1', 'Hello!')]])
+      const user = userEvent.setup()
+      await openChat()
+      await screen.findByRole('group', { name: 'Suggested questions' })
+      await user.type(screen.getByLabelText('Message'), 'Hi')
+      expect(suggestions()).not.toBeInTheDocument()
+      await user.clear(screen.getByLabelText('Message'))
+      expect(suggestions()).toBeInTheDocument()
+    })
+
+    it('does not show them once I have sent a message', async () => {
+      serveChat(detail(), [[chatMessage('m1', 'Mine', completeUser.id), chatMessage('m2', 'Theirs')]])
+      await openChat()
+      await screen.findByRole('list', { name: 'Messages' })
+      expect(suggestions()).not.toBeInTheDocument()
+    })
+
+    it('does not show them in a long chat with earlier pages, where my messages may not be loaded', async () => {
+      serveChat(detail(), [Array.from({ length: 50 }, (_, i) => chatMessage(`m${i}`, `Theirs ${i}`))])
+      await openChat()
+      await screen.findByRole('button', { name: 'Load earlier' })
+      expect(suggestions()).not.toBeInTheDocument()
+    })
+  })
+
   it('marks my own messages as from "You"', async () => {
     serveChat(detail(), [[chatMessage('m1', 'Mine', completeUser.id), chatMessage('m2', 'Theirs')]])
     await openChat()

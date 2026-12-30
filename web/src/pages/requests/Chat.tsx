@@ -20,7 +20,7 @@ import SosButton from '../../safety/SosButton'
 const PAGE_SIZE = 50
 const MESSAGE_MAX = 2000
 const NEAR_BOTTOM_PX = 40
-const STARTERS = ['Hi! Which days are you travelling?', 'Where are you planning to stay?', 'Want to share a cab from the station?']
+const STARTERS = ['Which days are you travelling?', 'Train or bus?', "What's your budget?", 'Where are you planning to stay?', 'Want to share a cab from the station?']
 const SAFETY_TIP = 'Meet in public places, tell family your plans, never share money or OTPs.'
 
 /** Add messages by id (a newer copy of a known id replaces it) and keep them in time order; equal times keep their order. */
@@ -275,12 +275,6 @@ export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; 
         {messages && messages.length === 0 && (
           <div className="py-6 text-center">
             <p className="text-muted">No messages yet. Say hello!</p>
-            {/* Starters fill the message box; the person still chooses to send. */}
-            <div className="mt-3 flex flex-col items-center gap-2">
-              {STARTERS.map((text) => (
-                <button key={text} type="button" className="chip min-h-11 px-4 text-left hover:bg-primary-soft" onClick={() => (setDraft(text), box.current?.focus())}>{text}</button>
-              ))}
-            </div>
           </div>
         )}
         {messages && messages.length > 0 && (
@@ -319,6 +313,16 @@ export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; 
 
       <form onSubmit={send} className="-mx-5 shrink-0 border-t border-line bg-surface px-5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <ErrorList messages={sendErrors} />
+        {/* Until I have said something. With earlier pages unloaded, my old messages may be among them, so stay hidden.
+            Hidden while typing too, so a tap never replaces the person's own words. */}
+        {messages && !hasEarlier && !draft && !messages.some((m) => m.senderId === user!.id) && (
+          <div role="group" aria-label="Suggested questions" className="-mx-5 mb-2 flex gap-2 overflow-x-auto px-5">
+            {/* A tap fills the message box; the person still chooses to send. */}
+            {STARTERS.map((text) => (
+              <button key={text} type="button" className="chip min-h-11 shrink-0 px-4 hover:bg-primary-soft" onClick={() => (setDraft(text), box.current?.focus())}>{text}</button>
+            ))}
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <label htmlFor="chat-message" className="sr-only">Message</label>
           <textarea
