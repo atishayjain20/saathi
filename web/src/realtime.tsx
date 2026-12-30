@@ -33,6 +33,8 @@ interface ServerEvents {
   'location-ended': { shareId: string; requestId: string | null; tripId: string | null }
   /** Someone changed the shared plan of this match or group (exactly one id is set). Carries no item text: reload the plan. */
   'plan-updated': { requestId: string | null; tripId: string | null }
+  /** Someone changed the Kharcha (expenses or payments) of this match or group. Carries no amounts: reload it. */
+  'kharcha-updated': { requestId: string | null; tripId: string | null }
 }
 type Listener = (payload: never) => void
 
@@ -107,7 +109,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     let failedRefreshes = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated', 'location-updated', 'location-ended', 'plan-updated'] as const) {
+    for (const event of ['message', 'notification', 'request-updated', 'group-message', 'group-updated', 'location-updated', 'location-ended', 'plan-updated', 'kharcha-updated'] as const) {
       socket.on(event, (payload: unknown) => {
         if (event === 'notification') reloadNotifications()
         if (event === 'group-updated') reloadGroups()

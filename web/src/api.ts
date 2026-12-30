@@ -194,6 +194,18 @@ export interface Plan {
   items: PlanItem[]
   readOnly: boolean
 }
+/** GET /requests/:id/kharcha and GET /groups/:tripId/kharcha. Money is in paise (integers). `ended` is true once the match was cancelled or the group ended. */
+export interface Kharcha {
+  ended: boolean
+  /** Everyone in the ledger plus the current participants; `current` marks who is still in the chat. */
+  people: { id: string; name: string | null; deleted: boolean; current: boolean }[]
+  /** Newest first. */
+  expenses: { id: string; payerId: string; description: string; amountPaise: number; sharerIds: string[]; createdAt: string }[]
+  settlements: { id: string; fromUserId: string; toUserId: string; amountPaise: number; createdById: string; createdAt: string }[]
+  /** Positive: the person is owed money. */
+  balances: { userId: string; netPaise: number }[]
+  suggestions: { fromUserId: string; toUserId: string; amountPaise: number }[]
+}
 /** Live location (docs: safety design section 7). A share has one latest point and no history. */
 export type LocationAudience = 'MATCH' | 'GROUP' | 'LINK'
 export interface ShareView {
