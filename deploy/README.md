@@ -338,7 +338,7 @@ Push is off until these values are set; the API boots without them and the app h
 
 Web and PWA:
 1. From `api/`: `npx web-push generate-vapid-keys --json`. Keep both values in your password manager.
-2. Render, `saathi-api`, Environment: add `VAPID_PUBLIC_KEY` (the `publicKey` value) and `VAPID_PRIVATE_KEY` (the `privateKey` value). `VAPID_SUBJECT` comes from `render.yaml`; on the VM also set `VAPID_SUBJECT` to the site URL. Never change the private key later: every browser would have to turn push on again.
+2. Render, `saathi-api`, Environment: add `VAPID_PUBLIC_KEY` (the `publicKey` value) and `VAPID_PRIVATE_KEY` (the `privateKey` value). Also add `VAPID_SUBJECT` = the site URL (`https://atishayjain20.github.io/saathi/`). `render.yaml` lists it, but a service created before render.yaml had VAPID_SUBJECT does not get it, and the API refuses to start with the keys but no subject. On the VM set it too. Never change the private key later: every browser would have to turn push on again.
 
 Android app (Firebase Cloud Messaging):
 1. https://console.firebase.google.com, Add project "Saathi" (Google Analytics off).
