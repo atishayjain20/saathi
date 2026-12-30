@@ -36,6 +36,18 @@ describe('Admin: reports', () => {
     expect(first).toHaveTextContent('Sent rude messages')
   })
 
+  it('shows the reported album photo, and nothing extra when the report is not about a photo', async () => {
+    signedInAs(adminUser)
+    server.use(
+      http.get(`${API}/admin/reports`, () => HttpResponse.json([{ ...report('rep1', 'Rude Rohan'), albumPhotoUrl: 'https://files.test/p1.jpg' }, report('rep2', 'Other Om')])),
+    )
+    renderApp('/admin/reports')
+    const first = await screen.findByRole('article', { name: /rude rohan/i })
+    expect(within(first).getByRole('img', { name: 'Reported album photo' })).toHaveAttribute('src', 'https://files.test/p1.jpg')
+    const second = screen.getByRole('article', { name: /other om/i })
+    expect(within(second).queryByRole('img', { name: 'Reported album photo' })).not.toBeInTheDocument()
+  })
+
   it('dismisses a report and removes the card', async () => {
     signedInAs(adminUser)
     listReports()

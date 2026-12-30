@@ -310,7 +310,7 @@ describe('Kharcha', () => {
   })
 
   describe('chats', () => {
-    it('adds a third tab to a group chat and loads the group Kharcha', async () => {
+    it('adds a Kharcha tab to a group chat and loads the group Kharcha', async () => {
       server.use(
         http.get(`${API}/groups/g1`, () => HttpResponse.json(groupDetail('g1'))),
         http.get(`${API}/groups/g1/messages`, () => HttpResponse.json([])),
@@ -319,17 +319,17 @@ describe('Kharcha', () => {
       const user = userEvent.setup()
       renderApp('/groups/g1')
       await screen.findByText(/no messages yet/i)
-      expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Chat', 'Plan', 'Kharcha'])
+      expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Chat', 'Plan', 'Kharcha', 'Album'])
       await user.click(screen.getByRole('tab', { name: 'Kharcha' }))
       expect(await screen.findByText('Paid by You · ₹1,200.00 · split 3 ways')).toBeInTheDocument()
       expect(api.gets).toBe(1)
     })
 
-    it('adds a third tab to a match chat', async () => {
+    it('adds a Kharcha tab to a match chat', async () => {
       serveKharcha()
       await openKharcha()
       await ready()
-      expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Chat', 'Plan', 'Kharcha'])
+      expect(within(screen.getByRole('tablist')).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Chat', 'Plan', 'Kharcha', 'Album'])
       expect(screen.getByRole('tab', { name: 'Kharcha' })).toHaveAttribute('aria-selected', 'true')
     })
   })

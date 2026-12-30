@@ -51,6 +51,22 @@ describe('Legal pages', () => {
     }
   })
 
+  it('privacy policy covers trip album photos: what is collected, who sees them, collages and deletion', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'Trip photos you add to the album of a match or a group.',
+      'Only the people in that match or group see your album photos',
+      'except people you have blocked or who have blocked you',
+      'If you leave a group, or your account is banned, your photos are hidden from it.',
+      'You can delete your own photos at any time, and report a photo you see.',
+      'Collages are made on your phone. Saathi does not publish them and does not keep them; you choose where to save or share them.',
+      'Deleting your account deletes your album photos.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
   it('privacy policy covers live location and SOS: what is collected, who sees it, how long it is kept', async () => {
     renderApp('/privacy')
     const main = await screen.findByRole('main')

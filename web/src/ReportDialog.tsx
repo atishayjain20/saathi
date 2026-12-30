@@ -5,7 +5,8 @@ import { REPORT_REASONS } from './labels'
 
 const DETAILS_MAX = 1000
 
-export default function ReportDialog({ userId, name, onClose }: { userId: string; name: string | null; onClose: () => void }) {
+/** Reports a person, or with `path` (the photo's report URL) one album photo; `userId` is then not sent, the server knows the uploader. */
+export default function ReportDialog({ userId, name, path, onClose }: { userId?: string; name: string | null; path?: string; onClose: () => void }) {
   const [reason, setReason] = useState('')
   const [details, setDetails] = useState('')
   const [errors, setErrors] = useState<string[]>([])
@@ -24,7 +25,7 @@ export default function ReportDialog({ userId, name, onClose }: { userId: string
     setErrors([])
     try {
       const trimmed = details.trim()
-      await api('/reports', { method: 'POST', body: { reportedUserId: userId, reason, ...(trimmed && { details: trimmed }) } })
+      await api(path ?? '/reports', { method: 'POST', body: { ...(!path && { reportedUserId: userId }), reason, ...(trimmed && { details: trimmed }) } })
       setSent(true)
     } catch (error) {
       setErrors(errorMessages(error))
@@ -33,7 +34,7 @@ export default function ReportDialog({ userId, name, onClose }: { userId: string
   }
 
   return (
-    <Dialog title={`Report ${nameOrFallback(name)}`} onClose={onClose}>
+    <Dialog title={path ? `Report photo from ${nameOrFallback(name)}` : `Report ${nameOrFallback(name)}`} onClose={onClose}>
       {sent ? (
         <>
           <p role="status">Thank you. We will review your report within 24 hours.</p>

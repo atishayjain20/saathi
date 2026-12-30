@@ -14,13 +14,13 @@ const RELOAD_DELAY_MS = 1000
 const ITEM_DELETED = 'This item was deleted'
 const DAYS = Array.from({ length: MAX_DAY }, (_, i) => i + 1)
 
-export type Tab = 'chat' | 'plan' | 'kharcha'
-const TAB_LABELS: Record<Tab, string> = { chat: 'Chat', plan: 'Plan', kharcha: 'Kharcha' }
+export type Tab = 'chat' | 'plan' | 'kharcha' | 'album'
+const TAB_LABELS: Record<Tab, string> = { chat: 'Chat', plan: 'Plan', kharcha: 'Kharcha', album: 'Album' }
 
 export function ChatTabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
   return (
-    <div role="tablist" aria-label="Chat, plan and Kharcha" className="-mx-5 flex shrink-0 border-b border-line bg-surface px-5">
-      {(['chat', 'plan', 'kharcha'] as const).map((id) => (
+    <div role="tablist" aria-label="Chat, plan, Kharcha and Album" className="-mx-5 flex shrink-0 border-b border-line bg-surface px-5">
+      {(['chat', 'plan', 'kharcha', 'album'] as const).map((id) => (
         <button
           key={id}
           type="button"

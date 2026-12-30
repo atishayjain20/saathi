@@ -232,6 +232,16 @@ export interface Kharcha {
   balances: { userId: string; netPaise: number }[]
   suggestions: { fromUserId: string; toUserId: string; amountPaise: number }[]
 }
+/** GET /requests/:id/album and GET /groups/:tripId/album. `opensOn` (yyyy-mm-dd) is always sent: the first day uploads are open, in the past once the trip has started. `canUpload` is false before then and at `max` photos, so show "opens on" only while `opensOn` is still in the future. `max` is the per-person limit. */
+export interface Album {
+  ended: boolean
+  opensOn: string
+  canUpload: boolean
+  myCount: number
+  max: number
+  /** Newest first. `url` is a signed link that expires after about 10 minutes. */
+  photos: { id: string; uploaderId: string; uploaderName: string | null; mine: boolean; url: string; createdAt: string }[]
+}
 /** Live location (docs: safety design section 7). A share has one latest point and no history. */
 export type LocationAudience = 'MATCH' | 'GROUP' | 'LINK'
 export interface ShareView {

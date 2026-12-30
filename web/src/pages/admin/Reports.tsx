@@ -10,6 +10,8 @@ interface Report {
   details: string | null
   createdAt: string
   reporter: { id: string; name: string | null }
+  /** Set when the report is about an album photo: a signed link to it. */
+  albumPhotoUrl?: string | null
   reported: { id: string; name: string | null; photoUrl: string | null; verificationStatus: VerificationStatus; bannedAt: string | null }
 }
 
@@ -47,6 +49,7 @@ function ReportCard({ report, onDone }: { report: Report; onDone: () => void }) 
           </p>
         </div>
       </div>
+      {report.albumPhotoUrl && <img src={report.albumPhotoUrl} alt="Reported album photo" className="mt-3 max-h-80 w-full rounded-2xl bg-surface-muted object-contain" />}
       <p className="mt-3 font-medium">{report.reason}</p>
       {report.details && <p className="mt-1">{report.details}</p>}
       <p className="hint">Reported by {nameOrFallback(report.reporter.name)} on {formatDateTime(report.createdAt)}</p>

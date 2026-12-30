@@ -10,6 +10,7 @@ import ReportDialog from '../../ReportDialog'
 import ReviewDialog from './ReviewDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import { AlbumPanel } from '../plan/Album'
 import { KharchaPanel } from '../plan/Kharcha'
 import { ChatTabs, PlanPanel, TabPanel, type Tab } from '../plan/Plan'
 import LiveLocationCard from '../../safety/LiveLocationCard'
@@ -394,7 +395,9 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
       {/* A cancelled match keeps its plan, read-only, so the tabs stay. */}
       <ChatTabs tab={tab} onTab={setTab} />
       <TabPanel tab={tab}>
-        {tab === 'kharcha' ? (
+        {tab === 'album' ? (
+          <AlbumPanel kind="request" id={request.id} />
+        ) : tab === 'kharcha' ? (
           <KharchaPanel kind="request" id={request.id} />
         ) : tab === 'plan' ? (
           <PlanPanel kind="request" id={request.id} people={[{ id: user!.id, name: user!.name ?? 'You' }, { id: otherUser.id, name }]} trip={trip} />

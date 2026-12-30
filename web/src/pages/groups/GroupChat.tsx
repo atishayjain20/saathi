@@ -9,6 +9,7 @@ import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import { AlbumPanel } from '../plan/Album'
 import { KharchaPanel } from '../plan/Kharcha'
 import { ChatTabs, PlanPanel, TabPanel, type Tab } from '../plan/Plan'
 import { Messages, SafetyTip } from '../requests/Chat'
@@ -183,7 +184,9 @@ function GroupView({ group, reload }: { group: GroupDetail; reload: Reload }) {
       {/* An ended group keeps its plan, read-only, so the tabs stay. */}
       <ChatTabs tab={tab} onTab={setTab} />
       <TabPanel tab={tab}>
-        {tab === 'kharcha' ? (
+        {tab === 'album' ? (
+          <AlbumPanel kind="group" id={group.tripId} />
+        ) : tab === 'kharcha' ? (
           <KharchaPanel kind="group" id={group.tripId} />
         ) : tab === 'plan' ? (
           <PlanPanel kind="group" id={group.tripId} people={group.members.map((member) => ({ id: member.id, name: otherUserName(member) }))} trip={trip} />
