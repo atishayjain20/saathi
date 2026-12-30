@@ -93,6 +93,7 @@ enum RequestStatus {
 enum NotificationType {
   MATCH
   MESSAGE
+  NEW_TRAVELLER
 }
 
 enum SwipeAction {
@@ -182,6 +183,8 @@ model User {
   // Read only by id at ban time, so it needs no index. Never sent in a response.
   deletedIdFingerprint String?
   termsAcceptedAt      DateTime?
+  // Push for a new traveller on one of my routes. The in-app item is written either way.
+  notifyNewTravellers  Boolean            @default(true)
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
   refreshTokens        RefreshToken[]
@@ -248,32 +251,34 @@ enum DateFlex {
 }
 
 model Trip {
-  id             String          @id @default(uuid())
-  ownerId        String
-  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  sourceCityId   Int
-  sourceCity     City            @relation("TripSource", fields: [sourceCityId], references: [id])
-  destCityId     Int
-  destCity       City            @relation("TripDest", fields: [destCityId], references: [id])
-  dateFrom       DateTime        @db.Date
-  dateTo         DateTime        @db.Date
-  dateFlex       DateFlex        @default(FIXED)
+  id                 String          @id @default(uuid())
+  ownerId            String
+  owner              User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sourceCityId       Int
+  sourceCity         City            @relation("TripSource", fields: [sourceCityId], references: [id])
+  destCityId         Int
+  destCity           City            @relation("TripDest", fields: [destCityId], references: [id])
+  dateFrom           DateTime        @db.Date
+  dateTo             DateTime        @db.Date
+  dateFlex           DateFlex        @default(FIXED)
   // Also match trips to places within 50 km of the destination. Both trips need it on.
-  includeNearby  Boolean         @default(true)
-  mode           TripMode
-  lookingFor     LookingFor
-  note           String?
-  status         TripStatus      @default(OPEN)
-  createdAt      DateTime        @default(now())
-  requests       Request[]
-  swipesMade     Swipe[]         @relation("SwipesMade")
-  swipesReceived Swipe[]         @relation("SwipesReceived")
+  includeNearby      Boolean         @default(true)
+  mode               TripMode
+  lookingFor         LookingFor
+  note               String?
+  status             TripStatus      @default(OPEN)
+  createdAt          DateTime        @default(now())
+  requests           Request[]
+  swipesMade         Swipe[]         @relation("SwipesMade")
+  swipesReceived     Swipe[]         @relation("SwipesReceived")
   // Set once by the host, with no way back. A closed group trip means the group has ended.
-  isGroup        Boolean         @default(false)
-  members        TripMember[]
-  groupMessages  GroupMessage[]
-  locationShares LocationShare[]
-  planItems      PlanItem[]
+  isGroup            Boolean         @default(false)
+  members            TripMember[]
+  groupMessages      GroupMessage[]
+  locationShares     LocationShare[]
+  planItems          PlanItem[]
+  notifications      Notification[]  @relation("NotificationsOfTrip")
+  notificationsAbout Notification[]  @relation("NotificationsAboutTrip")
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -389,16 +394,24 @@ model Message {
 }
 
 model Notification {
-  id        String           @id @default(uuid())
-  userId    String
-  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type      NotificationType
-  requestId String
-  request   Request          @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  read      Boolean          @default(false)
-  createdAt DateTime         @default(now())
+  id           String           @id @default(uuid())
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         NotificationType
+  // MATCH and MESSAGE: the request. NEW_TRAVELLER: none.
+  requestId    String?
+  request      Request?         @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  // NEW_TRAVELLER only: the recipient's own trip (the deck to open, and the daily limit) ...
+  tripId       String?
+  trip         Trip?            @relation("NotificationsOfTrip", fields: [tripId], references: [id], onDelete: Cascade)
+  // ... and the new trip that appeared in it.
+  targetTripId String?
+  targetTrip   Trip?            @relation("NotificationsAboutTrip", fields: [targetTripId], references: [id], onDelete: Cascade)
+  read         Boolean          @default(false)
+  createdAt    DateTime         @default(now())
 
   @@index([userId, read, createdAt])
+  @@index([tripId, createdAt])
 }
 
 model Block {

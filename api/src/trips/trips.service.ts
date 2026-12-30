@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { City, DateFlex, Gender, Prisma, Trip, User } from '@prisma/client';
 import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
 import { announceGroupChanges, declinePending } from '../groups/group-lifecycle';
@@ -10,7 +10,7 @@ import { Rating, ReviewsService } from '../reviews/reviews.service';
 import { StorageService } from '../storage/storage.service';
 import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
-import { addDays, daysBetween, hasWeekend, startOfTodayIST, toDate, todayIST } from './dates';
+import { addDays, daysBetween, hasWeekend, shortDate, startOfTodayIST, toDate, todayIST } from './dates';
 import { CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
 import { deckOrder, deckWhere, inCommon } from './matching';
 import { CityPoint, distanceKm, nearbyCityIds } from './nearby';
@@ -26,6 +26,10 @@ const RANK_LIMIT = 300;
 const MINE_LIMIT = 100;
 const MAX_LIKES_PER_DAY = 20;
 const MAX_JOINS_PER_DAY = 10;
+// Above this many matching trips the rest get no notification; the new trip still shows in their deck.
+const MAX_NEW_TRAVELLER_RECIPIENTS = 500;
+// Pushes go out this many at a time, each batch awaited, so a big fan-out does not take every database connection.
+const PUSH_BATCH_SIZE = 20;
 const cardInclude = { sourceCity: true, destCity: true, owner: { include: { homeCity: true } } } satisfies Prisma.TripInclude;
 type DeckTrip = Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor' | 'includeNearby'>;
 
@@ -47,8 +51,10 @@ export class TripsService {
     private readonly reviews: ReviewsService,
   ) {}
 
+  private readonly logger = new Logger(TripsService.name);
+
   async create(userId: string, dto: CreateTripDto) {
-    await this.requireCompleteProfile(userId);
+    const me = await this.requireCompleteProfile(userId);
     this.validateDates(dto);
     if (dto.sourceCityId === dto.destCityId) throw new BadRequestException('Source and destination must differ');
     const cities = await this.prisma.city.count({ where: { id: { in: [dto.sourceCityId, dto.destCityId] } } });
@@ -79,7 +85,54 @@ export class TripsService {
         include: { sourceCity: true, destCity: true },
       });
     });
+    // Not awaited: posting a trip never waits for the fan-out, and a failure here never fails the post.
+    this.announceNewTrip(trip, me).catch((error) => this.logger.warn(`New-traveller fan-out failed: ${error instanceof Error ? error.message : 'unknown error'}`));
     return this.toTripView(trip);
+  }
+
+  // Tells the owners whose deck now shows `trip`: one in-app row per matching trip, and a push only for the first row a trip gets each IST day.
+  // Run after the trip is committed. `now` is a parameter so tests can move the IST day.
+  async announceNewTrip(trip: TripWithCities, poster: Pick<User, 'id' | 'name' | 'gender'>, now = new Date()) {
+    // The deck rule of the new trip lists the trips whose deck shows the new trip: every part of the rule reads the same from both sides.
+    // The deck never shows a group trip's owner a deck, so a group trip is no recipient. Verification is no part of the deck rule.
+    const { where } = await this.deckRule(trip, poster);
+    const recipients = await this.prisma.trip.findMany({
+      where: { ...where, isGroup: false },
+      orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }],
+      take: MAX_NEW_TRAVELLER_RECIPIENTS,
+      select: { id: true, ownerId: true, owner: { select: { notifyNewTravellers: true } } },
+    });
+    if (recipients.length === 0) return;
+
+    const pushable = await this.prisma.$transaction(async (tx) => {
+      // shortcut: one global lock serialises fan-outs; switch to per-trip locks if trip posts reach several per second.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('new-travellers'))`;
+      const today = await tx.notification.groupBy({
+        by: ['tripId'],
+        where: { type: 'NEW_TRAVELLER', tripId: { in: recipients.map((recipient) => recipient.id) }, createdAt: { gte: startOfTodayIST(now) } },
+      });
+      const hadOneToday = new Set(today.map((row) => row.tripId));
+      await tx.notification.createMany({
+        data: recipients.map((recipient) => ({ userId: recipient.ownerId, type: 'NEW_TRAVELLER' as const, tripId: recipient.id, targetTripId: trip.id, createdAt: now })),
+      });
+      return recipients.filter((recipient) => !hadOneToday.has(recipient.id) && recipient.owner.notifyNewTravellers);
+    });
+
+    this.realtime.emit([...new Set(recipients.map((recipient) => recipient.ownerId))], 'notification', { type: 'NEW_TRAVELLER' });
+    // One push per person for this trip, to the deck of their earliest matching trip.
+    const pushes = new Map<string, string>();
+    for (const recipient of pushable) if (!pushes.has(recipient.ownerId)) pushes.set(recipient.ownerId, recipient.id);
+    const body = `${firstName(poster.name)} is going ${shortDate(trip.dateFrom)} – ${shortDate(trip.dateTo)}`;
+    const queue = [...pushes];
+    for (let start = 0; start < queue.length; start += PUSH_BATCH_SIZE) {
+      await Promise.all(
+        queue.slice(start, start + PUSH_BATCH_SIZE).map(([ownerId, myTripId]) =>
+          this.push
+            .deliver([ownerId], { title: `New traveller to ${trip.destCity.name}`, body, url: `search?trip=${myTripId}`, tag: `new-traveller-${myTripId}` })
+            .catch((error) => this.logger.warn(`Push failed: ${error instanceof Error ? error.message : 'unknown error'}`)),
+        ),
+      );
+    }
   }
 
   // The host turns an open trip of theirs into a group trip. Repeating it changes nothing; there is no way back.
@@ -192,6 +245,10 @@ export class TripsService {
     const after = cursor && { id: cursor.id, dateFrom: cursor.dateFrom, nearby: isNearby(cursor), inCommon: inCommon(me, cursor.owner) };
     const rest = after ? ranked.filter((card) => deckOrder(card, after) > 0) : ranked;
     const page = rest.slice(0, PAGE_SIZE);
+    // Opening the deck from the top means the owner has seen the new travellers of this trip. Paging on does not count.
+    if (!query.after) {
+      await this.prisma.notification.updateMany({ where: { userId, tripId: myTrip.id, type: 'NEW_TRAVELLER', read: false }, data: { read: true } });
+    }
     const ratings = await this.reviews.ratingsFor(page.map((card) => card.row.ownerId));
     const groups = await this.groupCardsOf(page.map((card) => card.row));
     return {

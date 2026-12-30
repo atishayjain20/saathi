@@ -55,6 +55,7 @@ describe('/me (e2e)', () => {
         rejectionReason: null,
         profileComplete: false,
         role: 'USER',
+        notifyNewTravellers: true,
       });
     });
   });

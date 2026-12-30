@@ -342,7 +342,7 @@ function swipeSetup(opts: { me?: object; myTrip?: object | null; target?: object
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     request: { create: jest.fn().mockResolvedValue({ id: 'req-1' }) },
-    notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }), updateMany: jest.fn().mockResolvedValue({ count: 0 }), groupBy: jest.fn().mockResolvedValue([]) },
   });
   const realtime = { emit: jest.fn() };
   const push = { notify: jest.fn() };
@@ -385,6 +385,18 @@ describe('TripsService.deck', () => {
     expect(args.take).toBe(300);
     // Manali, with Kullu and Kasol within 50 km, and the same switch on the other trip.
     expect(args.where.AND).toEqual({ OR: [{ destCityId: 2 }, { includeNearby: true, destCityId: { in: [6, 7] } }] });
+  });
+
+  it('marks the new-traveller notifications of this trip as read when the deck opens from the top, and not when it pages on', async () => {
+    const { service, prisma } = swipeSetup();
+    await service.deck(USER_ID, 'trip-m', {});
+    expect(prisma.notification.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.notification.updateMany).toHaveBeenCalledWith({ where: { userId: USER_ID, tripId: 'trip-m', type: 'NEW_TRAVELLER', read: false }, data: { read: true } });
+
+    prisma.notification.updateMany.mockClear();
+    prisma.trip.findFirst = jest.fn().mockResolvedValueOnce(farTrip()).mockResolvedValueOnce(targetRow({ id: 'cursor' }));
+    await service.deck(USER_ID, 'trip-m', { after: 'cursor' });
+    expect(prisma.notification.updateMany).not.toHaveBeenCalled();
   });
 
   it('answers 400 for an unknown cursor', async () => {
@@ -844,6 +856,73 @@ function groupSetup(opts: Parameters<typeof swipeSetup>[0] & { memberCount?: num
   return { ...base, tripMember, trip: base.prisma.trip as unknown as { updateMany: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock } };
 }
 
+describe('TripsService.announceNewTrip', () => {
+  const newTrip = { id: 'trip-new', dateFrom: new Date('2026-12-20T00:00:00Z'), dateTo: new Date('2026-12-25T00:00:00Z'), destCityId: 2, lookingFor: 'ANY', includeNearby: true, destCity: MANALI } as never;
+  const poster = { id: 'poster', name: 'Asha Rao', gender: 'FEMALE' } as never;
+  const recipient = (id: string, ownerId = `o-${id}`, notifyNewTravellers = true) => ({ id, ownerId, owner: { notifyNewTravellers } });
+
+  function announceSetup(recipients: ReturnType<typeof recipient>[], hadOneToday: string[] = []) {
+    const base = swipeSetup();
+    base.prisma.trip.findMany.mockResolvedValue(recipients);
+    base.prisma.notification.groupBy.mockResolvedValue(hadOneToday.map((tripId) => ({ tripId })));
+    const deliver = jest.fn().mockResolvedValue(undefined);
+    const service = new TripsService(base.prisma as never, base.storage as never, base.realtime as never, { deliver } as never, base.reviews as never);
+    return { ...base, service, deliver };
+  }
+
+  it('asks for the deck rule of the new trip, without group trips, 500 at most, and writes one row per trip under the lock', async () => {
+    const { service, prisma } = announceSetup([recipient('t1'), recipient('t2')]);
+
+    await service.announceNewTrip(newTrip, poster, NOW);
+
+    const query = prisma.trip.findMany.mock.calls[0][0];
+    expect(query.where).toMatchObject({ isGroup: false, status: 'OPEN', ownerId: { not: 'poster' } });
+    expect(query).toMatchObject({ take: 500, orderBy: [{ dateFrom: 'asc' }, { id: 'asc' }] });
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.notification.groupBy.mock.calls[0][0]).toMatchObject({ by: ['tripId'], where: { type: 'NEW_TRAVELLER', tripId: { in: ['t1', 't2'] }, createdAt: { gte: new Date('2026-12-11T18:30:00Z') } } });
+    expect(prisma.notification.createMany.mock.calls[0][0].data).toEqual([
+      { userId: 'o-t1', type: 'NEW_TRAVELLER', tripId: 't1', targetTripId: 'trip-new', createdAt: NOW },
+      { userId: 'o-t2', type: 'NEW_TRAVELLER', tripId: 't2', targetTripId: 'trip-new', createdAt: NOW },
+    ]);
+  });
+
+  it('pushes only trips with no row yet today whose owner has the switch on, once per person, in batches of 20', async () => {
+    const trips = [recipient('had', 'o-had'), recipient('off', 'o-off', false), recipient('a1', 'o-a'), recipient('a2', 'o-a'), ...Array.from({ length: 40 }, (_, i) => recipient(`b${i}`))];
+    const { service, deliver, realtime } = announceSetup(trips, ['had']);
+    let running = 0;
+    let busiest = 0;
+    deliver.mockImplementation(async () => {
+      busiest = Math.max(busiest, ++running);
+      await new Promise((resolve) => setImmediate(resolve));
+      running--;
+    });
+
+    await service.announceNewTrip(newTrip, poster, NOW);
+
+    const pushedTo = deliver.mock.calls.map(([users, push]) => [users[0], push.url]);
+    expect(pushedTo).toHaveLength(41);
+    expect(pushedTo).toContainEqual(['o-a', 'search?trip=a1']);
+    expect(pushedTo).not.toContainEqual(['o-a', 'search?trip=a2']);
+    expect(pushedTo.map(([user]) => user)).not.toEqual(expect.arrayContaining(['o-had']));
+    expect(pushedTo.map(([user]) => user)).not.toEqual(expect.arrayContaining(['o-off']));
+    expect(deliver.mock.calls[0][1]).toEqual({ title: 'New traveller to Manali', body: 'Asha is going 20 Dec – 25 Dec', url: 'search?trip=a1', tag: 'new-traveller-a1' });
+    expect(busiest).toBe(20);
+    // Everyone with a matching trip gets the in-app event, the opted-out and the limited ones too.
+    expect(realtime.emit).toHaveBeenCalledWith(expect.arrayContaining(['o-had', 'o-off', 'o-a']), 'notification', { type: 'NEW_TRAVELLER' });
+  });
+
+  it('does nothing when no trip matches, and one failed push does not stop the rest', async () => {
+    const none = announceSetup([]);
+    await none.service.announceNewTrip(newTrip, poster, NOW);
+    expect(none.prisma.$transaction).not.toHaveBeenCalled();
+
+    const { service, deliver } = announceSetup([recipient('t1'), recipient('t2')]);
+    deliver.mockRejectedValueOnce(new Error('db down'));
+    await service.announceNewTrip(newTrip, poster, NOW);
+    expect(deliver).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('TripsService.makeGroup', () => {
   const verifiedHost = completeUser({ verificationStatus: 'APPROVED' });
 
@@ -1043,6 +1122,8 @@ describe('TripsService: the group part of a card and of my trips', () => {
     prisma.trip.findMany.mockResolvedValue([row('s', false)]);
     await service.mine(USER_ID);
     expect(tripMember.groupBy).not.toHaveBeenCalled();
+    // Nobody matches the new trip, so the fan-out has nothing to do.
+    prisma.trip.findMany.mockResolvedValue([]);
     expect((await service.create(USER_ID, dto())).group).toBeNull();
   });
 });

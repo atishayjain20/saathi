@@ -7,6 +7,7 @@ import { SmsSender } from '../src/auth/sms-sender';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PushPayload, PushService } from '../src/push/push.service';
 import { setupApp } from '../src/setup-app';
+import { TripsService } from '../src/trips/trips.service';
 
 // Keeps the last OTP per phone so tests can log in without reading logs.
 export class CapturingSmsSender extends SmsSender {
@@ -24,6 +25,11 @@ export class CapturingPushService extends PushService {
   notify(userIds: string[], push: PushPayload) {
     this.sent.push({ userIds, push });
   }
+
+  // Code that awaits its pushes (the new-traveller fan-out) calls deliver directly.
+  async deliver(userIds: string[], push: PushPayload) {
+    this.sent.push({ userIds, push });
+  }
 }
 
 export interface TestContext {
@@ -31,6 +37,8 @@ export interface TestContext {
   prisma: PrismaService;
   sms: CapturingSmsSender;
   pushes: CapturingPushService['sent'];
+  // Waits for the new-traveller fan-outs that posting trips started (they run after the response). Call it before counting notifications or pushes.
+  settle: () => Promise<void>;
   http: () => ReturnType<typeof request>;
 }
 
@@ -46,7 +54,12 @@ export async function createTestApp(): Promise<TestContext> {
   setupApp(app);
   await app.init();
   const pushes = (app.get(PushService) as CapturingPushService).sent;
-  return { app, prisma: app.get(PrismaService), sms, pushes, http: () => request(app.getHttpServer()) };
+  const announced = jest.spyOn(app.get(TripsService) as unknown as { announceNewTrip: () => Promise<void> }, 'announceNewTrip');
+  const settle = async () => {
+    await Promise.allSettled(announced.mock.results.map((result) => result.value));
+    announced.mockClear();
+  };
+  return { app, prisma: app.get(PrismaService), sms, pushes, settle, http: () => request(app.getHttpServer()) };
 }
 
 export async function resetDb(prisma: PrismaService) {

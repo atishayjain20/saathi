@@ -36,6 +36,7 @@ People who travel alone often want a companion for the journey. Saathi lets a so
 | BR-16 | Legal: privacy policy, terms, 18+ confirmation, account deletion, grievance officer contact. |
 | BR-17 | Language: English. Market: India. Price: free. |
 | BR-18 | Push notifications (web and Android app) for new matches, chat messages, ID results, rate-your-trip reminders, group join requests and decisions, and group messages; first name or group destination only, never message text or phone numbers. Settings has a "Send a test notification" button (`POST /push/test`, 5 per 10 minutes) that pushes the person's own devices. |
+| BR-18a | New traveller on my route (founder decisions 2026-12-30): when someone posts a trip, every open solo trip whose deck would now show it gets an item in the in-app list, whether the poster is ID-verified or not. The recipients are found with the deck rule itself, run from the new trip's side, so "told" and "appears in the deck" cannot differ (up to 500 trips; the rest still see it in their deck). A trip gets at most 1 push per IST day; further new travellers that day appear only in the list. The push says "New traveller to <destination>" with the poster's first name and the dates, and opens that trip's deck. A person who has two matching trips gets one push for the new trip. Settings has a separate switch, "New travellers on my trips" (default on), that controls the push only; the list item is written either way. Nearby destinations work as in the deck. A block, ban or deletion of the poster hides the item. Opening the deck from the top marks that trip's new-traveller items as read. Group trips have no deck and get nothing. |
 | BR-19 | Post-trip ratings: 1-5 stars and an optional comment read only by the Saathi team; average shown from 3 ratings; ratings of 1 or 2 stars go to an admin. |
 | BR-20 | Group trips: a verified host turns a trip into a group (max 6); verified travellers ask to join; the host approves or declines (final); one group chat; no phone sharing in groups. |
 | BR-20a | Flexible trip dates: a trip has one of three date types. Fixed dates (as before, up to 30 days). "Any weekend" within the next 1, 2 or 3 months, and "Anytime between" two dates (both up to 92 days; an "Any weekend" range must contain a Saturday or Sunday). Matching is unchanged: plain date-range overlap, so a flexible trip matches any trip whose dates fall in its range, weekend or not. "Any weekend" is only a label on the card. After a match the two people settle the real dates in chat. |
@@ -101,14 +102,15 @@ Phone browser (PWA)
 
 ### Main data model
 
-- `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, selfieKey, selfieEtag, selfiePose, bannedAt, deletedAt
+- `User`: phone, name, dob, gender, homeCity, languages, bio, photoKey, role (USER or ADMIN), verificationStatus (NONE, PENDING, APPROVED, REJECTED), idType, idNumberMasked, idImageKey, selfieKey, selfieEtag, selfiePose, notifyNewTravellers (default true; push for BR-18a only), bannedAt, deletedAt
 - `City`: fixed list of Indian cities, with centre coordinates (lat, lng; optional) used for the nearby-destinations rule
 - `Trip`: owner, sourceCity, destCity, dateFrom, dateTo, dateFlex (FIXED, WEEKENDS, ANYTIME), includeNearby (default true), mode, lookingFor, note, status (OPEN, CLOSED)
 - `Swipe`: trip, target trip, action (LIKE, PASS)
 - `Request` (a match): trip, fromUser, toUser, status (ACCEPTED, CANCELLED), phoneSharedByFrom, phoneSharedByTo
 - `Message`: request, sender, body, createdAt
 - `PlanItem`: owned by a match (request) or a group trip (trip), exactly one of the two; kind (CHECKLIST, ITINERARY), text, done, assigneeId (no foreign key; read as null once that person is no longer in the chat or group), day (1-30), time ("HH:MM"), note, author (who last wrote the text; their rows are deleted with their account)
-- `Block`, `Report`, `OtpCode`, `RefreshToken`, `BannedPhone`, `AuditLog`, `Notification`
+- `Notification`: user, type (MATCH, MESSAGE, NEW_TRAVELLER), read, createdAt. MATCH and MESSAGE have a request. NEW_TRAVELLER has no request: it has tripId (the recipient's trip; used for the link and the one-push-per-day count) and targetTripId (the new trip). Both trip links are deleted with the trip.
+- `Block`, `Report`, `OtpCode`, `RefreshToken`, `BannedPhone`, `AuditLog`
 
 ### Matching rule (deck)
 

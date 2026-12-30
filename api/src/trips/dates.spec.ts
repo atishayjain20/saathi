@@ -1,4 +1,11 @@
-import { addDays, daysBetween, hasWeekend, startOfTodayIST, todayIST } from './dates';
+import { addDays, daysBetween, hasWeekend, shortDate, startOfTodayIST, todayIST } from './dates';
+
+describe('shortDate', () => {
+  it('writes a trip date as day and short month, whatever the server timezone', () => {
+    expect(shortDate(new Date('2027-01-12T00:00:00Z'))).toBe('12 Jan');
+    expect(shortDate(new Date('2027-03-05T00:00:00Z'))).toBe('5 Mar');
+  });
+});
 
 describe('todayIST', () => {
   it('is still yesterday at 18:29:59 UTC and flips to the next day at 18:30:00 UTC (00:00 IST)', () => {

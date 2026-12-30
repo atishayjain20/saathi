@@ -129,6 +129,7 @@ export class UsersService {
         prompts: dto.prompts as Prisma.InputJsonValue | undefined,
         photoKey: dto.photoKey,
         photoEtag,
+        notifyNewTravellers: dto.notifyNewTravellers,
         verificationStatus: identityChanged && inCheckOrChecked.includes(current.verificationStatus) ? VerificationStatus.PENDING : undefined,
       },
       include: { homeCity: true },
@@ -296,6 +297,7 @@ export class UsersService {
       rejectionReason: user.rejectionReason,
       profileComplete: isProfileComplete(user),
       role: user.role,
+      notifyNewTravellers: user.notifyNewTravellers,
     };
   }
 

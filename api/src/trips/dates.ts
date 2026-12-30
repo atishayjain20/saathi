@@ -4,6 +4,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const todayIST = (now = new Date()) => new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 
+// "12 Jan": a trip date as the push text shows it.
+export const shortDate = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 export const toDate = (date: string) => new Date(`${date}T00:00:00Z`);
 
 export function addDays(date: string, days: number) {

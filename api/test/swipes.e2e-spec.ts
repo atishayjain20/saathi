@@ -37,7 +37,11 @@ describe('swipes and the deck (e2e)', () => {
   const pair = async (genders: [Gender, Gender] = ['FEMALE', 'MALE']) => {
     const a = await user(genders[0], 'Anita');
     const b = await user(genders[1], 'Bala');
-    return { a, b, tripA: await postTrip(a), tripB: await postTrip(b) };
+    const trips = { tripA: await postTrip(a), tripB: await postTrip(b) };
+    // Posting the second trip also tells the first owner about a new traveller; these tests are about matches and messages, so that row goes.
+    await ctx.settle();
+    await ctx.prisma.notification.deleteMany({ where: { type: 'NEW_TRAVELLER' } });
+    return { a, b, ...trips };
   };
   const matchCount = () => ctx.prisma.request.count();
 

@@ -36,6 +36,9 @@ describe('requests, messages, phone sharing, notifications (e2e)', () => {
     const sender = await loginVerified(ctx, { gender: 'MALE', name: 'Sender Ravi' });
     const tripId = await postTrip(owner, lookingFor);
     const senderTripId = await postTrip(sender);
+    // Posting the second trip also tells the first owner about a new traveller; these tests are about matches and messages, so that row goes.
+    await ctx.settle();
+    await ctx.prisma.notification.deleteMany({ where: { type: 'NEW_TRAVELLER' } });
     return { owner, sender, tripId, senderTripId };
   };
   // The owner likes first, the sender's like completes the match (so the sender is "from" and the owner's trip is the request's trip).

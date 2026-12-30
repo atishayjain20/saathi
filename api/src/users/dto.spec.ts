@@ -23,6 +23,11 @@ describe('UpdateMeDto', () => {
     ).toEqual([]);
   });
 
+  it('takes notifyNewTravellers as a boolean only', async () => {
+    expect(await errorsFor(UpdateMeDto, { notifyNewTravellers: false })).toEqual([]);
+    for (const value of ['false', 0, null]) expect(await errorsFor(UpdateMeDto, { notifyNewTravellers: value })).toEqual(['notifyNewTravellers']);
+  });
+
   it('rejects a name shorter than 2 or longer than 60 characters', async () => {
     expect(await errorsFor(UpdateMeDto, { name: 'A' })).toEqual(['name']);
     expect(await errorsFor(UpdateMeDto, { name: 'A'.repeat(61) })).toEqual(['name']);

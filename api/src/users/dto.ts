@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -139,6 +140,11 @@ export class UpdateMeDto {
   @Optional()
   @IsString()
   photoKey?: string;
+
+  // Push for a new traveller on one of my routes; the in-app item is written either way.
+  @Optional()
+  @IsBoolean()
+  notifyNewTravellers?: boolean;
 }
 
 export class UploadUrlDto {

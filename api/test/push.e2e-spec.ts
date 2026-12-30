@@ -239,6 +239,9 @@ describe('push (e2e)', () => {
       const second = await loginVerified(ctx, { gender: 'MALE', name: 'Vikram Shah' });
       const firstTrip = await postTrip(first);
       const secondTrip = await postTrip(second);
+      // Posting the second trip pushed the first person about a new traveller; this test is about the match push.
+      await ctx.settle();
+      ctx.pushes.length = 0;
       await like(first, firstTrip, secondTrip).expect(201);
       expect(ctx.pushes).toHaveLength(0);
 
