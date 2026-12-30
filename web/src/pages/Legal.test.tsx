@@ -125,6 +125,16 @@ describe('Legal pages', () => {
   })
 })
 
+describe('Privacy policy: browsing without logging in', () => {
+  it('says what a visitor who is not logged in can see of an open trip, and that gendered trips stay hidden', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent(
+      'If your trip is open to everyone, anyone, including visitors who are not logged in, can see its destination, dates and travel mode with your first name and age, but not your photo or other profile details. Women-only and Men-only trips are shown only to logged-in members they match.',
+    )
+  })
+})
+
 describe('Privacy policy: group trips', () => {
   it('covers what is collected, who sees what, phone sharing, notifications and deletion for groups', async () => {
     renderApp('/privacy')

@@ -5,7 +5,7 @@ import { server } from './test/setup'
 import { connectedSocket } from './test/fakeSocket'
 import { ENDPOINT, servePush, stubPushBrowser } from './test/push'
 import { emit, PushNotifications, stubNativePush, TOKEN } from './test/fakePushPlugin'
-import { adminUser, API, completeUser, groupDetail, groupItem, newUser, renderApp, requestItem, signedInAs } from './test/utils'
+import { adminUser, API, completeUser, groupDetail, groupItem, myTrip, newUser, renderApp, requestItem, signedInAs } from './test/utils'
 
 vi.mock('@capacitor/push-notifications', async () => await import('./test/fakePushPlugin'))
 
@@ -320,5 +320,43 @@ describe('home', () => {
     expect(await screen.findByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
     expect(screen.getByRole('link', { name: /find travellers/i })).toHaveAttribute('href', '/search')
     expect(screen.getByRole('link', { name: /my trips/i })).toHaveAttribute('href', '/trips')
+  })
+})
+
+describe('browse without a trip', () => {
+  const lookup = () => http.get(`${API}/cities`, () => HttpResponse.json([{ id: 2, name: 'Manali', state: 'Himachal Pradesh' }]))
+
+  it('Home shows Browse (not "Plan your first trip") for a member with no open trip', async () => {
+    signedInAs(completeUser)
+    server.use(lookup())
+    renderApp('/home')
+    expect(await screen.findByLabelText('Going to')).toBeInTheDocument()
+    expect(screen.queryByText('Plan your first trip')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
+  })
+
+  it('Home still shows the next trip, and no Browse, for a member with an open trip', async () => {
+    signedInAs(completeUser)
+    server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t1')])))
+    renderApp('/home')
+    expect(await screen.findByRole('link', { name: 'Find companions' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Going to')).not.toBeInTheDocument()
+  })
+
+  it('a guest can open /browse and sees the limited cards', async () => {
+    server.use(
+      lookup(),
+      http.get(`${API}/trips/browse/public`, () =>
+        HttpResponse.json({ items: [{ destCity: { name: 'Manali', state: 'Himachal Pradesh' }, dateFrom: '2027-01-20', dateTo: '2027-01-24', dateFlex: 'FIXED', mode: 'BUS', owner: { firstName: 'Priya', age: 28 } }], hasMore: false }),
+      ),
+    )
+    renderApp('/browse?to=Manali')
+    expect(await screen.findByRole('heading', { name: /browse trips/i })).toBeInTheDocument()
+    expect(await screen.findByText('Priya, 28')).toBeInTheDocument()
+  })
+
+  it('the landing page has a "See who\'s going" link to /browse', async () => {
+    renderApp('/')
+    expect(await screen.findByRole('link', { name: "See who's going" })).toHaveAttribute('href', '/browse')
   })
 })

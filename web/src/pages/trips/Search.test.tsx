@@ -29,14 +29,15 @@ describe('Find travellers (deck)', () => {
   beforeEach(() => signedInAs(completeUser))
 
   describe('picking a trip', () => {
-    it('with no open trip says to post one, and asks for no deck', async () => {
+    it('with no open trip shows Browse (with a way to post a trip), and asks for no deck', async () => {
       const asked = vi.fn()
       server.use(
         http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('t0', { status: 'CLOSED' }), myTrip('t9', { dateFrom: '2020-01-01', dateTo: '2020-01-05' })])),
         http.get(`${API}/trips/:id/deck`, () => (asked(), HttpResponse.json({ items: [], hasMore: false }))),
       )
       renderApp('/search')
-      expect(await screen.findByText('Post your trip to start matching')).toBeInTheDocument()
+      expect(await screen.findByLabelText('Going to')).toBeInTheDocument()
+      expect(screen.queryByText('Post your trip to start matching')).not.toBeInTheDocument()
       expect(screen.getByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
       expect(asked).not.toHaveBeenCalled()
     })

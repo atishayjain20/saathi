@@ -1,9 +1,10 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import type { DeckItem } from '../../api'
+import { api, type DeckItem } from '../../api'
 import { useAuth } from '../../auth'
-import { Avatar, Dialog, Menu, nameOrFallback, Rating, Verified } from '../../components'
+import { Avatar, ConfirmDialog, Dialog, Menu, nameOrFallback, Rating, Verified } from '../../components'
 import { DestinationPhoto } from '../../destinations'
 import { formatTripDates } from '../../dates'
+import ReportDialog from '../../ReportDialog'
 import { DRINKING_LABEL, GENDER_LABEL, groupLine, INTEREST_LABEL, isGroupFull, MODE_LABEL, PROMPT_LABEL, SLEEP_HABIT_LABEL, SMOKING_LABEL, TRAVEL_STYLE_LABEL } from '../../labels'
 
 export type Action = 'LIKE' | 'PASS'
@@ -19,6 +20,29 @@ const FLICK_MIN_PX = 30
 const FLICK_PX_PER_MS = 0.5
 const now = () => performance.now()
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+export type SafetyDialog = { kind: 'report' | 'block'; owner: DeckItem['owner'] } | null
+
+/** The Report and Block dialogs opened from a card or row. `onBlocked` runs after the block was saved, so the page can drop that person's trips. */
+export function SafetyDialogs({ dialog, onClose, onBlocked }: { dialog: SafetyDialog; onClose: () => void; onBlocked: (owner: DeckItem['owner']) => void }) {
+  if (dialog?.kind === 'report') return <ReportDialog userId={dialog.owner.id} name={dialog.owner.name} onClose={onClose} />
+  if (dialog?.kind !== 'block') return null
+  const { owner } = dialog
+  return (
+    <ConfirmDialog
+      title={`Block ${nameOrFallback(owner.name)}?`}
+      confirmLabel="Yes, block"
+      onClose={onClose}
+      onConfirm={async () => {
+        await api('/blocks', { method: 'POST', body: { userId: owner.id } })
+        onBlocked(owner)
+        onClose()
+      }}
+    >
+      <p>You and {nameOrFallback(owner.name)} will not see each other's trips or messages. You can unblock in Settings.</p>
+    </ConfirmDialog>
+  )
+}
 
 const menuItems = ({ onReport, onBlock }: DeckHandlers) => [
   { label: 'Report', onSelect: onReport },

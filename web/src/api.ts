@@ -122,6 +122,32 @@ export interface DeckPage {
   hasMore: boolean
 }
 export type SwipeResult = { matched: false } | { matched: true; requestId: string }
+/** One card of GET /trips/browse/public, for a visitor who is not logged in: no photo, no ids, first name and age only. */
+export interface PublicTripCard {
+  destCity: { name: string; state: string }
+  dateFrom: string
+  dateTo: string
+  dateFlex: DateFlex
+  mode: TripMode
+  owner: { firstName: string; age: number | null }
+}
+export interface PublicBrowsePage {
+  items: PublicTripCard[]
+  /** True when there are more trips than the page holds: the visitor is asked to log in. */
+  hasMore: boolean
+}
+/** Router state from Browse to the new-trip form: the trip to like (or ask to join) once the person's own trip is saved. */
+export interface LikeIntent {
+  tripId: string
+  /** First name of the owner. */
+  name: string
+  ownerGender: Gender
+  destCity: City
+  dateFrom: string
+  dateTo: string
+  dateFlex: DateFlex
+  group: boolean
+}
 export interface RequestItem {
   id: string
   status: RequestStatus

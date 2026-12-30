@@ -106,3 +106,22 @@ export default function CityPicker({ id, value, onChange, describedBy, invalid }
     </div>
   )
 }
+
+/** Looks up the city called `name` (any letter case) through GET /cities?q=. Gives null until it is found, and when no city has that name. */
+export function useCityByName(name: string | null): City | null {
+  const [found, setFound] = useState<City | null>(null)
+  useEffect(() => {
+    if (!name) return
+    let stale = false
+    api<City[]>(`/cities?q=${encodeURIComponent(name)}`)
+      .then((cities) => {
+        const city = cities.find((c) => c.name.toLowerCase() === name.toLowerCase())
+        if (city && !stale) setFound(city)
+      })
+      .catch(() => {}) // the page still works: the person picks the city by hand
+    return () => {
+      stale = true
+    }
+  }, [name])
+  return name && found?.name.toLowerCase() === name.toLowerCase() ? found : null
+}

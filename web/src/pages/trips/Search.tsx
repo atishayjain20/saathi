@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type DeckItem, type DeckPage, type SwipeResult, type Trip } from '../../api'
 import { useAuth } from '../../auth'
-import { AlertIcon, Avatar, CloseButton, ConfirmDialog, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
+import { AlertIcon, Avatar, CloseButton, Dialog, EmptyState, LoadFailed, Loading, nameOrFallback } from '../../components'
 import { formatDate, formatTripDates, isOpenTrip } from '../../dates'
-import ReportDialog from '../../ReportDialog'
 import { useApiData } from '../../useApiData'
-import { DeckCard, DeckRow, Photo, SwipeButtons, type Action } from './SwipeCard'
+import Browse from './Browse'
+import { DeckCard, DeckRow, Photo, SafetyDialogs, SwipeButtons, type Action, type SafetyDialog } from './SwipeCard'
 
 /** Ask for the next page when this few cards are left. */
 const LOW_WATER = 3
@@ -15,6 +15,12 @@ const TIP_KEY = 'saathi.deckTipSeen'
 const NO_LONGER_AVAILABLE = 'That traveller is no longer available.'
 const GROUP_NO_LONGER_AVAILABLE = 'That group is no longer available.'
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+/** Shown once on this page after NewTrip posted a trip and tried to send the like that started it (router state `notice`). */
+export interface PostNotice {
+  message: string
+  link?: { to: string; label: string }
+}
 
 interface Problem {
   messages: string[]
@@ -39,7 +45,7 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
   const { user } = useAuth()
   const [match, setMatch] = useState<{ name: string; photoUrl: string | null; requestId: string; line: string } | null>(null)
   const [tipSeen, setTipSeen] = useState(() => localStorage.getItem(TIP_KEY) === 'yes')
-  const [dialog, setDialog] = useState<{ kind: 'report' | 'block'; owner: DeckItem['owner'] } | null>(null)
+  const [dialog, setDialog] = useState<SafetyDialog>(null)
   const cursor = useRef<string | undefined>(undefined)
   const fetching = useRef(false)
   const mounted = useRef(false)
@@ -212,7 +218,6 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
     )
   }
 
-  const blocking = dialog?.kind === 'block' ? dialog.owner : null
   return (
     <div ref={area}>
       <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
@@ -238,22 +243,14 @@ function Deck({ tripId, destination, view }: { tripId: string; destination: stri
           </div>
         </Dialog>
       )}
-      {dialog?.kind === 'report' && <ReportDialog userId={dialog.owner.id} name={dialog.owner.name} onClose={() => setDialog(null)} />}
-      {blocking && (
-        <ConfirmDialog
-          title={`Block ${nameOrFallback(blocking.name)}?`}
-          confirmLabel="Yes, block"
-          onClose={() => setDialog(null)}
-          onConfirm={async () => {
-            await api('/blocks', { method: 'POST', body: { userId: blocking.id } })
-            remove((held) => held.owner.id !== blocking.id)
-            setAnnouncement(`Blocked ${nameOrFallback(blocking.name)}`)
-            setDialog(null)
-          }}
-        >
-          <p>You and {nameOrFallback(blocking.name)} will not see each other's trips or messages. You can unblock in Settings.</p>
-        </ConfirmDialog>
-      )}
+      <SafetyDialogs
+        dialog={dialog}
+        onClose={() => setDialog(null)}
+        onBlocked={(owner) => {
+          remove((held) => held.owner.id !== owner.id)
+          setAnnouncement(`Blocked ${nameOrFallback(owner.name)}`)
+        }}
+      />
     </div>
   )
 }
@@ -262,6 +259,13 @@ export default function Search() {
   const { data, error, loading, retry } = useApiData<Trip[]>('/trips/mine')
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'cards' | 'list'>('cards')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [notice] = useState(() => (location.state as { notice?: PostNotice } | null)?.notice ?? null)
+  // Once it is on screen, take it out of the history entry, so a reload or Back does not show it again.
+  useEffect(() => {
+    if (notice && location.state) navigate(location, { replace: true, state: null })
+  }, [notice, location, navigate])
 
   let content
   if (loading) {
@@ -319,15 +323,19 @@ export default function Search() {
         )}
       </>
     ) : (
-      <EmptyState title="Post your trip to start matching" action={<Link to="/trips/new" className="btn">Post a trip</Link>}>
-        <p>Travellers are matched on trips: the same destination and overlapping dates, from any starting city.</p>
-      </EmptyState>
+      <Browse />
     )
   }
 
   return (
     <div>
       <h1 className="sr-only">Find travellers</h1>
+      {notice && (
+        <div role="status" className="mb-3 rounded-2xl bg-primary-soft p-3 font-medium">
+          <p>{notice.message}</p>
+          {notice.link && <Link to={notice.link.to} className="inline-flex min-h-11 items-center font-bold text-link underline">{notice.link.label}</Link>}
+        </div>
+      )}
       <div>{content}</div>
     </div>
   )

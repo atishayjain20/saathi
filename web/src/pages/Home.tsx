@@ -8,6 +8,7 @@ import { formatTripDates, isOpenTrip } from '../dates'
 import { useGuestTrips, useReloadWhenGuestTripsMove } from '../guestTrips'
 import { MODE_LABEL, WOMEN_ONLY_TRIP_PATH } from '../labels'
 import { useApiData } from '../useApiData'
+import Browse from './trips/Browse'
 
 const bannerText = {
   NONE: 'You are not verified yet. Verify your ID to like travellers.',
@@ -59,7 +60,7 @@ function GuestHome() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Tile to="/trips" icon="trips">My trips</Tile>
-          <Tile to="/search" icon="find">Find travellers</Tile>
+          <Tile to="/browse" icon="find">Find travellers</Tile>
         </div>
       </div>
       <div className="md:col-span-3"><PopularPlaces heading="Popular routes" /></div>
@@ -71,8 +72,8 @@ function MemberHome() {
   const { user } = useAuth()
   const status = user!.verificationStatus
   const firstName = user!.name?.split(' ')[0]
-  // A failed or slow load only means the card shows the invitation instead of the next trip.
-  const { data, retry } = useApiData<Trip[]>('/trips/mine')
+  // A failed load counts as no open trip: the person can still browse.
+  const { data, loading, retry } = useApiData<Trip[]>('/trips/mine')
   useReloadWhenGuestTripsMove(retry)
   const next = data?.find(isOpenTrip)
 
@@ -92,8 +93,10 @@ function MemberHome() {
             to={`/search?trip=${next.id}`}
             action="Find companions"
           />
+        ) : loading ? (
+          <div aria-hidden="true" className="skeleton h-60" />
         ) : (
-          <Hero title="Plan your first trip" line="Post where and when you are going." to="/trips/new" action="Post a trip" />
+          <Browse />
         )}
       </div>
       <div className="space-y-4">

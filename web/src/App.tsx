@@ -22,6 +22,7 @@ import Banned from './pages/admin/Banned'
 import NewTrip from './pages/trips/NewTrip'
 import MyTrips from './pages/trips/MyTrips'
 import Search from './pages/trips/Search'
+import { BrowsePage } from './pages/trips/Browse'
 import Requests from './pages/requests/Requests'
 import Chat from './pages/requests/Chat'
 import GroupChat from './pages/groups/GroupChat'
@@ -266,6 +267,7 @@ export function AppRoutes() {
               <Route path="/home" element={<Home />} />
               <Route path="/trips" element={<MyTrips />} />
               <Route path="/trips/new" element={<NewTrip />} />
+              <Route path="/browse" element={<BrowsePage />} />
             </Route>
             <Route element={<RequireLogin />}>
               <Route path="/me" element={<Me />} />

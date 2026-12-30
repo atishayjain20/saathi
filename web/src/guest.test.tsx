@@ -20,7 +20,7 @@ function forbidApi() {
 }
 
 describe('guest routes', () => {
-  it.each([['/home', /plan your trip/i], ['/trips', /my trips/i], ['/trips/new', /post a trip/i]])('lets a guest open %s', async (path, heading) => {
+  it.each([['/home', /plan your trip/i], ['/trips', /my trips/i], ['/trips/new', /post a trip/i], ['/browse', /browse trips/i]])('lets a guest open %s', async (path, heading) => {
     mockCities()
     renderApp(path)
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
@@ -86,7 +86,7 @@ describe('guest pages', () => {
     expect(screen.getByText('You have 2 trips saved on this phone.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /post a trip/i })).toHaveAttribute('href', '/trips/new')
     expect(screen.getAllByRole('link', { name: /^my trips$/i })[0]).toHaveAttribute('href', '/trips')
-    expect(screen.getByRole('link', { name: /find travellers/i })).toHaveAttribute('href', '/search')
+    expect(screen.getByRole('link', { name: /find travellers/i })).toHaveAttribute('href', '/browse')
     expect(screen.queryByText(/verify/i)).not.toBeInTheDocument()
     expect(called).not.toHaveBeenCalled()
   })

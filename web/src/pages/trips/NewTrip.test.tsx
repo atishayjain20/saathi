@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { API, completeUser, dateInDays, mockCities, renderApp, signedInAs } from '../../test/utils'
+import { API, completeUser, dateInDays, mockCities, myTrip, renderApp, signedInAs } from '../../test/utils'
 import { server } from '../../test/setup'
 import { addMonths } from '../../dates'
 
@@ -278,6 +278,247 @@ describe('Post a trip', () => {
     it('keeps Women only as the starting choice for a woman', async () => {
       await open()
       expect(screen.getByLabelText('Looking for')).toHaveValue('WOMEN')
+    })
+  })
+})
+
+describe('Post a trip after tapping Like in Browse', () => {
+  const like = (over: Record<string, unknown> = {}) => ({
+    tripId: 'liked1',
+    name: 'Priya',
+    destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' },
+    dateFrom: dateInDays(30),
+    dateTo: dateInDays(34),
+    dateFlex: 'FIXED',
+    group: false,
+    ownerGender: 'MALE',
+    ...over,
+  })
+  const open = (state: unknown = { like: like() }) => renderApp({ pathname: '/trips/new', state })
+  const fillSource = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByRole('heading', { name: /post a trip/i })
+    await pickCity(user, 'Leaving from', 'Ja', 'Jaipur, Rajasthan')
+  }
+  /** Serves the trip save, the swipe or join call and the Search page the person lands on. Records the order of calls. */
+  function serveFlow(answer: () => Response = () => HttpResponse.json({ matched: false }, { status: 201 })) {
+    const calls: string[] = []
+    const bodies: Record<string, unknown> = {}
+    server.use(
+      http.post(`${API}/trips`, async ({ request }) => (calls.push('trip'), (bodies.trip = await request.json()), HttpResponse.json({ id: 'new1' }, { status: 201 }))),
+      http.post(`${API}/trips/:id/swipes`, async ({ request, params }) => (calls.push(`swipe:${params.id}`), (bodies.like = await request.json()), answer())),
+      http.post(`${API}/trips/:id/join-requests`, async ({ request, params }) => (calls.push(`join:${params.id}`), (bodies.join = await request.json()), answer())),
+      http.get(`${API}/trips/mine`, () => HttpResponse.json([myTrip('new1')])),
+      http.get(`${API}/trips/:id/deck`, () => HttpResponse.json({ items: [], hasMore: false })),
+    )
+    return { calls, bodies }
+  }
+  const failWith = (status: number, message = 'x') => () => HttpResponse.json({ statusCode: status, message }, { status })
+
+  beforeEach(() => {
+    signedInAs({ ...completeUser, verificationStatus: 'APPROVED' })
+    mockCities()
+  })
+
+  describe('prefill', () => {
+    it('fills the destination and the dates, keeps Fixed, and sets Looking for to Anyone even for a woman', async () => {
+      open()
+      expect(await screen.findByLabelText('Going to')).toHaveValue('Manali, Himachal Pradesh')
+      expect(screen.getByRole('radio', { name: 'Fixed dates' })).toBeChecked()
+      expect(screen.getByLabelText('Start date')).toHaveValue(dateInDays(30))
+      expect(screen.getByLabelText('End date')).toHaveValue(dateInDays(34))
+      expect(screen.getByLabelText('Looking for')).toHaveValue('ANY')
+      expect(screen.getByLabelText('Leaving from')).toHaveValue('')
+    })
+
+    it('keeps the woman\'s Women only default when the liked trip\'s owner is a woman', async () => {
+      open({ like: like({ ownerGender: 'FEMALE' }) })
+      await screen.findByLabelText('Going to')
+      expect(screen.getByLabelText('Looking for')).toHaveValue('WOMEN')
+    })
+
+    it('keeps Anyone for a man, whoever the owner is', async () => {
+      signedInAs({ ...completeUser, gender: 'MALE', verificationStatus: 'APPROVED' })
+      open({ like: like({ ownerGender: 'FEMALE' }) })
+      await screen.findByLabelText('Going to')
+      expect(screen.getByLabelText('Looking for')).toHaveValue('ANY')
+    })
+
+    it('uses Anyone for a group, even for a woman', async () => {
+      open({ like: like({ ownerGender: 'FEMALE', group: true }) })
+      await screen.findByLabelText('Going to')
+      expect(screen.getByLabelText('Looking for')).toHaveValue('ANY')
+    })
+
+    it.each(['WEEKENDS', 'ANYTIME'])('turns a %s trip into "Anytime between" from its start to its end', async (flex) => {
+      open({ like: like({ dateFlex: flex }) })
+      await screen.findByLabelText('Going to')
+      expect(screen.getByRole('radio', { name: 'Anytime between' })).toBeChecked()
+      expect(screen.getByLabelText('From')).toHaveValue(dateInDays(30))
+      expect(screen.getByLabelText('To')).toHaveValue(dateInDays(34))
+    })
+
+    it('starts a flexible trip that began in the past today, so the dates pass the form checks', async () => {
+      const seen = serveFlow()
+      const user = userEvent.setup()
+      open({ like: like({ dateFlex: 'ANYTIME', dateFrom: dateInDays(-20), dateTo: dateInDays(40) }) })
+      await fillSource(user)
+      expect(screen.getByLabelText('From')).toHaveValue(dateInDays(0))
+      await user.click(post())
+      await vi.waitFor(() => expect(seen.calls).toContain('trip'))
+      expect(seen.bodies.trip).toMatchObject({ dateFrom: dateInDays(0), dateTo: dateInDays(40), dateFlex: 'ANYTIME', lookingFor: 'ANY' })
+    })
+
+    it('does not use the state for a guest', async () => {
+      localStorage.clear()
+      server.resetHandlers()
+      open()
+      expect(await screen.findByRole('heading', { name: /post a trip/i })).toBeInTheDocument()
+      expect(screen.getByLabelText('Going to')).toHaveValue('')
+      expect(screen.queryByText(/we send the like|can't send this like/i)).not.toBeInTheDocument()
+    })
+
+    it('says up front that the like will be sent after the trip is posted', async () => {
+      open()
+      expect(await screen.findByText("After you post, we send your like to Priya's trip.")).toBeInTheDocument()
+    })
+
+    it('says up front when the ID is not verified, so the like cannot be sent', async () => {
+      signedInAs({ ...completeUser, verificationStatus: 'PENDING' })
+      open()
+      expect(await screen.findByText("Your ID isn't verified, so we can't send this like. Your trip will still be posted.")).toBeInTheDocument()
+    })
+
+    it('shows no like note when the form is opened normally', async () => {
+      renderApp('/trips/new')
+      await screen.findByRole('heading', { name: /post a trip/i })
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('like after save', () => {
+    it('saves the trip, then likes the trip with the NEW trip id, then opens Search with the notice', async () => {
+      const seen = serveFlow()
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText("Trip posted. You liked Priya's trip.")).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip', 'swipe:new1'])
+      expect(seen.bodies.like).toEqual({ targetTripId: 'liked1', action: 'LIKE' })
+      expect(seen.bodies.trip).toMatchObject({ destCityId: 2, lookingFor: 'ANY' })
+    })
+
+    it('shows the notice only once: it is gone after the page is left and opened again', async () => {
+      serveFlow()
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      await screen.findByText("Trip posted. You liked Priya's trip.")
+      await user.click(screen.getByRole('link', { name: 'Home' }))
+      await screen.findByText(/hi, asha/i)
+      await user.click(screen.getByRole('link', { name: 'Find' }))
+      await screen.findByLabelText('Your trip')
+      expect(screen.queryByText("Trip posted. You liked Priya's trip.")).not.toBeInTheDocument()
+    })
+
+    it('a match says so and links to Chats', async () => {
+      serveFlow(() => HttpResponse.json({ matched: true, requestId: 'r1' }, { status: 201 }))
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText("Trip posted. You liked Priya's trip. It's a match")).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Open Chats' })).toHaveAttribute('href', '/requests')
+    })
+
+    it('for a group trip, asks to join with the new trip id and says the host decides', async () => {
+      const seen = serveFlow(() => HttpResponse.json({ status: 'PENDING' }, { status: 201 }))
+      const user = userEvent.setup()
+      open({ like: like({ group: true }) })
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText("Trip posted. You asked to join Priya's group. Priya will decide.")).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip', 'join:new1'])
+      expect(seen.bodies.join).toEqual({ targetTripId: 'liked1' })
+    })
+
+    it('an unverified user: posts the trip, makes no like call, and links to Verify', async () => {
+      signedInAs({ ...completeUser, verificationStatus: 'NONE' })
+      const seen = serveFlow()
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText('Trip posted. Verify your ID to like travellers')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Verify now' })).toHaveAttribute('href', '/verify')
+      expect(seen.calls).toEqual(['trip'])
+    })
+
+    it.each([
+      [403, 'Trip posted. Verify your ID to like travellers'],
+      [404, "Trip posted, but Priya's trip no longer matches it, so the like was not sent."],
+      [409, "Trip posted, but Priya's trip no longer matches it, so the like was not sent."],
+      [429, 'Trip posted, but you have liked too many trips today. Try again tomorrow.'],
+    ])('a %i answer keeps the trip and says: %s', async (status, message) => {
+      const seen = serveFlow(failWith(status))
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip', 'swipe:new1'])
+      expect(screen.queryByText(/could not|went wrong/i)).not.toBeInTheDocument()
+    })
+
+    it.each([
+      [429, 'Trip posted, but you have asked to join too many groups today. Try again tomorrow.'],
+      [409, "Trip posted, but Priya's group is full, so the request was not sent."],
+      [404, "Trip posted, but Priya's trip no longer matches it, so the like was not sent."],
+      [403, 'Trip posted. Verify your ID to like travellers'],
+    ])('a group join answered %i keeps the trip and says: %s', async (status, message) => {
+      const seen = serveFlow(failWith(status))
+      const user = userEvent.setup()
+      open({ like: like({ group: true }) })
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip', 'join:new1'])
+    })
+
+    it('a network error keeps the trip and says where to find the person', async () => {
+      const seen = serveFlow(() => HttpResponse.error())
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByText("Trip posted, but the like didn't go through; find Priya in this trip's list.")).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip', 'swipe:new1'])
+    })
+
+    it('makes no like call when saving the trip fails, and shows the form error', async () => {
+      const liked = vi.fn()
+      server.use(
+        http.post(`${API}/trips`, () => HttpResponse.json({ statusCode: 400, message: 'Bad dates' }, { status: 400 })),
+        http.post(`${API}/trips/:id/swipes`, () => (liked(), HttpResponse.json({ matched: false }, { status: 201 }))),
+      )
+      const user = userEvent.setup()
+      open()
+      await fillSource(user)
+      await user.click(post())
+      expect(await screen.findByRole('alert')).toHaveTextContent('Bad dates')
+      expect(liked).not.toHaveBeenCalled()
+    })
+
+    it('a normal post (no like) still opens My trips', async () => {
+      const seen = serveFlow()
+      const user = userEvent.setup()
+      renderApp('/trips/new')
+      await screen.findByRole('heading', { name: /post a trip/i })
+      await fillValidTrip(user)
+      await user.click(post())
+      expect(await screen.findByRole('heading', { name: /my trips/i })).toBeInTheDocument()
+      expect(seen.calls).toEqual(['trip'])
     })
   })
 })

@@ -23,6 +23,7 @@ export default function Landing() {
         </p>
         <div className="mt-5 flex max-w-xl flex-col gap-2 md:flex-row md:items-center">
           <Link to="/trips/new" className="btn bg-white text-[#17211f] hover:bg-white/90">Plan a trip</Link>
+          <Link to="/browse" className="inline-flex min-h-13 items-center justify-center rounded-full px-6 font-bold text-white underline underline-offset-4 hover:bg-white/10">See who's going</Link>
           <Link to="/login" className="inline-flex min-h-13 items-center justify-center rounded-full px-6 font-bold text-white underline underline-offset-4 hover:bg-white/10">Log in</Link>
         </div>
       </DestinationPhoto>
