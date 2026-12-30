@@ -3,14 +3,16 @@ import { io } from 'socket.io-client'
 import { api, BASE_URL, errorMessages, getAccessToken, getRefreshToken, refreshAccessToken, type ChatMessage, type GroupItem, type RequestStatus, type ViewerShare } from './api'
 import { useAuth } from './auth'
 
-export interface NotificationItem {
+export type NotificationItem = {
   id: string
-  type: 'MATCH' | 'MESSAGE'
-  requestId: string
   read: boolean
   createdAt: string
   otherUser: { id: string; name: string | null }
-}
+} & (
+  | { type: 'MATCH' | 'MESSAGE'; requestId: string; tripId: null; trip: null }
+  // The other user is the new traveller and `trip` is theirs; `tripId` is mine.
+  | { type: 'NEW_TRAVELLER'; requestId: null; tripId: string; trip: { destCity: string; dateFrom: string; dateTo: string } }
+)
 interface Notifications {
   items: NotificationItem[]
   unreadCount: number
@@ -21,7 +23,7 @@ interface ServerEvents {
   /** The socket is back after a drop (not the first connect): anything shown may have missed updates, so reload it. */
   reconnected: undefined
   message: { requestId: string; message: ChatMessage }
-  notification: { type: NotificationItem['type']; requestId: string }
+  notification: { type: NotificationItem['type']; requestId?: string }
   'request-updated': { requestId: string; status: RequestStatus }
   'group-message': { tripId: string; message: ChatMessage }
   /** A member joined, left or was removed, or the group ended. Carries no profile data: reload the group. */

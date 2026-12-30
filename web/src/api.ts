@@ -45,6 +45,8 @@ export interface User {
   rejectionReason: string | null
   profileComplete: boolean
   role: 'USER' | 'ADMIN'
+  /** Push me when someone new is going where and when I am. In-app items are not affected. */
+  notifyNewTravellers: boolean
 }
 /** How firm a trip's dates are: the exact days, any weekend until dateTo, or any time between dateFrom and dateTo. Matching always uses the range. */
 export type DateFlex = 'FIXED' | 'WEEKENDS' | 'ANYTIME'

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errorMessages } from '../api'
 import { Avatar, EmptyState, ErrorList, LoadFailed, Loading, nameOrFallback } from '../components'
-import { formatDateTime } from '../dates'
+import { formatDateRangeShort, formatDateTime } from '../dates'
 import { useRealtime, type NotificationItem } from '../realtime'
 
 function describe(item: NotificationItem) {
@@ -12,6 +12,11 @@ function describe(item: NotificationItem) {
       return { text: `It's a match with ${name}`, to: `/chat/${item.requestId}` }
     case 'MESSAGE':
       return { text: `New message from ${name}`, to: `/chat/${item.requestId}` }
+    case 'NEW_TRAVELLER':
+      return { text: `${name} is going to ${item.trip.destCity} · ${formatDateRangeShort(item.trip.dateFrom, item.trip.dateTo)}`, to: `/search?trip=${item.tripId}` }
+    default:
+      // A type added after this build (installed Android apps keep old code): skip it instead of failing the page.
+      return null
   }
 }
 
@@ -54,7 +59,9 @@ export default function Notifications() {
         {notifications && notifications.items.length > 0 && (
           <ul>
             {notifications.items.map((item) => {
-              const { text, to } = describe(item)
+              const shown = describe(item)
+              if (!shown) return null
+              const { text, to } = shown
               return (
                 <li key={item.id}>
                   <Link to={to} className="flex min-h-18 items-center gap-3 border-b border-line py-3 hover:bg-surface-muted">

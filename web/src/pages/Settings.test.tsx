@@ -117,6 +117,75 @@ describe('Settings', () => {
       expect(await screen.findByRole('switch', { name: 'Push notifications on this device' })).toBeChecked()
     })
 
+    describe('new travellers switch', () => {
+      const SWITCH = 'New travellers on my trips'
+      const pushOn = () => {
+        stubPushBrowser({ permission: 'granted', existing: true })
+        servePush()
+        localStorage.setItem('saathi.pushEndpoint', ENDPOINT)
+      }
+
+      it('is hidden while push is off on this device', async () => {
+        stubPushBrowser()
+        servePush()
+        await settingsWith()
+        await screen.findByRole('switch', { name: 'Push notifications on this device' })
+        expect(screen.queryByRole('switch', { name: SWITCH })).not.toBeInTheDocument()
+      })
+
+      it('is shown on, with its hint, under the push switch and before the test button', async () => {
+        pushOn()
+        await settingsWith()
+        const toggle = await screen.findByRole('switch', { name: SWITCH })
+        expect(toggle).toBeChecked()
+        expect(toggle).toHaveAccessibleDescription('A push when someone new is going where and when you are. At most one a day per trip.')
+        const order = [screen.getByRole('switch', { name: 'Push notifications on this device' }), toggle, screen.getByRole('button', { name: 'Send a test notification' })]
+        order.slice(1).forEach((node, i) => expect(order[i].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy())
+      })
+
+      it('reads off when the account has it off', async () => {
+        pushOn()
+        signedInAs({ ...completeUser, notifyNewTravellers: false })
+        await settingsWith()
+        expect(await screen.findByRole('switch', { name: SWITCH })).not.toBeChecked()
+      })
+
+      it('sends the new value with PATCH /me, is disabled while saving, and shows the saved value', async () => {
+        pushOn()
+        const bodies: unknown[] = []
+        let finish!: () => void
+        const gate = new Promise<void>((resolve) => (finish = resolve))
+        server.use(
+          http.patch(`${API}/me`, async ({ request }) => {
+            bodies.push(await request.json())
+            await gate
+            return HttpResponse.json({ ...completeUser, notifyNewTravellers: false })
+          }),
+        )
+        const user = userEvent.setup()
+        await settingsWith()
+        const toggle = await screen.findByRole('switch', { name: SWITCH })
+        await user.click(toggle)
+        await vi.waitFor(() => expect(toggle).toBeDisabled())
+        finish()
+        await vi.waitFor(() => expect(toggle).toBeEnabled())
+        expect(toggle).not.toBeChecked()
+        expect(bodies).toEqual([{ notifyNewTravellers: false }])
+      })
+
+      it('stays as it was and shows the message when saving fails', async () => {
+        pushOn()
+        server.use(http.patch(`${API}/me`, () => HttpResponse.json({ statusCode: 500, message: 'Could not save' }, { status: 500 })))
+        const user = userEvent.setup()
+        await settingsWith()
+        const toggle = await screen.findByRole('switch', { name: SWITCH })
+        await user.click(toggle)
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not save')
+        expect(toggle).toBeChecked()
+        expect(toggle).toBeEnabled()
+      })
+    })
+
     describe('test notification', () => {
       const BUTTON = 'Send a test notification'
       const pushOn = () => {

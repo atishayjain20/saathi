@@ -77,6 +77,40 @@ describe('Notifications page', () => {
     expect(screen.getByRole('link', { name: /new message from unnamed user/i })).toHaveAttribute('href', '/chat/req-3')
   })
 
+  it('skips a notification type it does not know yet, so a future type never blanks the page', async () => {
+    serve([note('1', 'SOMETHING_NEW' as 'MATCH', 'Asha'), note('2', 'MATCH', 'Priya')])
+    renderApp('/notifications')
+    expect(await screen.findByRole('link', { name: /it's a match with priya/i })).toBeInTheDocument()
+    expect(screen.getByRole('main').querySelectorAll('li')).toHaveLength(1)
+  })
+
+  it('shows a new traveller on my route, linking to my trip in the search deck, with the same unread style', async () => {
+    serve([
+      note('1', 'NEW_TRAVELLER', 'Asha', { requestId: null, tripId: 'trip-9', trip: { destCity: 'Manali', dateFrom: '2027-01-12', dateTo: '2027-01-15' } }),
+      note('2', 'NEW_TRAVELLER', 'Ravi', { read: true, requestId: null, tripId: 'trip-8', trip: { destCity: 'Goa', dateFrom: '2027-01-28', dateTo: '2027-02-02' } }),
+      note('3', 'MATCH', 'Priya', { tripId: null, trip: null }),
+    ])
+    renderApp('/notifications')
+    const fresh = await screen.findByRole('link', { name: /asha is going to manali · 12–15 jan 2027/i })
+    expect(fresh).toHaveAttribute('href', '/search?trip=trip-9')
+    expect(within(fresh).getByText('unread')).toBeInTheDocument()
+    expect(within(fresh).getByText(/asha is going to manali/i)).toHaveClass('font-bold')
+    const read = screen.getByRole('link', { name: /ravi is going to goa · 28 jan 2027 – 2 feb 2027/i })
+    expect(read).toHaveAttribute('href', '/search?trip=trip-8')
+    expect(within(read).queryByText('unread')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /it's a match with priya/i })).toHaveAttribute('href', '/chat/req-3')
+  })
+
+  it('reloads the list when a new-traveller notification arrives on the socket, which has no request id', async () => {
+    let items: unknown[] = []
+    server.use(http.get(`${API}/notifications`, () => HttpResponse.json({ items, unreadCount: items.length })))
+    renderApp('/notifications')
+    await screen.findByText('No notifications yet.')
+    items = [note('1', 'NEW_TRAVELLER', 'Asha', { requestId: null, tripId: 'trip-9', trip: { destCity: 'Manali', dateFrom: '2027-01-12', dateTo: '2027-01-15' } })]
+    await act(async () => (await connectedSocket()).emit('notification', { type: 'NEW_TRAVELLER' }))
+    expect(await screen.findByRole('link', { name: /asha is going to manali/i })).toBeInTheDocument()
+  })
+
   it('"Mark all read" posts read-all and clears the unread marks and the bell count', async () => {
     let read = false
     server.use(

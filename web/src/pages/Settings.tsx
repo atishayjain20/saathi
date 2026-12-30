@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { api, errorMessages } from '../api'
+import { api, errorMessages, type User } from '../api'
 import { useAuth } from '../auth'
 import { Avatar, ConfirmDialog, ErrorList, LoadFailed, Loading, nameOrFallback } from '../components'
 import { usePush } from '../push'
@@ -129,6 +129,9 @@ function Appearance() {
 
 function Notifications() {
   const push = usePush()
+  const { user, setUser } = useAuth()
+  const [saving, setSaving] = useState(false)
+  const [saveErrors, setSaveErrors] = useState<string[]>([])
   const [testing, setTesting] = useState(false)
   const [sent, setSent] = useState(false)
   const [testErrors, setTestErrors] = useState<string[]>([])
@@ -145,6 +148,18 @@ function Notifications() {
       setTestErrors(errorMessages(e))
     }
     setTesting(false)
+  }
+
+  // Not optimistic: the switch shows the saved value, so a failed save leaves it as it was.
+  async function saveNotifyNewTravellers(notifyNewTravellers: boolean) {
+    setSaving(true)
+    setSaveErrors([])
+    try {
+      setUser(await api<User>('/me', { method: 'PATCH', body: { notifyNewTravellers } }))
+    } catch (e) {
+      setSaveErrors(errorMessages(e))
+    }
+    setSaving(false)
   }
   const hint =
     push.support === 'ios-home-screen'
@@ -171,6 +186,20 @@ function Notifications() {
       <ErrorList messages={push.errors} />
       {push.enabled && (
         <>
+          <label className="mt-2 flex min-h-11 items-center justify-between gap-4 font-semibold">
+            New travellers on my trips
+            <input
+              type="checkbox"
+              role="switch"
+              className="size-6 shrink-0 accent-primary"
+              checked={user!.notifyNewTravellers}
+              disabled={saving}
+              aria-describedby="new-travellers-hint"
+              onChange={(e) => saveNotifyNewTravellers(e.target.checked)}
+            />
+          </label>
+          <p id="new-travellers-hint" className="hint">A push when someone new is going where and when you are. At most one a day per trip.</p>
+          <ErrorList messages={saveErrors} />
           <button type="button" className="btn-secondary mt-3 w-full" disabled={testing} onClick={sendTest}>Send a test notification</button>
           {/* Always rendered, so screen readers announce the text when it fills in. */}
           <p role="status" className="hint">{sent && "Sent. It should arrive in a few seconds. If it doesn't, check that notifications for Saathi are allowed in your phone or browser settings."}</p>

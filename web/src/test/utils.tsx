@@ -32,6 +32,7 @@ export const newUser: User = {
   rejectionReason: null,
   profileComplete: false,
   role: 'USER',
+  notifyNewTravellers: true,
 }
 
 export const completeUser: User = {
