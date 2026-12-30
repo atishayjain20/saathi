@@ -53,6 +53,7 @@ describe('trips (e2e)', () => {
         note: 'Prefer the 6am bus',
         status: 'OPEN',
         group: null,
+        train: null,
         createdAt: expect.any(String),
       });
       const me = await ctx.http().get('/me').set(bearer(user.accessToken)).expect(200);

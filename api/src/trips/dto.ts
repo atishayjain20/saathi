@@ -1,6 +1,6 @@
 import { DateFlex, LookingFor, SwipeAction, TripMode } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsString, IsUUID, Matches, MaxLength, Min } from 'class-validator';
 import { IsDateOnly, Optional, trim } from '../common/validation';
 
 export class CreateTripDto {
@@ -46,6 +46,19 @@ export class DeckQueryDto {
   @Optional()
   @IsUUID()
   after?: string;
+
+  // Only trips on my train, on my date (needs a ticket on my trip).
+  @Optional()
+  @IsIn(['true'])
+  sameTrain?: 'true';
+}
+
+// The body of PUT /trips/:id/train. Own message, so a wrong value is never repeated back.
+export class TrainTicketDto {
+  @Transform(trim)
+  @IsString()
+  @Matches(/^\d{10}$/, { message: 'PNR must be 10 digits' })
+  pnr: string;
 }
 
 // The filter of the logged-out browse list: a destination, and optionally a date range (both dates or neither; the service checks that).

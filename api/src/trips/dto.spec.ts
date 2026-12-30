@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateTripDto, DeckQueryDto, SwipeDto } from './dto';
+import { CreateTripDto, DeckQueryDto, SwipeDto, TrainTicketDto } from './dto';
 
 async function errorsFor<T extends object>(cls: new () => T, body: object) {
   const errors = await validate(plainToInstance(cls, body), { whitelist: true, forbidNonWhitelisted: true });
@@ -49,6 +49,27 @@ describe('DeckQueryDto', () => {
     expect(await errorsFor(DeckQueryDto, { after: '11111111-1111-4111-8111-111111111111' })).toEqual([]);
     expect(await errorsFor(DeckQueryDto, { after: 'not-a-uuid' })).toEqual(['after']);
     expect(await errorsFor(DeckQueryDto, { page: '2' })).toEqual(['page']);
+  });
+
+  it('takes an optional sameTrain that is only ever "true"', async () => {
+    expect(await errorsFor(DeckQueryDto, { sameTrain: 'true' })).toEqual([]);
+    for (const sameTrain of ['false', '1', 'yes', true]) expect(await errorsFor(DeckQueryDto, { sameTrain })).toEqual(['sameTrain']);
+  });
+});
+
+describe('TrainTicketDto', () => {
+  it('needs a PNR of exactly ten digits, trimmed, and nothing else', async () => {
+    expect(await errorsFor(TrainTicketDto, { pnr: '1234567890' })).toEqual([]);
+    expect(await errorsFor(TrainTicketDto, { pnr: ' 1234567890 ' })).toEqual([]);
+    for (const pnr of ['123456789', '12345678901', '12345abcde', '1234 567890', 1234567890, null]) expect(await errorsFor(TrainTicketDto, { pnr })).toEqual(['pnr']);
+    expect(await errorsFor(TrainTicketDto, {})).toEqual(['pnr']);
+    expect(await errorsFor(TrainTicketDto, { pnr: '1234567890', note: 'x' })).toEqual(['note']);
+  });
+
+  it('never repeats the value in its messages', async () => {
+    const errors = await validate(plainToInstance(TrainTicketDto, { pnr: '12345abcde' }), { whitelist: true, forbidNonWhitelisted: true });
+
+    expect(JSON.stringify(errors.map((e) => e.constraints))).toBe('[{"matches":"PNR must be 10 digits"}]');
   });
 });
 

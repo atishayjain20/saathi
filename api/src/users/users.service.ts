@@ -190,8 +190,8 @@ export class UsersService {
       });
       await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
       await tx.trip.updateMany({ where: { ownerId: userId, status: 'OPEN' }, data: { status: 'CLOSED' } });
-      // Free text the person wrote.
-      await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null } });
+      // Free text the person wrote, and the train ticket data (BR-20f).
+      await tx.trip.updateMany({ where: { ownerId: userId }, data: { note: null, trainNumber: null, trainName: null, trainDate: null, trainCoach: null } });
       await tx.message.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       await tx.groupMessage.updateMany({ where: { senderId: userId }, data: { body: '', deletedAt: new Date() } });
       // A blank plan row is useless, so the rows whose words this person last wrote go. Their ticks on other rows stay.

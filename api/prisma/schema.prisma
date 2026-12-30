@@ -273,6 +273,11 @@ model Trip {
   note               String?
   status             TripStatus      @default(OPEN)
   createdAt          DateTime        @default(now())
+  // From a checked train ticket (BR-20f). The PNR itself is never stored. All four are set together or all are null; the coach is null for a waitlisted ticket.
+  trainNumber        String?
+  trainName          String?
+  trainDate          DateTime?       @db.Date
+  trainCoach         String?
   requests           Request[]
   swipesMade         Swipe[]         @relation("SwipesMade")
   swipesReceived     Swipe[]         @relation("SwipesReceived")

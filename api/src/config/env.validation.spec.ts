@@ -201,4 +201,13 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: 'yes' })).toThrow(/LIVE_LOCATION_ENABLED/);
     expect(() => validateEnv({ ...valid, LIVE_LOCATION_ENABLED: '1' })).toThrow(/LIVE_LOCATION_ENABLED/);
   });
+
+  it('RAILRADAR_API_KEY is optional, must start with rg_ and hold no spaces, and the error never prints it', () => {
+    expect(() => validateEnv(valid)).not.toThrow();
+    expect(() => validateEnv({ ...valid, RAILRADAR_API_KEY: '' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, RAILRADAR_API_KEY: 'rg_abc123' })).not.toThrow();
+    expect(() => validateEnv({ ...valid, RAILRADAR_API_KEY: 'abc123' })).toThrow(/RAILRADAR_API_KEY/);
+    expect(() => validateEnv({ ...valid, RAILRADAR_API_KEY: 'rg_ab c' })).toThrow(/RAILRADAR_API_KEY/);
+    expect(() => validateEnv({ ...valid, RAILRADAR_API_KEY: 'wrong-secret-value' })).toThrow(expect.not.objectContaining({ message: expect.stringContaining('wrong-secret-value') }));
+  });
 });

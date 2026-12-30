@@ -89,7 +89,27 @@ export class RequestsService {
       otherPhone: request.status === 'ACCEPTED' && sharedByOther ? other.phone : null,
       // Contact info like the phone: only here, only for an active match. Adding the handle to the profile is the opt-in.
       otherInstagram: request.status === 'ACCEPTED' ? other.instagram : null,
+      // Like the phone: the coach is shown only here, only for an active match on the same train and day (BR-20f).
+      sameTrain: await this.sameTrainOf(request, iAmSender),
     };
+  }
+
+  // The trip the requester liked from is not on the Request row: it is their LIKE on this trip that the owner liked back.
+  private async sameTrainOf(request: RequestRow, iAmSender: boolean) {
+    if (request.status !== 'ACCEPTED' || !request.trip.trainNumber) return null;
+    const requesterTrip = await this.prisma.trip.findFirst({
+      where: {
+        ownerId: request.fromUserId,
+        swipesMade: { some: { targetTripId: request.tripId, action: 'LIKE' } },
+        swipesReceived: { some: { tripId: request.tripId, action: 'LIKE' } },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { trainNumber: true, trainDate: true, trainCoach: true },
+    });
+    const ownerTrip = request.trip;
+    if (!requesterTrip?.trainDate || !ownerTrip.trainDate || requesterTrip.trainNumber !== ownerTrip.trainNumber || requesterTrip.trainDate.getTime() !== ownerTrip.trainDate.getTime()) return null;
+    const [mine, theirs] = iAmSender ? [requesterTrip, ownerTrip] : [ownerTrip, requesterTrip];
+    return { number: ownerTrip.trainNumber, name: ownerTrip.trainName, date: isoDate(ownerTrip.trainDate), myCoach: mine.trainCoach, otherCoach: theirs.trainCoach };
   }
 
   async cancel(userId: string, requestId: string) {

@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUserId } from '../auth/current-user.decorator';
 import { Public } from '../auth/public.decorator';
-import { BrowseMemberQueryDto, BrowseQueryDto, CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto } from './dto';
+import { BrowseMemberQueryDto, BrowseQueryDto, CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto, TrainTicketDto } from './dto';
 import { TripsService } from './trips.service';
 
 @Controller('trips')
@@ -17,6 +17,12 @@ export class TripsController {
   @Get('mine')
   mine(@CurrentUserId() userId: string) {
     return this.trips.mine(userId);
+  }
+
+  // Declared before the `:id` routes. The app asks it before it shows "Add train ticket".
+  @Get('train-check')
+  trainCheck() {
+    return this.trips.trainCheck();
   }
 
   // Browse is declared before the `:id` routes. A member sees full cards of one destination, without a trip of their own (BR-20d).
@@ -60,6 +66,19 @@ export class TripsController {
   @Post(':id/join-requests')
   requestJoin(@CurrentUserId() userId: string, @Param('id') id: string, @Body() dto: JoinRequestDto) {
     return this.trips.requestJoin(userId, id, dto);
+  }
+
+  // The PNR travels in the body, never in the URL, so access logs never see it. 10 checks per 10 minutes per IP; the service adds 5 a day per person.
+  @Put(':id/train')
+  @Throttle({ default: { limit: 10, ttl: 10 * 60_000 } })
+  setTrain(@CurrentUserId() userId: string, @Param('id') id: string, @Body() dto: TrainTicketDto) {
+    return this.trips.setTrain(userId, id, dto);
+  }
+
+  @Delete(':id/train')
+  @HttpCode(204)
+  clearTrain(@CurrentUserId() userId: string, @Param('id') id: string) {
+    return this.trips.clearTrain(userId, id);
   }
 
   @Post(':id/close')

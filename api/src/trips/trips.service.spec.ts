@@ -1,4 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger } from '@nestjs/common';
+import { PnrError, PnrTicket } from './pnr/pnr-client';
 import { TripsService } from './trips.service';
 
 const USER_ID = 'user-1';
@@ -64,7 +65,7 @@ function setup(user = completeUser() as object | null) {
   prisma.$transaction.mockImplementation((work: (tx: typeof prisma) => unknown) => work(prisma));
   const storage = { createViewUrl: jest.fn().mockResolvedValue('https://photo') };
   const reviews = { ratingsFor: jest.fn().mockResolvedValue(new Map()) };
-  return { prisma, storage, reviews, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never, reviews as never) };
+  return { prisma, storage, reviews, service: new TripsService(prisma as never, storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never, reviews as never, null) };
 }
 
 beforeEach(() => {
@@ -234,7 +235,7 @@ describe('TripsService.close', () => {
     Object.assign(base.prisma, { tripMember });
     Object.assign(base.prisma.trip, { updateManyAndReturn: jest.fn().mockResolvedValue(closed) });
     const realtime = { emit: jest.fn() };
-    const service = new TripsService(base.prisma as never, base.storage as never, realtime as never, { notify: jest.fn() } as never, base.reviews as never);
+    const service = new TripsService(base.prisma as never, base.storage as never, realtime as never, { notify: jest.fn() } as never, base.reviews as never, null);
     return { ...base, service, tripMember, realtime, trip: base.prisma.trip as unknown as { updateManyAndReturn: jest.Mock } };
   };
 
@@ -346,7 +347,7 @@ function swipeSetup(opts: { me?: object; myTrip?: object | null; target?: object
   });
   const realtime = { emit: jest.fn() };
   const push = { notify: jest.fn() };
-  const service = new TripsService(prisma as never, base.storage as never, realtime as never, push as never, base.reviews as never);
+  const service = new TripsService(prisma as never, base.storage as never, realtime as never, push as never, base.reviews as never, null);
   return { service, prisma, realtime, push, storage: base.storage, reviews: base.reviews };
 }
 const swipeDto = (overrides = {}) => ({ targetTripId: 'trip-t', action: 'LIKE' as const, ...overrides });
@@ -495,6 +496,7 @@ describe('TripsService.deck', () => {
       note: null,
       group: null,
       distanceKm: null, // the same city
+      sameTrain: null,
       inCommon: 3, // two interests and the smoking choice
       owner: {
         id: 'owner-1',
@@ -866,7 +868,7 @@ describe('TripsService.announceNewTrip', () => {
     base.prisma.trip.findMany.mockResolvedValue(recipients);
     base.prisma.notification.groupBy.mockResolvedValue(hadOneToday.map((tripId) => ({ tripId })));
     const deliver = jest.fn().mockResolvedValue(undefined);
-    const service = new TripsService(base.prisma as never, base.storage as never, base.realtime as never, { deliver } as never, base.reviews as never);
+    const service = new TripsService(base.prisma as never, base.storage as never, base.realtime as never, { deliver } as never, base.reviews as never, null);
     return { ...base, service, deliver };
   }
 
@@ -1125,5 +1127,174 @@ describe('TripsService: the group part of a card and of my trips', () => {
     // Nobody matches the new trip, so the fan-out has nothing to do.
     prisma.trip.findMany.mockResolvedValue([]);
     expect((await service.create(USER_ID, dto())).group).toBeNull();
+  });
+});
+
+describe('TripsService train ticket (setTrain, clearTrain, trainCheck)', () => {
+  const PNR = '1234567890';
+  const ticket = (overrides: Partial<PnrTicket> = {}): PnrTicket => ({ trainNumber: '12951', trainName: 'Mumbai Rajdhani', journeyDate: '2026-12-22', coach: 'B4', status: 'CONFIRMED', ...overrides });
+  const tripRow = (overrides = {}) => ({
+    id: 'trip-1',
+    ownerId: USER_ID,
+    mode: 'TRAIN',
+    status: 'OPEN',
+    isGroup: false,
+    dateFrom: new Date('2026-12-20T00:00:00Z'),
+    dateTo: new Date('2026-12-25T00:00:00Z'),
+    dateFlex: 'FIXED',
+    includeNearby: true,
+    lookingFor: 'ANY',
+    note: null,
+    createdAt: NOW,
+    trainNumber: null,
+    trainName: null,
+    trainDate: null,
+    trainCoach: null,
+    ...overrides,
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  function trainSetup(options: { trip?: object | null; lookup?: jest.Mock | null } = {}) {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const base = setup();
+    const prisma = base.prisma as typeof base.prisma & { trip: Record<string, jest.Mock> };
+    prisma.trip.findFirst = jest.fn().mockResolvedValue(options.trip === undefined ? tripRow() : options.trip);
+    prisma.trip.update = jest.fn().mockImplementation(({ data }) =>
+      Promise.resolve({ ...tripRow(), ...data, sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' }, destCity: { id: 2, name: 'Manali', state: 'Himachal Pradesh' } }),
+    );
+    const lookup = options.lookup === undefined ? jest.fn().mockResolvedValue(ticket()) : options.lookup;
+    const client = lookup && { lookup };
+    const service = new TripsService(prisma as never, base.storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never, base.reviews as never, client as never);
+    return { service, prisma, lookup };
+  }
+  const fails = (kind: 'NOT_FOUND' | 'BUSY' | 'UNAVAILABLE') => jest.fn().mockRejectedValue(new PnrError(kind));
+
+  it('stores the train number, name, date and coach, answers the trip view, and never passes the PNR to the database', async () => {
+    const { service, prisma, lookup } = trainSetup();
+
+    const view = await service.setTrain(USER_ID, 'trip-1', { pnr: PNR });
+
+    expect(lookup).toHaveBeenCalledWith(PNR);
+    expect(prisma.trip.update).toHaveBeenCalledTimes(1);
+    const { where, data } = prisma.trip.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'trip-1' });
+    expect(data).toEqual({ trainNumber: '12951', trainName: 'Mumbai Rajdhani', trainDate: new Date('2026-12-22T00:00:00Z'), trainCoach: 'B4' });
+    expect(JSON.stringify(prisma.trip.update.mock.calls)).not.toContain(PNR);
+    expect(view.train).toEqual({ number: '12951', name: 'Mumbai Rajdhani', date: '2026-12-22', coach: 'B4' });
+  });
+
+  it.each([
+    ['waitlisted', ticket({ status: 'WAITLISTED', coach: 'B4' })],
+    ['RAC', ticket({ status: 'RAC', coach: 'B4' })],
+  ])('saves the train but no coach for a %s ticket', async (_label, answer) => {
+    const { service, prisma } = trainSetup({ lookup: jest.fn().mockResolvedValue(answer) });
+
+    await service.setTrain(USER_ID, 'trip-1', { pnr: PNR });
+
+    expect(prisma.trip.update.mock.calls[0][0].data).toEqual(expect.objectContaining({ trainNumber: '12951', trainCoach: null }));
+  });
+
+  it('answers 404 for a trip that is not mine and 400 for a closed or ended one, before any lookup', async () => {
+    const stranger = trainSetup({ trip: null });
+    await expect(stranger.service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 404 });
+    expect(stranger.prisma.trip.findFirst.mock.calls[0][0].where).toEqual({ id: 'trip-1', ownerId: USER_ID });
+    const closed = trainSetup({ trip: tripRow({ status: 'CLOSED' }) });
+    await expect(closed.service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400 });
+    const ended = trainSetup({ trip: tripRow({ dateTo: new Date('2026-12-01T00:00:00Z') }) });
+    await expect(ended.service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400 });
+    for (const t of [stranger, closed, ended]) expect(t.lookup).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 for a trip that is not a train trip, before any lookup', async () => {
+    const { service, lookup } = trainSetup({ trip: tripRow({ mode: 'BUS' }) });
+
+    await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400, message: 'Only train trips can have a ticket' });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not found', fails('NOT_FOUND'), 400, 'We could not find this PNR. Check the number.'],
+    ['busy', fails('BUSY'), 503, 'Ticket check is busy. Try again later.'],
+    ['unavailable', fails('UNAVAILABLE'), 503, 'Ticket check is not available'],
+    ['an unexpected error', jest.fn().mockRejectedValue(new Error(`boom ${PNR}`)), 503, 'Ticket check is not available'],
+    ['a cancelled ticket', jest.fn().mockResolvedValue(ticket({ status: 'CANCELLED', coach: null })), 400, 'This ticket is cancelled'],
+    ['a journey before the trip', jest.fn().mockResolvedValue(ticket({ journeyDate: '2026-12-19' })), 400, "This ticket is for 19 Dec, outside this trip's dates"],
+    ['a journey after the trip', jest.fn().mockResolvedValue(ticket({ journeyDate: '2026-12-26' })), 400, "This ticket is for 26 Dec, outside this trip's dates"],
+  ])('%s: answers %i "%s", stores nothing, and the message holds no PNR', async (_label, lookup, status, message) => {
+    const { service, prisma } = trainSetup({ lookup });
+
+    const error = await service.setTrain(USER_ID, 'trip-1', { pnr: PNR }).catch((e) => e);
+
+    expect(error).toMatchObject({ status, message });
+    expect(JSON.stringify(error.getResponse())).not.toContain(PNR);
+    expect(prisma.trip.update).not.toHaveBeenCalled();
+  });
+
+  it('accepts a journey on the first and the last day of the trip', async () => {
+    for (const journeyDate of ['2026-12-20', '2026-12-25']) {
+      const { service } = trainSetup({ lookup: jest.fn().mockResolvedValue(ticket({ journeyDate })) });
+      await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).resolves.toBeDefined();
+    }
+  });
+
+  it('answers 503 and makes no lookup when there is no provider, and does not use up the daily limit', async () => {
+    const { service, prisma } = trainSetup({ lookup: null });
+
+    await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 503, message: 'Ticket check is not available' });
+    expect(service.trainCheck()).toEqual({ enabled: false });
+    expect(prisma.trip.update).not.toHaveBeenCalled();
+  });
+
+  it('allows 5 lookups a day per person, counting failed ones, and answers 429 for the 6th without calling the provider', async () => {
+    const { service, lookup } = trainSetup({ lookup: fails('NOT_FOUND') });
+    for (let i = 0; i < 5; i += 1) await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400 });
+
+    await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 429, message: 'You can check up to 5 tickets a day' });
+    expect(lookup).toHaveBeenCalledTimes(5);
+    // Someone else still has all five.
+    await expect(service.setTrain('user-2', 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('starts a new count on the next day in India', async () => {
+    const { service, lookup } = trainSetup({ lookup: fails('NOT_FOUND') });
+    for (let i = 0; i < 5; i += 1) await service.setTrain(USER_ID, 'trip-1', { pnr: PNR }).catch(() => undefined);
+    await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 429 });
+
+    jest.setSystemTime(new Date(NOW.getTime() + 24 * 3600_000));
+    await expect(service.setTrain(USER_ID, 'trip-1', { pnr: PNR })).rejects.toMatchObject({ status: 400 });
+    expect(lookup).toHaveBeenCalledTimes(6);
+  });
+
+  it('counts parallel lookups too: of 8 at once only 5 reach the provider', async () => {
+    const { service, lookup } = trainSetup({ lookup: fails('BUSY') });
+
+    const outcomes = await Promise.all(Array.from({ length: 8 }, () => service.setTrain(USER_ID, 'trip-1', { pnr: PNR }).catch((e) => e.status)));
+
+    expect(outcomes.filter((status) => status === 429)).toHaveLength(3);
+    expect(lookup).toHaveBeenCalledTimes(5);
+  });
+
+  it('clearTrain empties the four columns of my trip (also a closed one) and answers 404 for another person\'s trip', async () => {
+    const mine = trainSetup({ trip: tripRow({ status: 'CLOSED', trainNumber: '12951' }) });
+    await mine.service.clearTrain(USER_ID, 'trip-1');
+    expect(mine.prisma.trip.update.mock.calls[0][0]).toEqual({ where: { id: 'trip-1' }, data: { trainNumber: null, trainName: null, trainDate: null, trainCoach: null } });
+
+    const stranger = trainSetup({ trip: null });
+    await expect(stranger.service.clearTrain(USER_ID, 'trip-1')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('logs an unexpected provider failure without its message', async () => {
+    const { service } = trainSetup({ lookup: jest.fn().mockRejectedValue(new Error(`boom ${PNR}`)) });
+    const logged: string[] = [];
+    jest.spyOn(Logger.prototype, 'error').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+
+    await service.setTrain(USER_ID, 'trip-1', { pnr: PNR }).catch(() => undefined);
+
+    expect(logged).toEqual(['Ticket lookup failed unexpectedly']);
+  });
+
+  it('trainCheck says whether a provider is set up', () => {
+    expect(trainSetup().service.trainCheck()).toEqual({ enabled: true });
   });
 });

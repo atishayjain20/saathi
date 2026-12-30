@@ -630,7 +630,7 @@ describe('UsersService.deleteAccount', () => {
     await service.deleteAccount(USER_ID);
 
     expect(tx.message.updateMany.mock.calls[0][0]).toEqual({ where: { senderId: USER_ID }, data: { body: '', deletedAt: expect.any(Date) } });
-    expect(tx.trip.updateMany.mock.calls[1][0]).toEqual({ where: { ownerId: USER_ID }, data: { note: null } });
+    expect(tx.trip.updateMany.mock.calls[1][0]).toEqual({ where: { ownerId: USER_ID }, data: { note: null, trainNumber: null, trainName: null, trainDate: null, trainCoach: null } });
     expect(tx.notification.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
     expect(tx.pushSubscription.deleteMany.mock.calls[0][0]).toEqual({ where: { userId: USER_ID } });
     expect(tx.otpCode.deleteMany.mock.calls[0][0]).toEqual({ where: { phone: PHONE } });

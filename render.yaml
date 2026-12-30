@@ -40,6 +40,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY # Google AI Studio free-tier key; without it demo travellers use canned replies
         sync: false
+      # Optional train ticket check for "Same train" (RailRadar, key starts with rg_). Without it the check is off on Render.
+      - key: RAILRADAR_API_KEY
+        sync: false
       # Optional web push (VAPID). Without the two keys the API sends nothing and the app hides its notification switch.
       # Generate once from api/: npx web-push generate-vapid-keys --json. Never change the private key later (all web subscriptions would stop working).
       - key: VAPID_PUBLIC_KEY

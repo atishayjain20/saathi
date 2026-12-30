@@ -59,6 +59,11 @@ class EnvVars {
   @Matches(/^\d{6}$/, { message: 'REVIEW_LOGIN_CODE must be exactly 6 digits, and REVIEW_LOGIN_PHONE must be set too' })
   REVIEW_LOGIN_CODE?: string;
 
+  // Optional. The RailRadar API key that checks train tickets ("Same train"). Without one, production has no ticket check; development and tests use a fake. Never log it.
+  @ValidateIf((env) => env.RAILRADAR_API_KEY)
+  @Matches(/^rg_\S+$/, { message: 'RAILRADAR_API_KEY must be the RailRadar key: rg_ followed by no spaces' })
+  RAILRADAR_API_KEY?: string;
+
   // Optional. With a key, demo travellers answer through Google Gemini; without one they use the canned lines.
   @ValidateIf((env) => env.GEMINI_API_KEY)
   @IsString()
