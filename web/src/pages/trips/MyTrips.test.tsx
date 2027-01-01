@@ -4,6 +4,9 @@ import { delay, http, HttpResponse } from 'msw'
 import { API, completeUser, dateInDays, myTrip, renderApp, signedInAs } from '../../test/utils'
 import { server } from '../../test/setup'
 
+const opened = vi.hoisted(() => vi.fn())
+vi.mock('../../safety/sos', async (original) => ({ ...(await original<typeof import('../../safety/sos')>()), openUri: opened }))
+
 const trip = (id: string, over = {}) => ({
   id,
   sourceCity: { id: 1, name: 'Jaipur', state: 'Rajasthan' },
@@ -424,5 +427,72 @@ describe('My trips: train ticket (same train from a PNR)', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on our side')
     expect(screen.getByText(/Train 12951 Rajdhani/)).toBeInTheDocument()
+  })
+})
+
+describe('My trips: shared links', () => {
+  const serveTrips = (...trips: unknown[]) => server.use(http.get(`${API}/trips/mine`, () => HttpResponse.json(trips)))
+  beforeEach(() => {
+    opened.mockClear()
+    signedInAs(completeUser)
+  })
+
+  it('offers Share on WhatsApp on an open account trip only', async () => {
+    serveTrips(trip('t1'), trip('t2', { status: 'CLOSED' }), trip('t3', { dateFrom: '2026-01-01', dateTo: '2026-01-05' }))
+    renderApp('/trips')
+    const articles = await screen.findAllByRole('article')
+    expect(within(articles[0]).getByRole('button', { name: /share on whatsapp/i })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /share on whatsapp/i })).toHaveLength(1)
+  })
+
+  it('offers no Share on a trip saved only on this phone', async () => {
+    localStorage.clear()
+    renderApp('/trips')
+    expect(screen.queryByRole('button', { name: /share on whatsapp/i })).not.toBeInTheDocument()
+  })
+
+  it('Share on WhatsApp asks for the link, opens WhatsApp, and then offers Stop shared links', async () => {
+    serveTrips(trip('t1'))
+    server.use(http.post(`${API}/trips/t1/share`, () => HttpResponse.json({ token: 'AbCdEfGhIjKlMnOpQrStUv' })))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    expect(screen.queryByRole('button', { name: /stop shared links/i })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: /share on whatsapp/i }))
+    await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce())
+    expect(opened.mock.calls[0][0]).toMatch(/^https:\/\/wa\.me\/\?text=Mere%20saath%20chalega%20koi%3F%20Manali/)
+    expect(await screen.findByRole('button', { name: /stop shared links/i })).toBeInTheDocument()
+  })
+
+  it('shows the server message and opens nothing when sharing fails', async () => {
+    serveTrips(trip('t1'))
+    server.use(http.post(`${API}/trips/t1/share`, () => HttpResponse.json({ statusCode: 400, message: 'This trip is no longer open' }, { status: 400 })))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.click(await screen.findByRole('button', { name: /share on whatsapp/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This trip is no longer open')
+    expect(opened).not.toHaveBeenCalled()
+  })
+
+  it('Stop shared links shows only while sharing, calls DELETE, then goes away', async () => {
+    serveTrips(trip('t1', { sharing: true }), trip('t2', { sharing: false }))
+    const stopped = vi.fn()
+    server.use(http.delete(`${API}/trips/t1/share`, () => (stopped(), new HttpResponse(null, { status: 204 }))))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    const stop = await screen.findByRole('button', { name: /stop shared links/i })
+    expect(screen.getAllByRole('button', { name: /stop shared links/i })).toHaveLength(1)
+    await user.click(stop)
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /stop shared links/i })).not.toBeInTheDocument())
+    expect(stopped).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Stop shared links and shows the error when DELETE fails', async () => {
+    serveTrips(trip('t1', { sharing: true }))
+    server.use(http.delete(`${API}/trips/t1/share`, () => HttpResponse.json({ statusCode: 500, message: 'Something went wrong on our side' }, { status: 500 })))
+    const user = userEvent.setup()
+    renderApp('/trips')
+    await user.click(await screen.findByRole('button', { name: /stop shared links/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong on our side')
+    expect(screen.getByRole('button', { name: /stop shared links/i })).toBeInTheDocument()
   })
 })

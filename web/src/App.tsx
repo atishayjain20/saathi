@@ -23,6 +23,7 @@ import NewTrip from './pages/trips/NewTrip'
 import MyTrips from './pages/trips/MyTrips'
 import Search from './pages/trips/Search'
 import { BrowsePage } from './pages/trips/Browse'
+import SharedTrip from './pages/trips/SharedTrip'
 import Requests from './pages/requests/Requests'
 import Chat from './pages/requests/Chat'
 import GroupChat from './pages/groups/GroupChat'
@@ -245,8 +246,11 @@ function RequireCompleteProfile() {
 // The installed app always starts at "/": a signed-in user goes straight to Home, a guest sees the landing page.
 function LandingOrHome() {
   const { user, ready } = useAuth()
-  const notice = (useLocation().state as { notice?: string } | null)?.notice
+  const location = useLocation()
+  const notice = (location.state as { notice?: string } | null)?.notice
   if (!ready) return <Loading rows={2} />
+  // A link shared on WhatsApp (/#trip=<token>) shows that trip to everyone, signed in or not.
+  if (location.hash.startsWith('#trip=')) return <SharedTrip />
   // Account deletion lands here with a notice while the session is still ending: keep the landing page and its notice.
   return user && !notice ? <Navigate to="/home" replace /> : <Landing />
 }

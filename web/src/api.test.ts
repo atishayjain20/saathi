@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { api, ApiError, saveTokens, getRefreshToken, setOnSessionExpired } from './api'
+import { api, ApiError, saveTokens, getRefreshToken, setOnSessionExpired, webRoot } from './api'
 import { API } from './test/utils'
 import { server } from './test/setup'
 
@@ -234,5 +234,18 @@ describe('api fetch wrapper', () => {
       await expect(api('/auth/otp/request', { method: 'POST', body: {} })).rejects.toMatchObject({ status: 403, code: 'ACCOUNT_SUSPENDED' })
       expect(expired).toHaveBeenCalledWith('Your account has been suspended')
     })
+  })
+})
+
+describe('webRoot', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('is this site\'s own root, ending in a slash, when VITE_WEB_URL is not set', () => {
+    expect(webRoot()).toBe(`${window.location.origin}/`)
+  })
+
+  it.each(['https://example.com/saathi', 'https://example.com/saathi/'])('uses VITE_WEB_URL (%s) with exactly one trailing slash', (url) => {
+    vi.stubEnv('VITE_WEB_URL', url)
+    expect(webRoot()).toBe('https://example.com/saathi/')
   })
 })

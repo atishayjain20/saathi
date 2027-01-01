@@ -8,7 +8,7 @@ import { addDays, daysBetween, formatTripDates, todayIST } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import { DeckRow, SafetyDialogs, type Action, type SafetyDialog } from './SwipeCard'
 
-const TOO_MANY = 'Too many requests. Try again in a minute.'
+export const TOO_MANY = 'Too many requests. Try again in a minute.'
 const browseErrors = (error: unknown) => (error instanceof ApiError && error.status === 429 ? [TOO_MANY] : errorMessages(error))
 
 /** The query both endpoints take: the city, and the dates only when both are filled. */
@@ -19,6 +19,18 @@ function dateProblem(from: string, until: string) {
   if (from && until && daysBetween(from, until) < 0) return 'The end date cannot be before the start date.'
   return null
 }
+
+/** What the new-trip form needs to send the like (or the request to join) once the person's own trip is saved. */
+export const likeIntentOf = (item: DeckItem): LikeIntent => ({
+  tripId: item.id,
+  name: item.owner.name?.split(' ')[0] ?? 'this traveller',
+  ownerGender: item.owner.gender,
+  destCity: item.destCity,
+  dateFrom: item.dateFrom,
+  dateTo: item.dateTo,
+  dateFlex: item.dateFlex,
+  group: !!item.group,
+})
 
 /** A member's list: full rows, 20 at a time. Skip hides a row for this visit only. Like carries the trip to the new-trip form. */
 function MemberResults({ query, city, dated }: { query: string; city: City; dated: boolean }) {
@@ -65,17 +77,7 @@ function MemberResults({ query, city, dated }: { query: string; city: City; date
 
   function swipe(item: DeckItem, action: Action) {
     if (action === 'PASS') return setHidden((now) => [...now, item.id])
-    const like: LikeIntent = {
-      tripId: item.id,
-      name: item.owner.name?.split(' ')[0] ?? 'this traveller',
-      ownerGender: item.owner.gender,
-      destCity: item.destCity,
-      dateFrom: item.dateFrom,
-      dateTo: item.dateTo,
-      dateFlex: item.dateFlex,
-      group: !!item.group,
-    }
-    navigate('/trips/new', { state: { like } })
+    navigate('/trips/new', { state: { like: likeIntentOf(item) } })
   }
 
   if (!items) return error ? <LoadFailed messages={error} onRetry={() => (setError(null), setAttempt((n) => n + 1))} /> : <Loading rows={3} className="h-28" />

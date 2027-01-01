@@ -1,4 +1,9 @@
 export const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000'
+/** Where this web app lives, ending in a slash: the base of every link we hand out (family live link, shared trip). */
+export const webRoot = () => {
+  const root = import.meta.env.VITE_WEB_URL ?? `${window.location.origin}${import.meta.env.BASE_URL}`
+  return root.endsWith('/') ? root : `${root}/`
+}
 const REFRESH_TOKEN_KEY = 'saathi.refreshToken'
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER'
@@ -74,6 +79,8 @@ export interface Trip {
   train?: TripTrain | null
   /** Set once the host made this a group trip; null for a solo trip. Absent on a trip saved on a guest's phone. */
   group?: { memberCount: number; pendingCount: number } | null
+  /** Only on my own trips (GET /trips/mine): at least one shared link to this trip exists. */
+  sharing?: boolean
 }
 /** A request is a match: it exists only after two people liked each other's trips. */
 export type RequestStatus = 'ACCEPTED' | 'CANCELLED'
@@ -127,6 +134,13 @@ export interface DeckItem {
   }
   /** Set when this card is a group trip: people ask to join it instead of liking it. Counts only, never names. */
   group: { memberCount: number; maxMembers: number; genderCounts: Record<Gender, number> } | null
+}
+/** What the public share link shows: a deck card without the ids, and nothing that depends on a viewer. */
+export type SharedTripCard = Omit<DeckItem, 'id' | 'owner'> & { owner: Omit<DeckItem['owner'], 'id'> }
+/** The share link opened by a logged-in member: the full card (its id is needed for the like) and whether the viewer can like it. */
+export interface SharedTripMember {
+  item: DeckItem
+  like: 'OK' | 'OWN_TRIP' | 'GENDER' | 'NOT_AVAILABLE'
 }
 export interface DeckPage {
   items: DeckItem[]

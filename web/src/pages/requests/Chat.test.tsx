@@ -6,6 +6,9 @@ import { connectedSocket } from '../../test/fakeSocket'
 import { server } from '../../test/setup'
 import { servePush, stubPushBrowser } from '../../test/push'
 
+const opened = vi.hoisted(() => vi.fn())
+vi.mock('../../safety/sos', async (original) => ({ ...(await original<typeof import('../../safety/sos')>()), openUri: opened }))
+
 const detail = (over: Record<string, unknown> = {}) => ({
   ...requestItem('r1'),
   phoneSharedByMe: false,
@@ -849,6 +852,45 @@ describe('Chat', () => {
       await user.click(within(dialog).getByRole('button', { name: 'Yes, block' }))
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not block')
       expect(screen.getByRole('heading', { name: /^Meera Nair/ })).toBeInTheDocument()
+    })
+
+    describe('Share trip on WhatsApp', () => {
+      const shareItem = (over: Record<string, unknown>) => serveChat(detail(over))
+
+      it('is in the menu of an accepted match whose trip has not ended, and shares that trip', async () => {
+        shareItem({})
+        let shared = 0
+        server.use(http.post(`${API}/trips/t1/share`, () => (shared++, HttpResponse.json({ token: 'AbCdEfGhIjKlMnOpQrStUv' }))))
+        opened.mockClear()
+        const user = userEvent.setup()
+        await pick(user, 'Share trip on WhatsApp')
+        await vi.waitFor(() => expect(opened).toHaveBeenCalledOnce())
+        expect(shared).toBe(1)
+        expect(opened.mock.calls[0][0]).toContain('https://wa.me/?text=')
+        expect(decodeURIComponent(opened.mock.calls[0][0])).toContain('Mere saath chalega koi? Manali')
+      })
+
+      it.each([
+        ['a cancelled match', { status: 'CANCELLED' }],
+        ['a trip that has ended', { trip: { ...requestItem('r1').trip, dateFrom: '2026-01-01', dateTo: '2026-01-05' } }],
+      ])('is not in the menu for %s', async (_name, over) => {
+        shareItem(over)
+        const user = userEvent.setup()
+        await openChat()
+        await user.click(await screen.findByRole('button', { name: 'More' }))
+        expect(screen.getByRole('button', { name: 'Block' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Share trip on WhatsApp' })).not.toBeInTheDocument()
+      })
+
+      it('shows the server message and opens nothing when sharing fails', async () => {
+        shareItem({})
+        server.use(http.post(`${API}/trips/t1/share`, () => HttpResponse.json({ statusCode: 404, message: 'Trip not found' }, { status: 404 })))
+        opened.mockClear()
+        const user = userEvent.setup()
+        await pick(user, 'Share trip on WhatsApp')
+        expect(await screen.findByRole('alert')).toHaveTextContent('Trip not found')
+        expect(opened).not.toHaveBeenCalled()
+      })
     })
 
     it('Report opens the same report dialog for this person', async () => {

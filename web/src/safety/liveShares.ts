@@ -1,4 +1,4 @@
-import { BASE_URL, type LocationAudience } from '../api'
+import { BASE_URL, webRoot, type LocationAudience } from '../api'
 import { LiveLocation } from '../native/liveLocation'
 import { nativeAvailable } from './location'
 
@@ -73,8 +73,7 @@ export async function postPoint(share: StoredShare, point: SentPoint & { accurac
 
 /** The page a family member opens. The token sits after # so it never reaches a server log. */
 export function familyLink(token: string) {
-  const root = import.meta.env.VITE_WEB_URL ?? `${window.location.origin}${import.meta.env.BASE_URL}`
-  return `${root.endsWith('/') ? root : `${root}/`}live#${token}`
+  return `${webRoot()}live#${token}`
 }
 
 /**

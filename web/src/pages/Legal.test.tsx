@@ -85,6 +85,19 @@ describe('Legal pages', () => {
     }
   })
 
+  it('privacy policy covers shared trip links: who can see what, what is never shown, and how a link stops', async () => {
+    renderApp('/privacy')
+    const main = await screen.findByRole('main')
+    for (const text of [
+      'If you, or a traveller you matched with, share your trip with a link (for example on WhatsApp), anyone with the link can see that trip with your photo, name, age, gender, home city, languages, bio, travel style, interests, habits, prompt answers and trip note, without logging in.',
+      'Your phone number and Instagram username are never shown.',
+      'The link stops working when the trip closes or ends, when the match ends, or when you tap Stop shared links in My trips.',
+      'Saathi cannot remove screenshots or copies people have already made.',
+    ]) {
+      expect(main).toHaveTextContent(text)
+    }
+  })
+
   it('terms say SOS and live location do not replace the emergency services', async () => {
     renderApp('/terms')
     const main = await screen.findByRole('main')

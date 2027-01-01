@@ -80,7 +80,7 @@ export function SwipeButtons({ name, group, disabled, onSwipe }: { name: string;
 }
 
 /** The person's photo, filling its box. With none, the destination photo stands in, with their initial and a line saying why. */
-export function Photo({ item }: { item: DeckItem }) {
+export function Photo({ item }: { item: Pick<DeckItem, 'destCity'> & { owner: Pick<DeckItem['owner'], 'name' | 'photoUrl'> } }) {
   const name = nameOrFallback(item.owner.name)
   return item.owner.photoUrl ? (
     <img src={item.owner.photoUrl} alt={`Photo of ${name}`} draggable={false} className="size-full bg-surface-muted object-cover" />
@@ -103,7 +103,7 @@ const chip = 'rounded-full bg-white/20 px-3 py-1 text-sm font-semibold'
  * prompt answers and whether Instagram is linked. Used in the profile sheet, the list row and a host's join request.
  * Shows nothing for what is not set. Never shows the handle: only a match gets it, in the chat.
  */
-export function TravellerDetails({ owner }: { owner: DeckItem['owner'] }) {
+export function TravellerDetails({ owner }: { owner: Omit<DeckItem['owner'], 'id'> }) {
   const mine = useAuth().user?.interests ?? []
   const habits = [TRAVEL_STYLE_LABEL[owner.travelStyle ?? ''], SLEEP_HABIT_LABEL[owner.sleepHabit ?? ''], SMOKING_LABEL[owner.smoking ?? ''], DRINKING_LABEL[owner.drinking ?? '']].filter(Boolean)
   const shared = (interest: string) => mine.includes(interest)

@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, ApiError, errorMessages, type ChatMessage, type RequestDetail } from '../../api'
 import { useAuth } from '../../auth'
 import { Avatar, CloseButton, ConfirmDialog, ErrorList, LoadFailed, Loading, Menu, otherUserName, Rating, Verified } from '../../components'
-import { formatTripDates, formatDay, formatTime } from '../../dates'
+import { formatTripDates, formatDay, formatTime, todayIST } from '../../dates'
 import { MODE_LABEL } from '../../labels'
 import PushPrompt from '../../PushPrompt'
 import ReportDialog from '../../ReportDialog'
 import ReviewDialog from './ReviewDialog'
 import { useRealtime, useSocketEvent } from '../../realtime'
 import { useApiData } from '../../useApiData'
+import { shareTripOnWhatsApp } from '../trips/SharedTrip'
 import { AlbumPanel } from '../plan/Album'
 import { KharchaPanel } from '../plan/Kharcha'
 import { ChatTabs, PlanPanel, TabPanel, type Tab } from '../plan/Plan'
@@ -359,6 +360,7 @@ export function Messages({ kind, id, senderName }: { kind: 'request' | 'group'; 
 function ChatView({ request, onChange }: { request: RequestDetail; onChange: (request: RequestDetail) => void }) {
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'cancel' | 'block' | 'report' | 'share' | null>(null)
+  const [shareErrors, setShareErrors] = useState<string[]>([])
   const [tab, setTab] = useState<Tab>('chat')
   const { user } = useAuth()
   const { otherUser, trip } = request
@@ -366,8 +368,13 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
   const { disconnected } = useRealtime()
   const live = useLiveShares()
   const target = { audience: 'MATCH', requestId: request.id, label: name } as const
+  const shareTrip = () => {
+    setShareErrors([])
+    shareTripOnWhatsApp(trip).catch((error) => setShareErrors(errorMessages(error)))
+  }
   const items = [
     ...(request.status === 'ACCEPTED' && live.enabled && !shareFor(live.shares, target) ? [{ label: 'Share live location', onSelect: () => setDialog('share') }] : []),
+    ...(request.status === 'ACCEPTED' && trip.dateTo.slice(0, 10) >= todayIST() ? [{ label: 'Share trip on WhatsApp', onSelect: shareTrip }] : []),
     ...(request.status === 'ACCEPTED' ? [{ label: 'Cancel trip plan', onSelect: () => setDialog('cancel') }] : []),
     { label: 'Block', onSelect: () => setDialog('block') },
     { label: 'Report', onSelect: () => setDialog('report') },
@@ -391,6 +398,7 @@ function ChatView({ request, onChange }: { request: RequestDetail; onChange: (re
         <p className="pl-1 text-sm text-muted">{trip.sourceCity.name} → {trip.destCity.name} · {formatTripDates(trip)} · {MODE_LABEL[trip.mode]}</p>
         {request.sameTrain && <p className="pl-1 text-sm font-semibold">{coachLine(request.sameTrain, name)}</p>}
       </div>
+      <ErrorList messages={shareErrors} />
       {disconnected && <p role="status" className="-mx-5 shrink-0 bg-surface-muted px-5 py-1 text-center text-sm font-medium text-muted">Reconnecting…</p>}
       <SafetyTip id={request.id} />
       {request.status === 'ACCEPTED' && (

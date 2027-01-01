@@ -8,6 +8,7 @@ import { formatDate, formatTripDates, isOpenTrip } from '../../dates'
 import { removeGuestTrip, useGuestTrips, useReloadWhenGuestTripsMove } from '../../guestTrips'
 import { LOOKING_FOR_LABEL, MAX_GROUP_MEMBERS, MODE_LABEL } from '../../labels'
 import { useApiData } from '../../useApiData'
+import { shareTripOnWhatsApp } from './SharedTrip'
 
 // account: a trip on the server. guest: a trip saved on this device by someone who is not logged in.
 // pending: a device trip shown to a logged-in person while it waits to move into the account.
@@ -124,8 +125,14 @@ function TrainTicket({ trip, tools, canChange }: { trip: Trip; tools: TrainTools
   )
 }
 
-/** `makeGroup` is given only for a trip in the account: a guest's or a waiting device trip has no group. */
-function MyTripCard({ trip, kind, close, makeGroup, trainTools }: { trip: Trip; kind: Kind; close: () => Promise<void>; makeGroup?: () => Promise<void>; trainTools?: TrainTools }) {
+/** Share a trip on WhatsApp, or stop every shared link to it. Given only for a trip in the account. */
+interface ShareTools {
+  share: (trip: Trip) => Promise<void>
+  stop: (trip: Trip) => Promise<void>
+}
+
+/** `makeGroup` and `shareTools` are given only for a trip in the account: a guest's or a waiting device trip has no group and no link. */
+function MyTripCard({ trip, kind, close, makeGroup, trainTools, shareTools }: { trip: Trip; kind: Kind; close: () => Promise<void>; makeGroup?: () => Promise<void>; trainTools?: TrainTools; shareTools?: ShareTools }) {
   const [errors, setErrors] = useState<string[]>([])
   const [needsVerify, setNeedsVerify] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -136,6 +143,16 @@ function MyTripCard({ trip, kind, close, makeGroup, trainTools }: { trip: Trip; 
   const openGroup = useRef<HTMLAnchorElement>(null)
   const title = `${trip.sourceCity.name} → ${trip.destCity.name}`
   const onDevice = kind !== 'account'
+
+  async function runShare(work: (trip: Trip) => Promise<void>) {
+    setErrors([])
+    setNeedsVerify(false)
+    try {
+      await work(trip)
+    } catch (error) {
+      setErrors(errorMessages(error))
+    }
+  }
 
   async function confirmClose() {
     setBusy(true)
@@ -226,6 +243,8 @@ function MyTripCard({ trip, kind, close, makeGroup, trainTools }: { trip: Trip; 
               ? <Link ref={openGroup} to={`/groups/${trip.id}`} className="btn grow">Open group</Link>
               : <Link to={`/search?trip=${trip.id}`} className="btn grow">Find companions</Link>)}
             {makeGroup && !group && <button type="button" className="btn-secondary btn-sm" onClick={() => setAsking(true)}>Make it a group trip</button>}
+            {shareTools && <button type="button" className="btn-secondary btn-sm" onClick={() => void runShare(shareTools.share)}>Share on WhatsApp</button>}
+            {shareTools && trip.sharing && <button type="button" className="inline-flex min-h-11 items-center px-3 font-bold text-link underline-offset-4 hover:underline" onClick={() => void runShare(shareTools.stop)}>Stop shared links</button>}
             <button ref={closeButton} type="button" className="inline-flex min-h-11 items-center px-3 font-bold text-link underline-offset-4 hover:underline" onClick={() => setConfirming(true)}>{onDevice ? 'Remove' : 'Close trip'}</button>
           </div>
         ))}
@@ -243,10 +262,10 @@ function MyTripCard({ trip, kind, close, makeGroup, trainTools }: { trip: Trip; 
 }
 
 /** Open trips first as photo cards, closed ones folded away underneath. */
-function TripList({ trips, kind, close, makeGroup, trainTools }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void>; makeGroup?: (trip: Trip) => Promise<void>; trainTools?: TrainTools }) {
+function TripList({ trips, kind, close, makeGroup, trainTools, shareTools }: { trips: Trip[]; kind: Kind; close: (trip: Trip) => Promise<void>; makeGroup?: (trip: Trip) => Promise<void>; trainTools?: TrainTools; shareTools?: ShareTools }) {
   const open = trips.filter(isOpenTrip)
   const closed = trips.filter((trip) => !isOpenTrip(trip))
-  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} makeGroup={makeGroup && (() => makeGroup(trip))} trainTools={trainTools} /></li>
+  const card = (trip: Trip) => <li key={trip.id}><MyTripCard trip={trip} kind={kind} close={() => close(trip)} makeGroup={makeGroup && (() => makeGroup(trip))} trainTools={trainTools} shareTools={shareTools} /></li>
   return (
     <>
       <ul className="space-y-4 md:grid md:grid-cols-2 md:gap-4 md:space-y-0">{open.map(card)}</ul>
@@ -307,6 +326,17 @@ function AccountMyTrips() {
     await api(`/trips/${trip.id}/group`, { method: 'POST' })
     setData(data!.map((t) => (t.id === trip.id ? { ...t, group: { memberCount: 1, pendingCount: 0 } } : t)))
   }
+  const setSharing = (trip: Trip, sharing: boolean) => setData(data!.map((t) => (t.id === trip.id ? { ...t, sharing } : t)))
+  const shareTools: ShareTools = {
+    share: async (trip) => {
+      await shareTripOnWhatsApp(trip)
+      setSharing(trip, true)
+    },
+    stop: async (trip) => {
+      await api(`/trips/${trip.id}/share`, { method: 'DELETE' })
+      setSharing(trip, false)
+    },
+  }
   // Off (or unknown, if the check cannot be loaded): no add or update form, but a saved train can still be removed.
   const trainCheck = useApiData<{ enabled: boolean }>('/trips/train-check').data
   const setTrain = (trip: Trip, train: TripTrain | null) => setData(data!.map((t) => (t.id === trip.id ? { ...t, train } : t)))
@@ -330,7 +360,7 @@ function AccountMyTrips() {
       {loading && <Loading rows={2} className="h-52" />}
       {error && <LoadFailed messages={error} onRetry={retry} />}
       {empty && emptyState}
-      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} makeGroup={makeGroup} trainTools={trainTools} />}
+      {data && data.length > 0 && <TripList trips={data} kind="account" close={closeTrip} makeGroup={makeGroup} trainTools={trainTools} shareTools={shareTools} />}
     </Page>
   )
 }
