@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { City, DateFlex, Gender, Prisma, Trip, User } from '@prisma/client';
 import { GroupCard, groupCards, groupCounts, MAX_GROUP_MEMBERS, TripGroup } from '../groups/group-counts';
@@ -13,7 +14,7 @@ import { isProfileComplete } from '../users/user-view';
 import { isDemoPhone } from '../common/demo';
 import { addDays, daysBetween, hasWeekend, shortDate, startOfTodayIST, toDate, todayIST } from './dates';
 import { BrowseMemberQueryDto, BrowseQueryDto, CreateTripDto, DeckQueryDto, JoinRequestDto, SwipeDto, TrainTicketDto } from './dto';
-import { ANONYMOUS_VIEWER, deckOrder, deckWhere, inCommon } from './matching';
+import { ANONYMOUS_VIEWER, deckOrder, deckWhere, inCommon, lookingForAllows, ownerVisibleTo } from './matching';
 import { CityPoint, distanceKm, nearbyCityIds } from './nearby';
 import { cityView, ownerCard } from './owner-card';
 import { PnrClient, PnrError } from './pnr/pnr-client';
@@ -34,6 +35,8 @@ const MAX_TICKET_CHECKS_PER_DAY = 5;
 const MAX_NEW_TRAVELLER_RECIPIENTS = 500;
 // Pushes go out this many at a time, each batch awaited, so a big fan-out does not take every database connection.
 const PUSH_BATCH_SIZE = 20;
+// 16 random bytes in base64url.
+const SHARE_TOKEN = /^[A-Za-z0-9_-]{22}$/;
 const cardInclude = { sourceCity: true, destCity: true, owner: { include: { homeCity: true } } } satisfies Prisma.TripInclude;
 type DeckTrip = Pick<Trip, 'destCityId' | 'dateFrom' | 'dateTo' | 'lookingFor' | 'includeNearby'>;
 
@@ -260,11 +263,11 @@ export class TripsService {
       where: { ownerId: userId },
       orderBy: { createdAt: 'desc' },
       take: MINE_LIMIT,
-      include: { sourceCity: true, destCity: true },
+      include: { sourceCity: true, destCity: true, _count: { select: { shares: true } } },
     });
     const groupIds = trips.filter((trip) => trip.isGroup).map((trip) => trip.id);
     const counts = groupIds.length > 0 ? await groupCounts(this.prisma, groupIds) : new Map<string, TripGroup>();
-    return trips.map((trip) => this.toTripView(trip, counts.get(trip.id) ?? null));
+    return trips.map((trip) => this.toTripView(trip, counts.get(trip.id) ?? null, trip._count.shares > 0));
   }
 
   // Closing a group trip ends the group: pending requests are declined and the members are told. The lock keeps an approval from landing in between.
@@ -367,6 +370,73 @@ export class TripsService {
       })),
       hasMore: rows.length > PAGE_SIZE,
     };
+  }
+
+  // The owner, or the other person of an accepted match on this trip, makes a public link to the card (BR-20g). The same person always gets the same token.
+  async share(userId: string, tripId: string) {
+    const trip = await this.prisma.trip.findFirst({
+      where: { id: tripId, OR: [{ ownerId: userId }, { requests: { some: { fromUserId: userId, status: 'ACCEPTED' } } }] },
+      select: { status: true, dateTo: true },
+    });
+    if (!trip) throw new NotFoundException('Trip not found');
+    if (trip.status !== 'OPEN' || isoDate(trip.dateTo) < todayIST()) throw new BadRequestException('This trip is no longer open');
+    // Create, then read: two taps at once make one row, and both read the same token.
+    await this.prisma.tripShare.createMany({ data: [{ token: randomBytes(16).toString('base64url'), tripId, sharedById: userId }], skipDuplicates: true });
+    const { token } = await this.prisma.tripShare.findUniqueOrThrow({ where: { tripId_sharedById: { tripId, sharedById: userId } }, select: { token: true } });
+    return { token };
+  }
+
+  // Only the owner. Removes every link of the trip, the match's too. Repeating it changes nothing.
+  async stopSharing(userId: string, tripId: string) {
+    const trip = await this.prisma.trip.findFirst({ where: { id: tripId, ownerId: userId }, select: { id: true } });
+    if (!trip) throw new NotFoundException('Trip not found');
+    await this.prisma.tripShare.deleteMany({ where: { tripId } });
+  }
+
+  // The logged-out view of a shared card: the deck card without ids and without the viewer-specific fields.
+  async sharedPublic(token: string) {
+    const { trip } = await this.findShare(token, null);
+    const card = await this.toCard(trip, (await this.reviews.ratingsFor([trip.ownerId])).get(trip.ownerId) ?? null, (await this.groupCardsOf([trip])).get(trip.id) ?? null, 0, null, null);
+    // Left out on purpose: the ids (a trip id would link this card to the deck) and the fields that only mean something to a logged-in viewer.
+    const { id, inCommon: inCommonCount, distanceKm, sameTrain: train, owner: { id: ownerId, ...owner }, ...rest } = card;
+    void [id, inCommonCount, distanceKm, train, ownerId];
+    return { ...rest, owner };
+  }
+
+  // The logged-in view: the full deck card (the like needs its ids) and whether this member may like it.
+  async sharedForMember(userId: string, token: string) {
+    const me = await this.requireCompleteProfile(userId);
+    const { trip } = await this.findShare(token, userId);
+    const [ratings, groups] = [await this.reviews.ratingsFor([trip.ownerId]), await this.groupCardsOf([trip])];
+    const item = await this.toCard(trip, ratings.get(trip.ownerId) ?? null, groups.get(trip.id) ?? null, inCommon(me, trip.owner), null, null);
+
+    // The same pretend trip as browse, so this answer cannot drift from what a like would be allowed.
+    const { where } = await this.deckRule(this.browseTrip({ destCityId: trip.destCityId }), me);
+    const admitted = await this.prisma.trip.findFirst({ where: { id: trip.id, ...where }, select: { id: true } });
+    const like = admitted ? 'OK' : trip.ownerId === me.id ? 'OWN_TRIP' : !lookingForAllows(trip.lookingFor, me.gender!) ? 'GENDER' : 'NOT_AVAILABLE';
+    return { item, like } as const;
+  }
+
+  // One 404 for every reason: bad format, unknown token, closed or ended trip, owner banned or deleted, a block with the viewer, match over or banned.
+  // `viewerId` null is a logged-out visitor, who has no block.
+  private async findShare(token: string, viewerId: string | null) {
+    const gone = () => new NotFoundException('This link no longer works');
+    if (!SHARE_TOKEN.test(token)) throw gone();
+    const share = await this.prisma.tripShare.findFirst({
+      where: {
+        token,
+        sharedBy: { bannedAt: null, deletedAt: null },
+        trip: { status: 'OPEN', dateTo: { gte: toDate(todayIST()) }, owner: ownerVisibleTo(viewerId ?? ANONYMOUS_VIEWER.id) },
+      },
+      include: { trip: { include: cardInclude } },
+    });
+    if (!share) throw gone();
+    // A match's link lives only while the match does. A block or an unmatch cancels the request.
+    if (share.sharedById !== share.trip.ownerId) {
+      const match = await this.prisma.request.findFirst({ where: { tripId: share.trip.id, fromUserId: share.sharedById, status: 'ACCEPTED' }, select: { id: true } });
+      if (!match) throw gone();
+    }
+    return share;
   }
 
   // The pretend trip of a browse: this destination, any gender, and the given dates (or from today for a year).
@@ -552,7 +622,7 @@ export class TripsService {
     if (dateFlex === DateFlex.WEEKENDS && !hasWeekend(dateFrom, dateTo)) throw new BadRequestException('Pick a range with a weekend in it');
   }
 
-  private toTripView(trip: TripWithCities, group: TripGroup | null = null) {
+  private toTripView(trip: TripWithCities, group: TripGroup | null = null, sharing = false) {
     return {
       id: trip.id,
       sourceCity: cityView(trip.sourceCity),
@@ -566,6 +636,8 @@ export class TripsService {
       note: trip.note,
       status: trip.status,
       group,
+      // At least one share link exists (BR-20g).
+      sharing,
       // Only the owner gets this view; other people see at most the train number on a card (sameTrain), never the coach.
       train: trip.trainNumber && trip.trainName && trip.trainDate ? { number: trip.trainNumber, name: trip.trainName, date: isoDate(trip.trainDate), coach: trip.trainCoach } : null,
       createdAt: trip.createdAt.toISOString(),

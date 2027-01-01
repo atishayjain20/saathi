@@ -54,6 +54,7 @@ describe('trips (e2e)', () => {
         status: 'OPEN',
         group: null,
         train: null,
+        sharing: false,
         createdAt: expect.any(String),
       });
       const me = await ctx.http().get('/me').set(bearer(user.accessToken)).expect(200);

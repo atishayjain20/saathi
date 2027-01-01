@@ -1107,7 +1107,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
 
   it('my trips: a group trip shows its member and request counts, a solo trip and a new trip show group null; no count query without a group trip', async () => {
     const { service, prisma, tripMember } = groupSetup();
-    const row = (id: string, isGroup: boolean) => ({ id, isGroup, dateFlex: isGroup ? 'ANYTIME' : 'WEEKENDS', includeNearby: !isGroup, status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
+    const row = (id: string, isGroup: boolean) => ({ id, isGroup, _count: { shares: isGroup ? 1 : 0 }, dateFlex: isGroup ? 'ANYTIME' : 'WEEKENDS', includeNearby: !isGroup, status: 'OPEN', createdAt: NOW, dateFrom: NOW, dateTo: NOW, mode: 'BUS', lookingFor: 'ANY', note: null, sourceCity: { id: 1, name: 'A', state: 'S' }, destCity: { id: 2, name: 'B', state: 'S' } });
     prisma.trip.findMany.mockResolvedValue([row('g', true), row('s', false)]);
     tripMember.groupBy.mockResolvedValue([
       { tripId: 'g', status: 'MEMBER', _count: { _all: 3 } },
@@ -1119,6 +1119,7 @@ describe('TripsService: the group part of a card and of my trips', () => {
     expect(trips.map((trip) => trip.group)).toEqual([{ memberCount: 3, pendingCount: 2 }, null]);
     expect(trips.map((trip) => trip.dateFlex)).toEqual(['ANYTIME', 'WEEKENDS']);
     expect(trips.map((trip) => trip.includeNearby)).toEqual([false, true]);
+    expect(trips.map((trip) => trip.sharing)).toEqual([true, false]);
 
     tripMember.groupBy.mockClear();
     prisma.trip.findMany.mockResolvedValue([row('s', false)]);
@@ -1296,5 +1297,141 @@ describe('TripsService train ticket (setTrain, clearTrain, trainCheck)', () => {
 
   it('trainCheck says whether a provider is set up', () => {
     expect(trainSetup().service.trainCheck()).toEqual({ enabled: true });
+  });
+});
+
+describe('TripsService share links', () => {
+  const TOKEN = 'A'.repeat(22);
+  const MEMBER_ID = 'viewer-1';
+
+  // `share` is what findFirst on TripShare answers; the card query and the like query are separate prisma calls.
+  function shareSetup(opts: { share?: object | null; viewer?: object; admitted?: object | null; request?: object | null } = {}) {
+    const base = setup(opts.viewer ?? completeUser({ id: MEMBER_ID, gender: 'MALE' }));
+    const tripShare = { findFirst: jest.fn().mockResolvedValue(opts.share === undefined ? { sharedById: 'owner-1', trip: targetRow() } : opts.share) };
+    const prisma = Object.assign(base.prisma, {
+      tripShare,
+      request: { findFirst: jest.fn().mockResolvedValue(opts.request === undefined ? null : opts.request) },
+      trip: Object.assign(base.prisma.trip, { findFirst: jest.fn().mockResolvedValue(opts.admitted === undefined ? null : opts.admitted) }),
+    });
+    const service = new TripsService(prisma as never, base.storage as never, { emit: jest.fn() } as never, { notify: jest.fn() } as never, base.reviews as never, null);
+    return { service, prisma, storage: base.storage };
+  }
+  const gone = expect.objectContaining({ status: 404, message: 'This link no longer works' });
+
+  it('answers 404 for a token that is not 22 URL-safe characters before it touches the database', async () => {
+    const { service, prisma } = shareSetup();
+
+    for (const bad of ['', 'short', 'A'.repeat(23), `${'A'.repeat(21)}=`, `${'A'.repeat(21)}/`, 'a b'.padEnd(22, 'c')]) {
+      await expect(service.sharedPublic(bad)).rejects.toEqual(gone);
+      await expect(service.sharedForMember(MEMBER_ID, bad)).rejects.toEqual(gone);
+    }
+    expect(prisma.tripShare.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('answers the same 404 for a token that matches no valid share', async () => {
+    const { service } = shareSetup({ share: null });
+
+    await expect(service.sharedPublic(TOKEN)).rejects.toEqual(gone);
+    await expect(service.sharedForMember(MEMBER_ID, TOKEN)).rejects.toEqual(gone);
+  });
+
+  it('asks the database for an open, current trip whose owner is visible to the viewer; the public viewer is nobody', async () => {
+    const { service, prisma } = shareSetup();
+
+    await service.sharedPublic(TOKEN);
+
+    expect(prisma.tripShare.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          token: TOKEN,
+          sharedBy: { bannedAt: null, deletedAt: null },
+          trip: expect.objectContaining({
+            status: 'OPEN',
+            dateTo: { gte: new Date('2026-12-12T00:00:00Z') },
+            owner: expect.objectContaining({ bannedAt: null, deletedAt: null }),
+          }),
+        }),
+      }),
+    );
+    expect(JSON.stringify(prisma.tripShare.findFirst.mock.calls[0][0].where)).toContain('00000000-0000-0000-0000-000000000000');
+  });
+
+  it('checks that a match sharer still has an ACCEPTED request, and answers 404 when not; the owner needs no request', async () => {
+    const owner = shareSetup();
+    await owner.service.sharedPublic(TOKEN);
+    expect(owner.prisma.request.findFirst).not.toHaveBeenCalled();
+
+    const ended = shareSetup({ share: { sharedById: 'matcher-1', trip: targetRow() }, request: null });
+    await expect(ended.service.sharedPublic(TOKEN)).rejects.toEqual(gone);
+    expect(ended.prisma.request.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { tripId: 'trip-t', fromUserId: 'matcher-1', status: 'ACCEPTED' } }));
+
+    const live = shareSetup({ share: { sharedById: 'matcher-1', trip: targetRow() }, request: { id: 'req-1' } });
+    await expect(live.service.sharedPublic(TOKEN)).resolves.toMatchObject({ destCity: { name: 'Manali' } });
+  });
+
+  it('public card: the deck card without the trip id, owner id, inCommon, distanceKm and sameTrain, and still with the photo', async () => {
+    const { service, storage } = shareSetup();
+
+    const card = await service.sharedPublic(TOKEN);
+
+    expect(card).not.toHaveProperty('id');
+    expect(card).not.toHaveProperty('inCommon');
+    expect(card).not.toHaveProperty('distanceKm');
+    expect(card).not.toHaveProperty('sameTrain');
+    expect(card.owner).not.toHaveProperty('id');
+    expect(card).toMatchObject({ destCity: { name: 'Manali' }, dateFrom: '2026-12-21', owner: { name: 'Meera', photoUrl: 'https://photo', bio: 'Hello' } });
+    expect(storage.createViewUrl).toHaveBeenCalledWith('photos/o', '"e"');
+    const text = JSON.stringify(card);
+    expect(text).not.toContain('owner-1');
+    expect(text).not.toContain('trip-t');
+    expect(text).not.toContain('meera.travels');
+    expect(text).not.toContain('+919999999999');
+  });
+
+  describe('like reason', () => {
+    const womenOnly = () => targetRow({ lookingFor: 'WOMEN' });
+
+    it('OK when the deck rule admits the viewer, and the item keeps its ids', async () => {
+      const { service } = shareSetup({ admitted: { id: 'trip-t' } });
+
+      const view = await service.sharedForMember(MEMBER_ID, TOKEN);
+
+      expect(view.like).toBe('OK');
+      expect(view.item).toMatchObject({ id: 'trip-t', inCommon: 0, distanceKm: null, sameTrain: null, owner: { id: 'owner-1' } });
+    });
+
+    it('runs the deck rule of a pretend trip to the same destination, for this trip only', async () => {
+      const { service, prisma } = shareSetup({ admitted: { id: 'trip-t' } });
+
+      await service.sharedForMember(MEMBER_ID, TOKEN);
+
+      expect(prisma.trip.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 'trip-t', status: 'OPEN', destCityId: 2 }) }));
+    });
+
+    it('OWN_TRIP comes before GENDER', async () => {
+      const { service } = shareSetup({ viewer: completeUser({ id: 'owner-1', gender: 'MALE' }), share: { sharedById: 'owner-1', trip: womenOnly() } });
+
+      expect((await service.sharedForMember('owner-1', TOKEN)).like).toBe('OWN_TRIP');
+    });
+
+    it('GENDER comes before NOT_AVAILABLE, for a Women-only trip and a Men-only trip', async () => {
+      const man = shareSetup({ share: { sharedById: 'owner-1', trip: womenOnly() } });
+      expect((await man.service.sharedForMember(MEMBER_ID, TOKEN)).like).toBe('GENDER');
+
+      const woman = shareSetup({ viewer: completeUser({ id: MEMBER_ID, gender: 'FEMALE' }), share: { sharedById: 'owner-1', trip: targetRow({ lookingFor: 'MEN' }) } });
+      expect((await woman.service.sharedForMember(MEMBER_ID, TOKEN)).like).toBe('GENDER');
+    });
+
+    it('NOT_AVAILABLE when the gender fits but the rule still refuses (already asked, block with a member)', async () => {
+      const { service } = shareSetup({ share: { sharedById: 'owner-1', trip: womenOnly() }, viewer: completeUser({ id: MEMBER_ID, gender: 'FEMALE' }) });
+
+      expect((await service.sharedForMember(MEMBER_ID, TOKEN)).like).toBe('NOT_AVAILABLE');
+    });
+
+    it('answers 403 without a complete profile', async () => {
+      const { service } = shareSetup({ viewer: completeUser({ id: MEMBER_ID, photoKey: null }) });
+
+      await expect(service.sharedForMember(MEMBER_ID, TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 });

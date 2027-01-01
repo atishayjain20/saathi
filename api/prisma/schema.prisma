@@ -209,6 +209,7 @@ model User {
   settlementsPaid      Settlement[]       @relation("SettlementFrom")
   settlementsReceived  Settlement[]       @relation("SettlementTo")
   settlementsMarked    Settlement[]       @relation("SettlementCreatedBy")
+  tripShares           TripShare[]
 
   @@index([phoneHash])
   @@index([bannedIdFingerprint])
@@ -292,6 +293,7 @@ model Trip {
   settlements        Settlement[]
   notifications      Notification[]  @relation("NotificationsOfTrip")
   notificationsAbout Notification[]  @relation("NotificationsAboutTrip")
+  shares             TripShare[]
 
   @@index([sourceCityId, destCityId, status])
   @@index([ownerId])
@@ -432,6 +434,19 @@ model Notification {
 
   @@index([userId, read, createdAt])
   @@index([tripId, createdAt])
+}
+
+// A public "view this card" link (BR-20g). One per trip and sharer: the owner, or the other person of an accepted match.
+model TripShare {
+  // 16 random bytes, base64url. Kept as is so a second share gives the same link.
+  token      String   @id
+  tripId     String
+  trip       Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  sharedById String
+  sharedBy   User     @relation(fields: [sharedById], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([tripId, sharedById])
 }
 
 model Block {

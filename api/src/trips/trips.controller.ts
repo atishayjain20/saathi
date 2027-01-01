@@ -40,6 +40,22 @@ export class TripsController {
     return this.trips.browsePublic(query);
   }
 
+  // A shared card (BR-20g) for people with no login. Never cached, never indexed, and one 404 for every reason. The token is in the path on purpose: the link is meant to be posted publicly.
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Robots-Tag', 'noindex, nofollow')
+  @Get('shared/:token')
+  sharedPublic(@Param('token') token: string) {
+    return this.trips.sharedPublic(token);
+  }
+
+  // The same card for a logged-in member, with the ids a like needs and whether this member may like it.
+  @Get('shared/:token/member')
+  sharedMember(@CurrentUserId() userId: string, @Param('token') token: string) {
+    return this.trips.sharedForMember(userId, token);
+  }
+
   @Get(':id/deck')
   deck(@CurrentUserId() userId: string, @Param('id') id: string, @Query() query: DeckQueryDto) {
     return this.trips.deck(userId, id, query);
@@ -85,5 +101,17 @@ export class TripsController {
   @HttpCode(204)
   close(@CurrentUserId() userId: string, @Param('id') id: string) {
     return this.trips.close(userId, id);
+  }
+
+  @Post(':id/share')
+  @HttpCode(200)
+  share(@CurrentUserId() userId: string, @Param('id') id: string) {
+    return this.trips.share(userId, id);
+  }
+
+  @Delete(':id/share')
+  @HttpCode(204)
+  stopSharing(@CurrentUserId() userId: string, @Param('id') id: string) {
+    return this.trips.stopSharing(userId, id);
   }
 }
