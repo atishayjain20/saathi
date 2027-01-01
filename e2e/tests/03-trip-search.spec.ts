@@ -67,10 +67,10 @@ test('the deck card shows the traveller and the trip', async ({ browser }) => {
   await expect(card.getByRole('img', { name: `Photo of ${owner.name}` })).toBeVisible()
 })
 
-test('without an open trip the deck asks the user to post one', async ({ browser }) => {
+test('without an open trip the deck shows who is going and offers to post one', async ({ browser }) => {
   const user = await createUser()
   const page = await openPage(browser, user, '/search')
-  await expect(page.getByText('Post your trip to start matching')).toBeVisible()
+  await expect(page.getByRole('heading', { name: "See who's going" })).toBeVisible()
   await page.getByRole('link', { name: 'Post a trip' }).click()
   await expect(page.getByRole('heading', { name: 'Post a trip' })).toBeVisible()
 })
